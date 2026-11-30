@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.RemotePlus" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FAF7EF</item>
+    </style>
+</resources>

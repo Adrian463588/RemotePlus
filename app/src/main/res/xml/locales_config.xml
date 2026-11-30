@@ -1,0 +1,5 @@
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <!-- Android resource tools use the legacy Indonesian language code. -->
+    <locale android:name="in" />
+</locale-config>

@@ -1,0 +1,140 @@
+package com.remoteplus
+
+import android.content.Context
+import com.remoteplus.core.ai.LiteRtAiEngine
+import com.remoteplus.core.ai.RemoteToolExecutor
+import com.remoteplus.core.ai.SafModelManager
+import com.remoteplus.core.database.AppPreferencesRepository
+import com.remoteplus.core.database.DeviceRepository
+import com.remoteplus.core.database.SmartHomeRepository
+import com.remoteplus.core.database.createDeviceRepository
+import com.remoteplus.core.database.createSmartHomeRepository
+import com.remoteplus.core.iot.adapters.HomeAssistantLocalTransport
+import com.remoteplus.core.iot.adapters.MqttLocalTransport
+import com.remoteplus.core.iot.automation.AutomationEngine
+import com.remoteplus.core.iot.automation.AutomationScheduler
+import com.remoteplus.core.iot.discovery.LanDiscoveryManager
+import com.remoteplus.core.iot.energy.EnergyEngine
+import com.remoteplus.core.iot.security.AndroidKeystoreCredentialStore
+import com.remoteplus.core.iot.security.CredentialStore
+import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
+import com.remoteplus.core.iot.tuya.TuyaLanTransport
+import com.remoteplus.core.model.ExternalIrReceiverStatus
+import com.remoteplus.core.model.IrCapabilities
+import com.remoteplus.core.nativebridge.NativeBridge
+import com.remoteplus.core.nativebridge.NativeBridgeStatus
+import com.remoteplus.core.remote.AndroidIrCapabilityProbe
+import com.remoteplus.core.remote.AndroidIrTransport
+import com.remoteplus.core.remote.BundledTvCatalog
+import com.remoteplus.core.remote.ExternalIrReceiverProbe
+import com.remoteplus.core.remote.IrDispatcher
+import com.remoteplus.core.remote.UniversalDeviceCatalog
+import com.remoteplus.core.speech.AndroidSpeechRecognizerAdapter
+import kotlinx.coroutines.CoroutineScope
+
+/** Single composition root wiring database, IR + IoT dispatchers, discovery, energy, automation, Keystore, local AI, and speech. */
+class RemotePlusContainer(context: Context) {
+    private val appContext = context.applicationContext
+    private val capabilityProbe = AndroidIrCapabilityProbe(appContext)
+    private val externalReceiverProbe = ExternalIrReceiverProbe(appContext)
+
+    val repository: DeviceRepository by lazy {
+        createDeviceRepository(appContext)
+    }
+
+    val smartHomeRepository: SmartHomeRepository by lazy {
+        createSmartHomeRepository(appContext)
+    }
+
+    val preferencesRepository: AppPreferencesRepository by lazy {
+        AppPreferencesRepository(appContext)
+    }
+
+    val credentialStore: CredentialStore by lazy {
+        AndroidKeystoreCredentialStore(appContext)
+    }
+
+    val catalog: BundledTvCatalog by lazy {
+        BundledTvCatalog(appContext)
+    }
+
+    val universalCatalog: UniversalDeviceCatalog by lazy {
+        UniversalDeviceCatalog(appContext)
+    }
+
+    val irDispatcher: IrDispatcher by lazy {
+        IrDispatcher(AndroidIrTransport(appContext))
+    }
+
+    val energyEngine: EnergyEngine by lazy {
+        EnergyEngine(smartHomeRepository)
+    }
+
+    val tuyaLanTransport: TuyaLanTransport by lazy {
+        TuyaLanTransport(credentialStore)
+    }
+
+    val mqttTransport: MqttLocalTransport by lazy {
+        MqttLocalTransport(credentialStore)
+    }
+
+    val homeAssistantTransport: HomeAssistantLocalTransport by lazy {
+        HomeAssistantLocalTransport(credentialStore)
+    }
+
+    val universalDispatcher: UniversalDeviceDispatcher by lazy {
+        UniversalDeviceDispatcher(
+            smartRepo = smartHomeRepository,
+            deviceRepo = repository,
+            irCatalog = universalCatalog,
+            irDispatcher = irDispatcher,
+            energyEngine = energyEngine,
+            transports = listOf(tuyaLanTransport, mqttTransport, homeAssistantTransport),
+        )
+    }
+
+    val automationEngine: AutomationEngine by lazy {
+        AutomationEngine(smartHomeRepository, universalDispatcher)
+    }
+
+    val automationScheduler: AutomationScheduler by lazy {
+        AutomationScheduler(appContext)
+    }
+
+    val lanDiscoveryManager: LanDiscoveryManager by lazy {
+        LanDiscoveryManager(appContext)
+    }
+
+    val modelManager: SafModelManager by lazy {
+        SafModelManager(appContext, repository)
+    }
+
+    val toolExecutor: RemoteToolExecutor by lazy {
+        RemoteToolExecutor(
+            repository = repository,
+            catalog = universalCatalog,
+            dispatcher = irDispatcher,
+            smartRepo = smartHomeRepository,
+            universalDispatcher = universalDispatcher,
+            energyEngine = energyEngine,
+            automationEngine = automationEngine,
+            preferencesRepo = preferencesRepository,
+        )
+    }
+
+    val aiEngine: LiteRtAiEngine by lazy {
+        LiteRtAiEngine(
+            cacheDir = appContext.cacheDir.absolutePath,
+            toolExecutor = toolExecutor,
+        )
+    }
+
+    fun createSpeechController(scope: CoroutineScope): AndroidSpeechRecognizerAdapter =
+        AndroidSpeechRecognizerAdapter(appContext, scope)
+
+    fun detectInfrared(): IrCapabilities = capabilityProbe.detect()
+
+    fun detectExternalIrReceiver(): ExternalIrReceiverStatus = externalReceiverProbe.probe()
+
+    fun checkNativeBridge(): NativeBridgeStatus = NativeBridge.check()
+}
