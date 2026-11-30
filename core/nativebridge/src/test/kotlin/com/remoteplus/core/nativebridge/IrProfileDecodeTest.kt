@@ -22,7 +22,7 @@ class IrProfileDecodeTest {
         val malformed = listOf(
             intArrayOf(),
             intArrayOf(0),
-            intArrayOf(65),
+            intArrayOf(257),
             valid.copyOf(valid.size - 1),
             valid + 0,
             intArrayOf(1, 38_000, Int.MAX_VALUE),
@@ -39,7 +39,7 @@ class IrProfileDecodeTest {
     @Test
     fun `invalid input size is rejected before accessing JNI`() {
         assertEquals(IrProfileDecodeResult.Rejected, NativeBridge.decodeIrProfile(byteArrayOf()))
-        assertEquals(IrProfileDecodeResult.Rejected, NativeBridge.decodeIrProfile(ByteArray(65_537)))
+        assertEquals(IrProfileDecodeResult.Rejected, NativeBridge.decodeIrProfile(ByteArray(524_289)))
     }
 
     private fun record(

@@ -230,13 +230,133 @@ enum class AcProtocol(
             supportsDisplayLed = true,
         ),
     ),
+    LG2_DUAL_28BIT(
+        nativeId = 9,
+        label = "LG Dual Inverter AC (3200/9900 us 28-bit)",
+        minTempC = 18,
+        maxTempC = 30,
+        capabilities = AcProtocolCapabilities(
+            supportedModes = setOf(AcMode.COOL, AcMode.HEAT, AcMode.DRY, AcMode.AUTO, AcMode.FAN),
+            supportedFans = setOf(AcFanSpeed.AUTO, AcFanSpeed.LOW, AcFanSpeed.MEDIUM, AcFanSpeed.HIGH),
+            supportsVerticalSwing = true,
+            supportsHorizontalSwing = false,
+            supportsAirflowDirection = true,
+            supportsTimer = true,
+            supportsSleep = true,
+            supportsTurbo = true,
+            supportsEco = true,
+            supportsQuiet = true,
+            supportsDisplayLed = true,
+        ),
+    ),
+    MIDEA_48(
+        nativeId = 10,
+        label = "Midea / Comfee AC (48-bit)",
+        minTempC = 17,
+        maxTempC = 30,
+        capabilities = AcProtocolCapabilities(
+            supportedModes = setOf(AcMode.COOL, AcMode.HEAT, AcMode.DRY, AcMode.AUTO, AcMode.FAN),
+            supportedFans = setOf(AcFanSpeed.AUTO, AcFanSpeed.LOW, AcFanSpeed.MEDIUM, AcFanSpeed.HIGH),
+            supportsVerticalSwing = true,
+            supportsHorizontalSwing = false,
+            supportsAirflowDirection = false,
+            supportsTimer = true,
+            supportsSleep = true,
+            supportsTurbo = true,
+            supportsEco = true,
+            supportsQuiet = false,
+            supportsDisplayLed = false,
+        ),
+    ),
+    HAIER_AC(
+        nativeId = 11,
+        label = "Haier / Aqua AC (9-Byte)",
+        minTempC = 16,
+        maxTempC = 30,
+        capabilities = AcProtocolCapabilities(
+            supportedModes = setOf(AcMode.COOL, AcMode.HEAT, AcMode.DRY, AcMode.AUTO, AcMode.FAN),
+            supportedFans = setOf(AcFanSpeed.AUTO, AcFanSpeed.LOW, AcFanSpeed.MEDIUM, AcFanSpeed.HIGH),
+            supportsVerticalSwing = true,
+            supportsHorizontalSwing = false,
+            supportsAirflowDirection = false,
+            supportsTimer = false,
+            supportsSleep = true,
+            supportsTurbo = true,
+            supportsEco = false,
+            supportsQuiet = false,
+            supportsDisplayLed = false,
+        ),
+    ),
+    TOSHIBA_AC(
+        nativeId = 12,
+        label = "Toshiba AC (RAS 9/10-Byte)",
+        minTempC = 17,
+        maxTempC = 30,
+        capabilities = AcProtocolCapabilities(
+            supportedModes = setOf(AcMode.COOL, AcMode.HEAT, AcMode.DRY, AcMode.AUTO, AcMode.FAN),
+            supportedFans = setOf(AcFanSpeed.AUTO, AcFanSpeed.LOW, AcFanSpeed.MEDIUM, AcFanSpeed.HIGH),
+            supportsVerticalSwing = true,
+            supportsHorizontalSwing = false,
+            supportsAirflowDirection = false,
+            supportsTimer = false,
+            supportsSleep = false,
+            supportsTurbo = true,
+            supportsEco = true,
+            supportsQuiet = true,
+            supportsDisplayLed = false,
+        ),
+    ),
+    FUJITSU_AC(
+        nativeId = 13,
+        label = "Fujitsu / OGeneral AC (AR-RAH2E)",
+        minTempC = 16,
+        maxTempC = 30,
+        capabilities = AcProtocolCapabilities(
+            supportedModes = setOf(AcMode.COOL, AcMode.HEAT, AcMode.DRY, AcMode.AUTO, AcMode.FAN),
+            supportedFans = setOf(AcFanSpeed.AUTO, AcFanSpeed.LOW, AcFanSpeed.MEDIUM, AcFanSpeed.HIGH),
+            supportsVerticalSwing = true,
+            supportsHorizontalSwing = true,
+            supportsAirflowDirection = false,
+            supportsTimer = false,
+            supportsSleep = false,
+            supportsTurbo = true,
+            supportsEco = true,
+            supportsQuiet = true,
+            supportsDisplayLed = false,
+        ),
+    ),
+    KELVINATOR_64(
+        nativeId = 14,
+        label = "Kelvinator AC (64-bit Dual Block)",
+        minTempC = 16,
+        maxTempC = 30,
+        capabilities = AcProtocolCapabilities(
+            supportedModes = setOf(AcMode.COOL, AcMode.HEAT, AcMode.DRY, AcMode.AUTO, AcMode.FAN),
+            supportedFans = setOf(AcFanSpeed.AUTO, AcFanSpeed.LOW, AcFanSpeed.MEDIUM, AcFanSpeed.HIGH),
+            supportsVerticalSwing = true,
+            supportsHorizontalSwing = false,
+            supportsAirflowDirection = false,
+            supportsTimer = false,
+            supportsSleep = false,
+            supportsTurbo = true,
+            supportsEco = true,
+            supportsQuiet = true,
+            supportsDisplayLed = true,
+        ),
+    ),
     ;
 
     companion object {
         fun fromProfileId(profileId: String): AcProtocol {
             val id = profileId.lowercase()
             return when {
-                id.contains("coolix") || id.contains("midea") || id.contains("toshiba") || id.contains("beko") -> COOLIX_24BIT
+                id.contains("lg2") || id.contains("dual") -> LG2_DUAL_28BIT
+                id.contains("coolix") || id.contains("beko") -> COOLIX_24BIT
+                id.contains("midea") || id.contains("comfee") || id.contains("kaysun") -> MIDEA_48
+                id.contains("haier") || id.contains("aqua") -> HAIER_AC
+                id.contains("toshiba") -> TOSHIBA_AC
+                id.contains("fujitsu") || id.contains("ogeneral") -> FUJITSU_AC
+                id.contains("kelvinator") -> KELVINATOR_64
                 id.contains("gree") -> GREE_64BIT
                 id.contains("daikin") -> DAIKIN_ARC
                 id.contains("panasonic") -> PANASONIC_AC
@@ -282,6 +402,40 @@ enum class ManualProtocol(val nativeId: Int, val label: String, val defaultCarri
     RC6(7, "Philips RC6", 36_000),
     JVC(8, "JVC", 38_000),
     RAW(9, "Raw Pulse (us)", 38_000),
+    NEC42(10, "NEC42", 38_000),
+    NEC42_EXT(11, "NEC42ext", 38_000),
+    RC5X(12, "Philips RC5X", 36_000),
+    RCA(13, "RCA", 38_000),
+    PIONEER(14, "Pioneer", 40_000),
+    RC5_TOGGLE(15, "Philips RC5 (Toggle=1)", 36_000),
+    RC6_TOGGLE(16, "Philips RC6 (Toggle=1)", 36_000),
+    ;
+
+    companion object {
+        fun fromName(rawName: String): ManualProtocol? {
+            val norm = rawName.trim().lowercase().replace("-", "").replace("_", "")
+            return when (norm) {
+                "nec" -> NEC
+                "necext" -> NEC_EXT
+                "nec42" -> NEC42
+                "nec42ext" -> NEC42_EXT
+                "samsung32" -> SAMSUNG32
+                "sirc", "sirc12" -> SIRC12
+                "sirc15" -> SIRC15
+                "sirc20" -> SIRC20
+                "rc5" -> RC5
+                "rc5toggle" -> RC5_TOGGLE
+                "rc5x" -> RC5X
+                "rc6" -> RC6
+                "rc6toggle" -> RC6_TOGGLE
+                "jvc" -> JVC
+                "rca" -> RCA
+                "pioneer" -> PIONEER
+                "raw" -> RAW
+                else -> entries.firstOrNull { it.name.replace("_", "").lowercase() == norm }
+            }
+        }
+    }
 }
 
 data class WaveformPulse(

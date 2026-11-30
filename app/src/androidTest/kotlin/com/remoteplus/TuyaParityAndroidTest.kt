@@ -49,7 +49,7 @@ class TuyaParityAndroidTest {
         compose.onNodeWithText("No local sensor paired").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Ask Local AI").performScrollTo().assertIsDisplayed()
 
-        compose.onNodeWithText("+ Add").performClick()
+        compose.onNodeWithText("+ Add").performScrollTo().performClick()
         compose.onNodeWithText("Add Device").assertIsDisplayed()
         compose.onNodeWithText("Create Automation").assertIsDisplayed()
         compose.onNodeWithText("Create Tap-to-Run").assertIsDisplayed()
@@ -62,7 +62,7 @@ class TuyaParityAndroidTest {
         compose.onNodeWithText("Save").performClick()
 
         // 3. Open Scan QR Code via + Add without requesting CAMERA at screen arrival
-        compose.onNodeWithText("+ Add").performClick()
+        compose.onNodeWithText("+ Add").performScrollTo().performClick()
         compose.onNodeWithText("Scan QR Code").performClick()
         compose.onNodeWithText("Offline QR Device Provisioning").assertIsDisplayed()
         compose.onNodeWithText("Enable Camera Scanner").performScrollTo().assertIsDisplayed()

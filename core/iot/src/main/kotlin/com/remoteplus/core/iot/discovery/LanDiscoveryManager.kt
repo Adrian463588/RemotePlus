@@ -67,6 +67,7 @@ class LanDiscoveryManager(
                 coroutineScope {
                     launch(ioDispatcher) { listenTuyaUdp(6666, encrypted = false, ::publish) }
                     launch(ioDispatcher) { listenTuyaUdp(6667, encrypted = true, ::publish) }
+                    launch(ioDispatcher) { runKasaUdpProbe(::publish) }
                     launch(ioDispatcher) { runSsdpProbe(::publish) }
                     launch(ioDispatcher) { runNsdDiscovery(::publish) }
                     delay(durationMs.coerceIn(1_500L, 20_000L))
@@ -223,7 +224,11 @@ class LanDiscoveryManager(
         val nsd = appContext.getSystemService(NsdManager::class.java) ?: return
         val services = listOf(
             "_matter._tcp." to TransportType.MATTER,
-            "_esphomelib._tcp." to TransportType.MQTT,
+            "_esphomelib._tcp." to TransportType.ESPHOME_REST,
+            "_shelly._tcp." to TransportType.SHELLY_HTTP_RPC,
+            "_home-assistant._tcp." to TransportType.HOME_ASSISTANT,
+            "_ewelink._tcp." to TransportType.SONOFF_DIY,
+            "_mqtt._tcp." to TransportType.MQTT,
             "_googlecast._tcp." to TransportType.SMART_TV_LAN,
         )
         coroutineScope {
@@ -273,6 +278,64 @@ class LanDiscoveryManager(
                     runCatching { nsd.stopServiceDiscovery(listener) }
                 }
             }
+        }
+    }
+
+    private suspend fun runKasaUdpProbe(onFound: suspend (DiscoveredLanDevice) -> Unit) {
+        val socket = try {
+            DatagramSocket().apply {
+                soTimeout = 700
+                broadcast = true
+            }
+        } catch (_: Exception) {
+            return
+        }
+        try {
+            val probePlain = """{"system":{"get_sysinfo":{}}}""".toByteArray(Charsets.UTF_8)
+            val xorPayload = ByteArray(probePlain.size)
+            var key = 171
+            for (i in probePlain.indices) {
+                key = key xor (probePlain[i].toInt() and 0xFF)
+                xorPayload[i] = key.toByte()
+            }
+            val bcast = InetAddress.getByName("255.255.255.255")
+            socket.send(DatagramPacket(xorPayload, xorPayload.size, bcast, 9999))
+            val buf = ByteArray(2048)
+            val deadline = clockMs() + 3_000L
+            while (kotlin.coroutines.coroutineContext.isActive && clockMs() < deadline) {
+                val pkt = DatagramPacket(buf, buf.size)
+                try {
+                    socket.receive(pkt)
+                } catch (_: SocketTimeoutException) {
+                    continue
+                }
+                val ip = pkt.address?.hostAddress ?: continue
+                if (!LanAddressValidator.isAllowedLocalHost(ip)) continue
+                val dec = com.remoteplus.core.iot.adapters.KasaTapoLanTransport
+                    .xorDecrypt(pkt.data.copyOfRange(0, pkt.length))
+                    .toString(Charsets.UTF_8)
+                val obj = runCatching { json.decodeFromString<JsonObject>(dec) }.getOrNull() ?: continue
+                val sys = obj["system"] as? JsonObject ?: continue
+                val info = sys["get_sysinfo"] as? JsonObject ?: continue
+                val model = info["model"]?.jsonPrimitive?.content ?: "Kasa"
+                val alias = info["alias"]?.jsonPrimitive?.content ?: model
+                onFound(
+                    DiscoveredLanDevice(
+                        discoveryKey = "kasa:$ip:$model",
+                        externalId = info["deviceId"]?.jsonPrimitive?.content ?: ip,
+                        name = "$alias ($model)",
+                        ipAddress = ip,
+                        port = 9999,
+                        transportType = TransportType.KASA_TCP,
+                        productKey = model,
+                        discoveredAtEpochMs = clockMs(),
+                    ),
+                )
+            }
+        } catch (_: Exception) {
+            // Best-effort LAN UDP discovery
+        } finally {
+            runCatching { socket.close() }
         }
     }
 

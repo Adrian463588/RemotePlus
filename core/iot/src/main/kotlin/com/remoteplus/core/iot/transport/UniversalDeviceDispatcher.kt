@@ -229,9 +229,17 @@ class UniversalDeviceDispatcher(
             )
         }
 
-        // High-risk heater / smart pump load guard
-        if ((device.isHighRiskLoad || device.category == DeviceCategory.SMART_PUMP) &&
-            command.action == UniversalActionType.POWER_ON &&
+        // High-risk appliance interlock (locks, garage doors, breakers, heaters, valves, ovens, EV chargers, pumps)
+        val highRiskMutating = command.action in setOf(
+            UniversalActionType.POWER_ON,
+            UniversalActionType.OPEN_COVER,
+            UniversalActionType.UNLOCK_DEVICE,
+            UniversalActionType.VACUUM_START,
+            UniversalActionType.SET_CUSTOM_DP,
+            UniversalActionType.SET_BRIGHTNESS,
+        )
+        if ((device.isHighRiskLoad || device.requiresHighRiskConfirm || device.category.isHighRisk) &&
+            highRiskMutating &&
             !command.confirmHighRisk
         ) {
             return recordOutcome(
@@ -239,7 +247,7 @@ class UniversalDeviceDispatcher(
                 command = command,
                 result = UniversalDispatchResult(
                     status = UniversalDispatchStatus.LOCKED,
-                    message = "${device.name} is flagged as a high-risk load; explicit confirmation required.",
+                    message = "${device.name} (${device.category.labelEn}) is a high-risk appliance; explicit confirmation required.",
                     targetUniversalId = iotTarget,
                     deviceName = device.name,
                 ),
@@ -476,8 +484,18 @@ class UniversalDeviceDispatcher(
         UniversalActionType.SET_COUNTDOWN -> DeviceCapability.NATIVE_COUNTDOWN
         UniversalActionType.SET_INCHING -> DeviceCapability.INCHING
         UniversalActionType.CLEAR_ENERGY_HARDWARE -> DeviceCapability.ENERGY_CLEAR_HARDWARE
-        UniversalActionType.SET_CURTAIN_POSITION -> DeviceCapability.CURTAIN_POSITION
+        UniversalActionType.SET_CURTAIN_POSITION,
+        UniversalActionType.OPEN_COVER,
+        UniversalActionType.CLOSE_COVER,
+        UniversalActionType.STOP_COVER,
+        -> DeviceCapability.CURTAIN_POSITION
         UniversalActionType.AC_CONTROL -> DeviceCapability.AC_FULL_STATE
+        UniversalActionType.LOCK_DEVICE,
+        UniversalActionType.UNLOCK_DEVICE,
+        UniversalActionType.VACUUM_START,
+        UniversalActionType.VACUUM_PAUSE,
+        UniversalActionType.VACUUM_DOCK,
+        UniversalActionType.SET_CUSTOM_DP,
         UniversalActionType.IR_SIGNAL,
         UniversalActionType.DELAY_SECONDS,
         UniversalActionType.TRIGGER_SCENE,
@@ -499,6 +517,15 @@ class UniversalDeviceDispatcher(
         UniversalActionType.SET_INCHING,
         UniversalActionType.CLEAR_ENERGY_HARDWARE,
         UniversalActionType.SET_CURTAIN_POSITION,
+        UniversalActionType.OPEN_COVER,
+        UniversalActionType.CLOSE_COVER,
+        UniversalActionType.STOP_COVER,
+        UniversalActionType.LOCK_DEVICE,
+        UniversalActionType.UNLOCK_DEVICE,
+        UniversalActionType.VACUUM_START,
+        UniversalActionType.VACUUM_PAUSE,
+        UniversalActionType.VACUUM_DOCK,
+        UniversalActionType.SET_CUSTOM_DP,
         UniversalActionType.AC_CONTROL,
         UniversalActionType.IR_SIGNAL,
         -> true

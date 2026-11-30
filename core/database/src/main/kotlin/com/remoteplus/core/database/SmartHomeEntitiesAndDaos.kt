@@ -226,6 +226,11 @@ data class IotDeviceEntity(
     @ColumnInfo(name = "led_mode") val ledMode: String,
     @ColumnInfo(name = "is_submeter") val isSubmeter: Boolean,
     @ColumnInfo(name = "is_high_risk_load") val isHighRiskLoad: Boolean,
+    @ColumnInfo(name = "catalog_profile_key", defaultValue = "") val catalogProfileKey: String = "",
+    @ColumnInfo(name = "schema_json", defaultValue = "") val schemaJson: String = "",
+    @ColumnInfo(name = "protocol_family", defaultValue = "") val protocolFamily: String = "",
+    @ColumnInfo(name = "gateway_required", defaultValue = "0") val gatewayRequired: Boolean = false,
+    @ColumnInfo(name = "requires_high_risk_confirm", defaultValue = "0") val requiresHighRiskConfirm: Boolean = false,
     @ColumnInfo(name = "created_at_epoch_ms") val createdAtEpochMs: Long,
 ) {
     fun toDomain(): SmartDevice {
@@ -262,6 +267,11 @@ data class IotDeviceEntity(
             ledMode = LedIndicatorMode.entries.firstOrNull { it.name == ledMode } ?: LedIndicatorMode.INDICATE_ON_OFF,
             isSubmeter = isSubmeter,
             isHighRiskLoad = isHighRiskLoad,
+            catalogProfileKey = catalogProfileKey,
+            schemaJson = schemaJson,
+            protocolFamily = protocolFamily,
+            gatewayRequired = gatewayRequired,
+            requiresHighRiskConfirm = requiresHighRiskConfirm,
             createdAtEpochMs = createdAtEpochMs,
         )
     }
@@ -295,6 +305,11 @@ data class IotDeviceEntity(
             ledMode = d.ledMode.name,
             isSubmeter = d.isSubmeter,
             isHighRiskLoad = d.isHighRiskLoad,
+            catalogProfileKey = d.catalogProfileKey,
+            schemaJson = d.schemaJson,
+            protocolFamily = d.protocolFamily,
+            gatewayRequired = d.gatewayRequired,
+            requiresHighRiskConfirm = d.requiresHighRiskConfirm,
             createdAtEpochMs = d.createdAtEpochMs,
         )
     }
@@ -317,12 +332,14 @@ data class IotDeviceStateEntity(
     @ColumnInfo(name = "humidity_pct") val humidityPct: Double?,
     @ColumnInfo(name = "motion_detected") val motionDetected: Boolean?,
     @ColumnInfo(name = "contact_open") val contactOpen: Boolean?,
+    @ColumnInfo(name = "cover_position_pct") val coverPositionPct: Int? = null,
     @ColumnInfo(name = "physical_child_lock") val physicalChildLock: Boolean,
     @ColumnInfo(name = "active_countdown_sec") val activeCountdownSec: Int,
     @ColumnInfo(name = "confirmation_source") val confirmationSource: String,
     @ColumnInfo(name = "last_seen_epoch_ms") val lastSeenEpochMs: Long,
     @ColumnInfo(name = "last_error") val lastError: String?,
     @ColumnInfo(name = "fault_code", defaultValue = "0") val faultCode: Int = 0,
+    @ColumnInfo(name = "dynamic_dp_values_json", defaultValue = "{}") val dynamicDpValuesJson: String = "{}",
 ) {
     fun toDomain(): SmartDeviceState = SmartDeviceState(
         deviceId = deviceId,
@@ -340,6 +357,7 @@ data class IotDeviceStateEntity(
         humidityPct = humidityPct,
         motionDetected = motionDetected,
         contactOpen = contactOpen,
+        coverPositionPct = coverPositionPct,
         physicalChildLock = physicalChildLock,
         activeCountdownSec = activeCountdownSec,
         confirmationSource = StateConfirmationSource.entries.firstOrNull { it.name == confirmationSource }
@@ -347,6 +365,7 @@ data class IotDeviceStateEntity(
         lastSeenEpochMs = lastSeenEpochMs,
         lastError = lastError,
         faultCode = faultCode,
+        dynamicDpValuesJson = dynamicDpValuesJson,
     )
 
     companion object {
@@ -366,12 +385,14 @@ data class IotDeviceStateEntity(
             humidityPct = s.humidityPct,
             motionDetected = s.motionDetected,
             contactOpen = s.contactOpen,
+            coverPositionPct = s.coverPositionPct,
             physicalChildLock = s.physicalChildLock,
             activeCountdownSec = s.activeCountdownSec,
             confirmationSource = s.confirmationSource.name,
             lastSeenEpochMs = s.lastSeenEpochMs,
             lastError = s.lastError,
             faultCode = s.faultCode,
+            dynamicDpValuesJson = s.dynamicDpValuesJson,
         )
     }
 }

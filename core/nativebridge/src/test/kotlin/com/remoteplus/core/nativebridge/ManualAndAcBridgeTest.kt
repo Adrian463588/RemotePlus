@@ -122,4 +122,29 @@ class ManualAndAcBridgeTest {
         assertEquals((1 shl 0) or (1 shl 1) or (1 shl 3), capturedFlags)
         assertEquals(AcCommandTrigger.TURBO.nativeId, capturedTrigger)
     }
+
+    @Test
+    fun `encodeProntoHexWith unpacks Pronto carrier and timings cleanly`() {
+        val rejected = encodeProntoHexWith(
+            pronto = "   ",
+            loadLibrary = {},
+            readAbiVersion = { 1 },
+            encodeNative = { error("Should reject blank input") },
+        )
+        assertEquals(NativeEncodeResult.Rejected, rejected)
+
+        val encoded = encodeProntoHexWith(
+            pronto = "0000 006D 0002 0000 0010 0010 0010 0020",
+            loadLibrary = {},
+            readAbiVersion = { 1 },
+            encodeNative = { utf8 ->
+                assertTrue(utf8.decodeToString().startsWith("0000"))
+                intArrayOf(38_000, 4, 418, 418, 418, 836)
+            },
+        )
+        assertTrue(encoded is NativeEncodeResult.Ready)
+        val frame = (encoded as NativeEncodeResult.Ready).frame
+        assertEquals(38_000, frame.carrierHz)
+        assertEquals(listOf(418, 418, 418, 836), frame.copyTimingsUs().toList())
+    }
 }

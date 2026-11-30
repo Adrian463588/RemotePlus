@@ -19,6 +19,12 @@ pub enum AcProtocol {
     SharpAc,
     SamsungAc,
     Tcl112,
+    Lg2Dual28,
+    Midea48,
+    HaierAc,
+    ToshibaAc,
+    FujitsuAc,
+    Kelvinator64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +100,12 @@ impl AcProtocol {
             6 => Ok(Self::SharpAc),
             7 => Ok(Self::SamsungAc),
             8 => Ok(Self::Tcl112),
+            9 => Ok(Self::Lg2Dual28),
+            10 => Ok(Self::Midea48),
+            11 => Ok(Self::HaierAc),
+            12 => Ok(Self::ToshibaAc),
+            13 => Ok(Self::FujitsuAc),
+            14 => Ok(Self::Kelvinator64),
             _ => Err(ParseError::UnsupportedProtocol),
         }
     }
@@ -198,7 +210,10 @@ fn finalize_lg_word(command16: u32) -> u32 {
     (0x88_u32 << 20) | (command16 << 4) | sum
 }
 
-fn encode_lg_request(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> {
+fn encode_lg_request(
+    req: &AcRequest,
+    is_dual_inverter: bool,
+) -> Result<(u32, Vec<i32>), ParseError> {
     if !(16..=30).contains(&req.temp_c) {
         return Err(ParseError::CommandOutOfRange);
     }
@@ -229,18 +244,23 @@ fn encode_lg_request(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> {
         AcTrigger::Sleep if req.power && req.sleep => 0x881_3E02,
         _ => encode_lg_ac_word(req.power, req.temp_c, req.mode, req.fan, req.swing_v)?,
     };
+    let (hdr_mark, hdr_space, bit_mark) = if is_dual_inverter {
+        (3_200, 9_900, 480)
+    } else {
+        (8_500, 4_250, 550)
+    };
     let mut timings = Vec::with_capacity(59);
-    timings.push(8_500);
-    timings.push(4_250);
+    timings.push(hdr_mark);
+    timings.push(hdr_space);
     for shift in (0..28).rev() {
-        timings.push(550);
+        timings.push(bit_mark);
         timings.push(if ((word >> shift) & 1) == 1 {
             1_600
         } else {
             550
         });
     }
-    timings.push(550);
+    timings.push(bit_mark);
     Ok((word, timings))
 }
 
@@ -324,6 +344,25 @@ fn push_lsb_bytes(
 ) {
     for &byte in bytes {
         for bit in 0..8 {
+            timings.push(bit_mark);
+            timings.push(if ((byte >> bit) & 1) == 1 {
+                one_space
+            } else {
+                zero_space
+            });
+        }
+    }
+}
+
+fn push_msb_bytes(
+    timings: &mut Vec<i32>,
+    bytes: &[u8],
+    bit_mark: i32,
+    zero_space: i32,
+    one_space: i32,
+) {
+    for &byte in bytes {
+        for bit in (0..8).rev() {
             timings.push(bit_mark);
             timings.push(if ((byte >> bit) & 1) == 1 {
                 one_space
@@ -849,10 +888,383 @@ fn encode_tcl_112(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> {
     Ok((summary_word(&state[5..], state[13]), timings))
 }
 
+pub fn midea_checksum(bytes_1_to_5: [u8; 5]) -> u8 {
+    let sum = bytes_1_to_5
+        .iter()
+        .fold(0_u8, |acc, &b| acc.wrapping_add(b.reverse_bits()));
+    0_u8.wrapping_sub(sum).reverse_bits()
+}
+
+fn encode_midea_48(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> {
+    if !(17..=30).contains(&req.temp_c) {
+        return Err(ParseError::CommandOutOfRange);
+    }
+    let state48: u64 = match req.trigger {
+        AcTrigger::SwingV => 0xA201_FFFF_FF7C,
+        AcTrigger::Eco => 0xA202_FFFF_FF7E,
+        AcTrigger::DisplayLed => 0xA208_FFFF_FF75,
+        AcTrigger::Turbo => 0xA209_FFFF_FF74,
+        AcTrigger::Quiet => {
+            if req.quiet {
+                0xA212_FFFF_FF6E
+            } else {
+                0xA213_FFFF_FF6F
+            }
+        }
+        _ => {
+            let mode_bits: u8 = match req.mode {
+                AcMode::Cool => 0,
+                AcMode::Dry => 1,
+                AcMode::Auto => 2,
+                AcMode::Heat => 3,
+                AcMode::Fan => 4,
+            };
+            let fan_bits: u8 = match req.fan {
+                AcFan::Auto => 0,
+                AcFan::Low => 1,
+                AcFan::Medium => 2,
+                AcFan::High => 3,
+            };
+            let b5 = 0xA1_u8;
+            let b4 = if req.power && req.trigger != AcTrigger::PowerOff {
+                1 << 7
+            } else {
+                0
+            } | if req.sleep { 1 << 6 } else { 0 }
+                | ((fan_bits & 0x03) << 3)
+                | (mode_bits & 0x07);
+            let b3 = 0x40_u8 | ((req.temp_c - 17) & 0x1F);
+            let b2 = if req.timer_minutes > 0 {
+                let half_hours = ((req.timer_minutes / 30).clamp(1, 48) as u8) & 0x3F;
+                0x80 | (half_hours << 1) | 0x01
+            } else {
+                0xFF
+            };
+            let b1 = 0xFF_u8;
+            let b0 = midea_checksum([b1, b2, b3, b4, b5]);
+            (u64::from(b5) << 40)
+                | (u64::from(b4) << 32)
+                | (u64::from(b3) << 24)
+                | (u64::from(b2) << 16)
+                | (u64::from(b1) << 8)
+                | u64::from(b0)
+        }
+    };
+    let bytes = [
+        ((state48 >> 40) & 0xFF) as u8,
+        ((state48 >> 32) & 0xFF) as u8,
+        ((state48 >> 24) & 0xFF) as u8,
+        ((state48 >> 16) & 0xFF) as u8,
+        ((state48 >> 8) & 0xFF) as u8,
+        (state48 & 0xFF) as u8,
+    ];
+    let inv_bytes = bytes.map(|b| !b);
+    let mut timings = Vec::with_capacity(199);
+    timings.push(4_480);
+    timings.push(4_480);
+    push_msb_bytes(&mut timings, &bytes, 560, 560, 1_680);
+    timings.push(560);
+    timings.push(5_600);
+    timings.push(4_480);
+    timings.push(4_480);
+    push_msb_bytes(&mut timings, &inv_bytes, 560, 560, 1_680);
+    timings.push(560);
+    Ok(((state48 & 0xFFFF_FFFF) as u32, timings))
+}
+
+fn encode_haier_ac(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> {
+    if !(16..=30).contains(&req.temp_c) {
+        return Err(ParseError::CommandOutOfRange);
+    }
+    let cmd: u8 = if !req.power || req.trigger == AcTrigger::PowerOff {
+        0
+    } else {
+        match req.trigger {
+            AcTrigger::PowerOn => 1,
+            AcTrigger::FullState => 2,
+            AcTrigger::Sleep => 8,
+            AcTrigger::Timer => 9,
+            AcTrigger::SwingV | AcTrigger::SwingH | AcTrigger::AirflowDir => 13,
+            _ => 1,
+        }
+    };
+    let fan_bits: u8 = match req.fan {
+        AcFan::Auto => 0,
+        AcFan::High => 1,
+        AcFan::Medium => 2,
+        AcFan::Low => 3,
+    };
+    let mode_bits: u8 = match req.mode {
+        AcMode::Auto => 0,
+        AcMode::Cool => 1,
+        AcMode::Dry => 2,
+        AcMode::Heat => 3,
+        AcMode::Fan => 4,
+    };
+    let mut state = [0_u8; 9];
+    state[0] = 0xA5;
+    state[1] = (((req.temp_c - 16) & 0x0F) << 4) | (cmd & 0x0F);
+    state[2] = (if req.swing_v { 0b11 << 6 } else { 0 }) | 0x20;
+    state[3] = if req.timer_minutes > 0 { 0x40 } else { 0x00 };
+    state[4] = if req.timer_minutes > 0 {
+        ((req.timer_minutes / 60).clamp(1, 23) as u8) & 0x1F
+    } else {
+        12
+    };
+    state[5] = (fan_bits & 0x03) << 6;
+    state[6] = (mode_bits & 0x07) << 5;
+    state[7] = if req.sleep { 0x40 } else { 0x00 };
+    state[8] = state[0..8].iter().fold(0_u8, |acc, &b| acc.wrapping_add(b));
+
+    let mut timings = Vec::with_capacity(149);
+    timings.extend_from_slice(&[3_000, 3_000, 3_000, 4_300]);
+    push_msb_bytes(&mut timings, &state, 520, 650, 1_650);
+    timings.push(520);
+    Ok((summary_word(&state[1..], state[8]), timings))
+}
+
+fn encode_toshiba_ac(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> {
+    if !(17..=30).contains(&req.temp_c) {
+        return Err(ParseError::CommandOutOfRange);
+    }
+    let is_on = req.power && req.trigger != AcTrigger::PowerOff;
+    let use_long = is_on && (req.turbo || req.eco);
+    let len = if use_long { 10 } else { 9 };
+    let mode_bits: u8 = if !is_on {
+        7
+    } else {
+        match req.mode {
+            AcMode::Auto => 0,
+            AcMode::Cool => 1,
+            AcMode::Dry => 2,
+            AcMode::Heat => 3,
+            AcMode::Fan => 4,
+        }
+    };
+    let fan_bits: u8 = if req.quiet {
+        2
+    } else {
+        match req.fan {
+            AcFan::Auto => 0,
+            AcFan::Low => 2,
+            AcFan::Medium => 4,
+            AcFan::High => 6,
+        }
+    };
+    let swing_bits: u8 = if req.swing_v { 1 } else { 2 };
+    let mut state = [0_u8; 10];
+    state[0] = 0xF2;
+    state[1] = 0x0D;
+    state[2] = (len as u8 - 6) & 0x0F;
+    state[3] = !state[2];
+    state[4] = 0x01 | if use_long { 1 << 3 } else { 0 };
+    state[5] = (swing_bits & 0x07) | (((req.temp_c - 17) & 0x0F) << 4);
+    state[6] = (mode_bits & 0x07) | ((fan_bits & 0x07) << 5);
+    state[7] = 0x00;
+    if use_long {
+        state[8] = if req.turbo { 1 } else { 3 };
+        state[9] = state[0..9].iter().fold(0_u8, |acc, &b| acc ^ b);
+    } else {
+        state[8] = state[0..8].iter().fold(0_u8, |acc, &b| acc ^ b);
+    }
+    let payload = &state[..len];
+    let mut timings = Vec::with_capacity(2 + len * 16 + 1);
+    timings.push(4_400);
+    timings.push(4_300);
+    push_msb_bytes(&mut timings, payload, 580, 490, 1_600);
+    timings.push(580);
+    Ok((summary_word(&state[4..], payload[len - 1]), timings))
+}
+
+fn encode_fujitsu_ac(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> {
+    if !(16..=30).contains(&req.temp_c) {
+        return Err(ParseError::CommandOutOfRange);
+    }
+    let mut timings = Vec::with_capacity(259);
+    timings.push(3_324);
+    timings.push(1_574);
+    if !req.power || req.trigger == AcTrigger::PowerOff {
+        let short = [0x14_u8, 0x63, 0x00, 0x10, 0x10, 0x02, 0xFD];
+        push_lsb_bytes(&mut timings, &short, 448, 390, 1_182);
+        timings.push(448);
+        return Ok((summary_word(&short[3..], short[6]), timings));
+    }
+    if req.trigger == AcTrigger::Eco || req.trigger == AcTrigger::Turbo {
+        let cmd = if req.trigger == AcTrigger::Turbo {
+            0x39_u8
+        } else {
+            0x09_u8
+        };
+        let short = [0x14_u8, 0x63, 0x00, 0x10, 0x10, cmd, !cmd];
+        push_lsb_bytes(&mut timings, &short, 448, 390, 1_182);
+        timings.push(448);
+        return Ok((summary_word(&short[3..], short[6]), timings));
+    }
+    let mut state = [0_u8; 16];
+    state[0] = 0x14;
+    state[1] = 0x63;
+    state[2] = 0x00;
+    state[3] = 0x10;
+    state[4] = 0x10;
+    state[5] = 0xFE;
+    state[6] = 0x09;
+    state[7] = 0x30;
+    let power_on_bit = if matches!(req.trigger, AcTrigger::PowerOn | AcTrigger::FullState) {
+        1_u8
+    } else {
+        0_u8
+    };
+    state[8] = (((req.temp_c - 16) & 0x3F) << 2) | power_on_bit;
+    let mode_bits: u8 = match req.mode {
+        AcMode::Auto => 0,
+        AcMode::Cool => 1,
+        AcMode::Dry => 2,
+        AcMode::Fan => 3,
+        AcMode::Heat => 4,
+    };
+    let timer_type: u8 = if req.timer_minutes > 0 { 1 } else { 0 };
+    state[9] = (mode_bits & 0x07) | ((timer_type & 0x03) << 4);
+    let fan_bits: u8 = if req.quiet {
+        4
+    } else {
+        match req.fan {
+            AcFan::Auto => 0,
+            AcFan::High => 1,
+            AcFan::Medium => 2,
+            AcFan::Low => 3,
+        }
+    };
+    let swing_bits: u8 = match (req.swing_v, req.swing_h) {
+        (false, false) => 0,
+        (true, false) => 1,
+        (false, true) => 2,
+        (true, true) => 3,
+    };
+    state[10] = (fan_bits & 0x07) | ((swing_bits & 0x03) << 4);
+    if req.timer_minutes > 0 {
+        let mins = req.timer_minutes.clamp(1, 720);
+        state[11] = (mins & 0xFF) as u8;
+        state[12] = (((mins >> 8) & 0x07) as u8) | 0x08;
+    }
+    state[14] = 0x20;
+    let sum = state[7..15]
+        .iter()
+        .fold(0_u8, |acc, &b| acc.wrapping_add(b));
+    state[15] = 0_u8.wrapping_sub(sum);
+    push_lsb_bytes(&mut timings, &state, 448, 390, 1_182);
+    timings.push(448);
+    Ok((summary_word(&state[7..], state[15]), timings))
+}
+
+pub fn kelvinator_block_checksum(block: &[u8]) -> u8 {
+    let mut sum = 10_u8;
+    for &b in block.iter().take(4) {
+        sum = sum.wrapping_add(b & 0x0F);
+    }
+    for &b in block.iter().skip(4).take(3) {
+        sum = sum.wrapping_add(b >> 4);
+    }
+    sum & 0x0F
+}
+
+fn encode_kelvinator_64(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> {
+    if !(16..=30).contains(&req.temp_c) {
+        return Err(ParseError::CommandOutOfRange);
+    }
+    let mode_bits: u8 = match req.mode {
+        AcMode::Auto => 0,
+        AcMode::Cool => 1,
+        AcMode::Dry => 2,
+        AcMode::Fan => 3,
+        AcMode::Heat => 4,
+    };
+    let eff_temp = if matches!(req.mode, AcMode::Auto | AcMode::Dry) {
+        25
+    } else {
+        req.temp_c
+    };
+    let fan_idx: u8 = if req.turbo {
+        5
+    } else {
+        match req.fan {
+            AcFan::Auto => 0,
+            AcFan::Low => 1,
+            AcFan::Medium => 3,
+            AcFan::High => 5,
+        }
+    };
+    let basic_fan = fan_idx.min(3);
+    let mut state = [0_u8; 16];
+    state[0] = (mode_bits & 0x07)
+        | if req.power && req.trigger != AcTrigger::PowerOff {
+            1 << 3
+        } else {
+            0
+        }
+        | ((basic_fan & 0x03) << 4)
+        | if req.swing_v || req.swing_h {
+            1 << 6
+        } else {
+            0
+        }
+        | if req.sleep { 1 << 7 } else { 0 };
+    state[1] = (eff_temp - 16) & 0x0F;
+    state[2] = if req.turbo { 1 << 4 } else { 0 }
+        | if req.display_led { 1 << 5 } else { 0 }
+        | if req.eco { 1 << 6 } else { 0 };
+    state[3] = 0x50;
+    state[4] = (if req.swing_v { 1 } else { 0 }) | if req.swing_h { 1 << 4 } else { 0 };
+    state[7] = kelvinator_block_checksum(&state[0..8]) << 4;
+
+    state[8] = state[0];
+    state[9] = state[1];
+    state[10] = state[2];
+    state[11] = 0x70;
+    state[12] = if req.quiet { 1 << 7 } else { 0 };
+    state[14] = (fan_idx & 0x07) << 4;
+    state[15] = kelvinator_block_checksum(&state[8..16]) << 4;
+
+    let mut timings = Vec::with_capacity(279);
+    for (block_idx, block_start) in [0_usize, 8_usize].iter().enumerate() {
+        timings.push(9_010);
+        timings.push(4_505);
+        push_lsb_bytes(
+            &mut timings,
+            &state[*block_start..*block_start + 4],
+            680,
+            510,
+            1_530,
+        );
+        // 3-bit command footer 0b010 LSB-first
+        for bit in 0..3 {
+            timings.push(680);
+            timings.push(if ((0b010_u8 >> bit) & 1) == 1 {
+                1_530
+            } else {
+                510
+            });
+        }
+        timings.push(680);
+        timings.push(19_975);
+        push_lsb_bytes(
+            &mut timings,
+            &state[*block_start + 4..*block_start + 8],
+            680,
+            510,
+            1_530,
+        );
+        timings.push(680);
+        if block_idx == 0 {
+            timings.push(39_950);
+        }
+    }
+    Ok((summary_word(&state[0..], state[7]), timings))
+}
+
 /// Packs extended AC full-state frame `[carrier_hz, summary_word, timings_len, ...timings_us]`.
 pub fn encode_ac_request_packed(req: &AcRequest) -> Result<Vec<i32>, ParseError> {
     let (word, timings) = match req.protocol {
-        AcProtocol::Lg28 => encode_lg_request(req)?,
+        AcProtocol::Lg28 => encode_lg_request(req, false)?,
         AcProtocol::Coolix24 => encode_coolix_request(req)?,
         AcProtocol::Gree64 => encode_gree_64(req)?,
         AcProtocol::DaikinArc => encode_daikin_arc(req)?,
@@ -861,6 +1273,12 @@ pub fn encode_ac_request_packed(req: &AcRequest) -> Result<Vec<i32>, ParseError>
         AcProtocol::SharpAc => encode_sharp_ac(req)?,
         AcProtocol::SamsungAc => encode_samsung_ac(req)?,
         AcProtocol::Tcl112 => encode_tcl_112(req)?,
+        AcProtocol::Lg2Dual28 => encode_lg_request(req, true)?,
+        AcProtocol::Midea48 => encode_midea_48(req)?,
+        AcProtocol::HaierAc => encode_haier_ac(req)?,
+        AcProtocol::ToshibaAc => encode_toshiba_ac(req)?,
+        AcProtocol::FujitsuAc => encode_fujitsu_ac(req)?,
+        AcProtocol::Kelvinator64 => encode_kelvinator_64(req)?,
     };
     crate::validate_frame(NEC_CARRIER_HZ, &timings)?;
     let mut packed = Vec::with_capacity(3 + timings.len());
@@ -926,36 +1344,6 @@ mod tests {
     }
 
     #[test]
-    fn all_nine_ac_protocols_stay_within_android_limits_and_react_to_state_changes() {
-        for proto in [
-            AcProtocol::Lg28,
-            AcProtocol::Coolix24,
-            AcProtocol::Gree64,
-            AcProtocol::DaikinArc,
-            AcProtocol::PanasonicAc,
-            AcProtocol::Mitsubishi144,
-            AcProtocol::SharpAc,
-            AcProtocol::SamsungAc,
-            AcProtocol::Tcl112,
-        ] {
-            let r1 = base_req(proto);
-            let p1 = encode_ac_request_packed(&r1).expect("base encode");
-            assert_eq!(p1[0], 38_000);
-            assert!(p1[2] > 20 && p1[2] <= crate::MAX_TIMINGS as i32);
-
-            let mut r2 = r1;
-            r2.temp_c = 21;
-            let p2 = encode_ac_request_packed(&r2).expect("temp change");
-            assert_ne!(p1, p2, "Temp change must alter frame for {proto:?}");
-
-            let mut r_off = r1;
-            r_off.power = false;
-            let p_off = encode_ac_request_packed(&r_off).expect("power off");
-            assert_ne!(p1, p_off, "Power OFF must alter frame for {proto:?}");
-        }
-    }
-
-    #[test]
     fn sharp_rejects_fan_mode_and_daikin_rejects_17c() {
         let mut sharp = base_req(AcProtocol::SharpAc);
         sharp.mode = AcMode::Fan;
@@ -978,5 +1366,91 @@ mod tests {
         update_samsung_checksum(&mut sec);
         assert_eq!(sec[1], 0x92);
         assert_eq!(sec[2], 0x0F);
+    }
+
+    #[test]
+    fn lg2_dual_inverter_uses_distinct_3200_9900_preamble_and_480_bit_mark() {
+        let lg1 = encode_ac_request_packed(&base_req(AcProtocol::Lg28)).expect("LG1 valid");
+        let lg2 =
+            encode_ac_request_packed(&base_req(AcProtocol::Lg2Dual28)).expect("LG2 Dual valid");
+        assert_eq!(lg1[0], 38_000);
+        assert_eq!(lg2[0], 38_000);
+        // Same 28-bit LG command word, distinct Dual Inverter timing header & bit mark
+        assert_eq!(lg1[1], lg2[1]);
+        assert_eq!(lg1[3..6], [8_500, 4_250, 550]);
+        assert_eq!(lg2[3..6], [3_200, 9_900, 480]);
+        assert_eq!(*lg2.last().unwrap(), 480);
+    }
+
+    #[test]
+    fn all_fifteen_ac_protocols_stay_within_android_limits_and_react_to_state_changes() {
+        for id in 0..=14 {
+            let proto = AcProtocol::from_id(id).expect("valid AC protocol id");
+            let r1 = base_req(proto);
+            let p1 = encode_ac_request_packed(&r1).expect("base encode");
+            assert_eq!(p1[0], 38_000);
+            assert!(p1[2] > 20 && p1[2] <= crate::MAX_TIMINGS as i32);
+
+            let mut r2 = r1;
+            r2.temp_c = 21;
+            let p2 = encode_ac_request_packed(&r2).expect("temp change");
+            assert_ne!(p1, p2, "Temp change must alter frame for {proto:?}");
+
+            let mut r_off = r1;
+            r_off.power = false;
+            let p_off = encode_ac_request_packed(&r_off).expect("power off");
+            assert_ne!(p1, p_off, "Power OFF must alter frame for {proto:?}");
+
+            let mut too_cold = r1;
+            too_cold.temp_c = 10;
+            assert_eq!(
+                encode_ac_request_packed(&too_cold),
+                Err(ParseError::CommandOutOfRange),
+                "Temp below min must fail for {proto:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn midea_haier_toshiba_fujitsu_kelvinator_checksums_and_vectors_match_reference() {
+        // Midea 48-bit golden checksum vector: 0xA1826FFFFF62 (Auto 25C) & 17C Cool Low 0xA18840FFFF56
+        assert_eq!(midea_checksum([0xFF, 0xFF, 0x6F, 0x82, 0xA1]), 0x62);
+        assert_eq!(midea_checksum([0xFF, 0xFF, 0x40, 0x88, 0xA1]), 0x56);
+        assert_eq!(midea_checksum([0xFF, 0xFF, 0x4D, 0x88, 0xA1]), 0x5D);
+        let midea = encode_ac_request_packed(&base_req(AcProtocol::Midea48)).expect("Midea48");
+        // Header 4480/4480 + 48 normal bits + footer/gap (560, 5600) + 48 inverted bits + 560 = 199 timings
+        assert_eq!(midea[2], 199);
+        assert_eq!(&midea[3..5], &[4_480, 4_480]);
+
+        // Haier AC prefix 0xA5 + 3000/3000 + 3000/4300 header + 9 MSB bytes
+        let haier = encode_ac_request_packed(&base_req(AcProtocol::HaierAc)).expect("HaierAc");
+        assert_eq!(&haier[3..7], &[3_000, 3_000, 3_000, 4_300]);
+        assert_eq!(haier[2], 149);
+
+        // Toshiba XOR checksum & Turbo 10-byte extension
+        let mut tosh_req = base_req(AcProtocol::ToshibaAc);
+        let tosh_norm = encode_ac_request_packed(&tosh_req).expect("Toshiba 9B");
+        assert_eq!(tosh_norm[2], 147); // 2 + 72*2 + 1
+        tosh_req.turbo = true;
+        let tosh_long = encode_ac_request_packed(&tosh_req).expect("Toshiba 10B Turbo");
+        assert_eq!(tosh_long[2], 163); // 2 + 80*2 + 1
+
+        // Fujitsu 16-byte LSB-first header 3324/1574 + short 7-byte Off
+        let fuj_on =
+            encode_ac_request_packed(&base_req(AcProtocol::FujitsuAc)).expect("Fujitsu 16B");
+        assert_eq!(&fuj_on[3..5], &[3_324, 1_574]);
+        assert_eq!(fuj_on[2], 259); // 2 + 128*2 + 1
+        let mut fuj_off = base_req(AcProtocol::FujitsuAc);
+        fuj_off.power = false;
+        let fuj_off_pkt = encode_ac_request_packed(&fuj_off).expect("Fujitsu 7B Off");
+        assert_eq!(fuj_off_pkt[2], 115); // 2 + 56*2 + 1
+
+        // Kelvinator dual-block nibble checksum matches IRremoteESP8266 NormalSynthetic vector
+        let kelv_sample = [0x19_u8, 0x0B, 0x80, 0x50, 0x00, 0x00, 0x00, 0xE0];
+        assert_eq!(kelvinator_block_checksum(&kelv_sample), 0x0E);
+        let kelv =
+            encode_ac_request_packed(&base_req(AcProtocol::Kelvinator64)).expect("Kelvinator");
+        assert_eq!(&kelv[3..5], &[9_010, 4_505]);
+        assert_eq!(kelv[2], 279);
     }
 }

@@ -135,6 +135,22 @@ pub unsafe extern "system" fn Java_com_remoteplus_core_nativebridge_NativeBridge
     .unwrap_or(null_mut())
 }
 
+/// Encodes UTF-8 Pronto Hex bytes into `[carrier_hz, len, ...timings_us]`, or `null` on invalid input.
+///
+/// # Safety
+/// `env` must be a valid JNI environment pointer and `pronto_utf8` must be null or a valid `jbyteArray`.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_remoteplus_core_nativebridge_NativeBridge_nativeEncodeProntoHex(
+    env: *mut JNIEnv,
+    _instance: jobject,
+    pronto_utf8: jbyteArray,
+) -> jintArray {
+    catch_unwind(AssertUnwindSafe(|| unsafe {
+        encode_pronto_jni(env, pronto_utf8)
+    }))
+    .unwrap_or(null_mut())
+}
+
 unsafe fn write_i32_array(env: *mut JNIEnv, values: &[i32]) -> jintArray {
     if env.is_null() {
         return null_mut();
@@ -396,6 +412,23 @@ unsafe fn validate_tuya_frame_jni(env: *mut JNIEnv, frame: jbyteArray) -> jintAr
     unsafe { write_i32_array(env, &out) }
 }
 
+unsafe fn encode_pronto_jni(env: *mut JNIEnv, pronto_utf8: jbyteArray) -> jintArray {
+    let Some(bytes) = (unsafe { read_jbyte_array(env, pronto_utf8, 32_768) }) else {
+        return null_mut();
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return null_mut();
+    };
+    let Ok((carrier_hz, timings)) = ir_core::encode_pronto_hex(text) else {
+        return null_mut();
+    };
+    let mut out = Vec::with_capacity(2 + timings.len());
+    out.push(carrier_hz as jint);
+    out.push(timings.len() as jint);
+    out.extend_from_slice(&timings);
+    unsafe { write_i32_array(env, &out) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -404,6 +437,7 @@ mod tests {
         Java_com_remoteplus_core_nativebridge_NativeBridge_nativeEncodeAcState,
         Java_com_remoteplus_core_nativebridge_NativeBridge_nativeEncodeAcStateV2,
         Java_com_remoteplus_core_nativebridge_NativeBridge_nativeEncodeManualSignal,
+        Java_com_remoteplus_core_nativebridge_NativeBridge_nativeEncodeProntoHex,
         Java_com_remoteplus_core_nativebridge_NativeBridge_nativeTuyaCrc32,
         Java_com_remoteplus_core_nativebridge_NativeBridge_nativeValidateTuya55aaFrame,
     };
@@ -489,6 +523,30 @@ mod tests {
                 )
                 .is_null()
             );
+            assert!(
+                Java_com_remoteplus_core_nativebridge_NativeBridge_nativeEncodeProntoHex(
+                    null_mut(),
+                    null_mut(),
+                    null_mut(),
+                )
+                .is_null()
+            );
+        }
+    }
+
+    #[test]
+    fn encodes_all_sprint06_ac_and_manual_protocol_ids_cleanly() {
+        for proto_id in 0..=14 {
+            let packed = ir_core::encode_ac_state_v2_packed(proto_id, true, 24, 0, 0, 0, 0, 0, 0)
+                .expect("AC protocol must encode");
+            assert_eq!(packed[0], 38_000);
+            assert!(packed[2] > 20 && packed[2] <= ir_core::MAX_TIMINGS as i32);
+        }
+        for manual_id in [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15, 16] {
+            let packed = ir_core::encode_manual_packed(manual_id, 0, 0x05, 0x12, &[])
+                .expect("Manual protocol must encode");
+            assert!(packed[0] >= 36_000);
+            assert_eq!(packed[1] as usize + 2, packed.len());
         }
     }
 }

@@ -15,8 +15,14 @@ import com.remoteplus.core.database.AppPreferencesRepository
 import com.remoteplus.core.database.createDeviceRepository
 import com.remoteplus.core.database.createSmartHomeRepository
 import kotlinx.coroutines.flow.first
+import com.remoteplus.core.iot.adapters.EspHomeLanTransport
 import com.remoteplus.core.iot.adapters.HomeAssistantLocalTransport
+import com.remoteplus.core.iot.adapters.KasaTapoLanTransport
 import com.remoteplus.core.iot.adapters.MqttLocalTransport
+import com.remoteplus.core.iot.adapters.ShellyLanTransport
+import com.remoteplus.core.iot.adapters.SonoffDiyLanTransport
+import com.remoteplus.core.iot.adapters.TasmotaOpenBekenTransport
+import com.remoteplus.core.iot.adapters.XiaomiMiotLanTransport
 import com.remoteplus.core.iot.energy.EnergyEngine
 import com.remoteplus.core.iot.security.AndroidKeystoreCredentialStore
 import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
@@ -186,6 +192,12 @@ object BackgroundAutomationRunner {
                 TuyaLanTransport(creds),
                 MqttLocalTransport(creds),
                 HomeAssistantLocalTransport(creds),
+                ShellyLanTransport(creds),
+                TasmotaOpenBekenTransport(creds),
+                EspHomeLanTransport(),
+                KasaTapoLanTransport(),
+                SonoffDiyLanTransport(),
+                XiaomiMiotLanTransport(creds),
             ),
         )
         return AutomationEngine(smartRepo, dispatcher)

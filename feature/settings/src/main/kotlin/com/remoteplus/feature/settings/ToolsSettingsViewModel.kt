@@ -4,7 +4,11 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.remoteplus.core.ai.EdgeGalleryIntegration
+import com.remoteplus.core.ai.EdgeGalleryStatus
 import com.remoteplus.core.ai.LiteRtAiEngine
+import com.remoteplus.core.ai.LocalAiServerProbeResult
+import com.remoteplus.core.ai.LocalOpenAiServerAiClient
 import com.remoteplus.core.ai.SafModelManager
 import com.remoteplus.core.database.AppPreferencesRepository
 import com.remoteplus.core.database.DeviceRepository
@@ -12,16 +16,24 @@ import com.remoteplus.core.database.SafWorkspaceManager
 import com.remoteplus.core.database.SmartHomeRepository
 import com.remoteplus.core.database.UserPreferences
 import com.remoteplus.core.iot.automation.AutomationScheduler
+import com.remoteplus.core.iot.catalog.IotCatalogSourceAttribution
+import com.remoteplus.core.iot.catalog.UnifiedIotCatalogRepository
 import com.remoteplus.core.model.AppLanguage
 import com.remoteplus.core.model.AppThemePreference
 import com.remoteplus.core.model.CommandReceipt
 import com.remoteplus.core.model.CustomProfile
+import com.remoteplus.core.model.IrCapabilities
 import com.remoteplus.core.model.LocalModelStatus
+import com.remoteplus.core.model.ModelMetadata
 import com.remoteplus.core.model.PairedDevice
 import com.remoteplus.core.model.WorkspaceStorageStatus
+import com.remoteplus.core.nativebridge.NativeBridgeStatus
+import com.remoteplus.core.remote.CatalogSourceAttribution
 import com.remoteplus.core.remote.SafImportResult
 import com.remoteplus.core.remote.SafProfileCodec
+import com.remoteplus.core.remote.UniversalDeviceCatalog
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,9 +43,11 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class ToolsSettingsUiState(
     val modelStatus: LocalModelStatus = LocalModelStatus.NotImported,
+    val discoveredModels: List<ModelMetadata> = emptyList(),
     val preferences: UserPreferences = UserPreferences(),
     val workspaceStatus: WorkspaceStorageStatus = WorkspaceStorageStatus(),
     val recentReceipts: List<CommandReceipt> = emptyList(),
@@ -43,6 +57,12 @@ data class ToolsSettingsUiState(
     val activeHomeName: String = "My Smart Home",
     val roomCount: Int = 0,
     val canScheduleExactAlarms: Boolean = true,
+    val irCapabilities: IrCapabilities? = null,
+    val nativeBridgeStatus: NativeBridgeStatus? = null,
+    val edgeGalleryStatus: EdgeGalleryStatus? = null,
+    val irAttributions: List<CatalogSourceAttribution> = emptyList(),
+    val iotAttributions: List<IotCatalogSourceAttribution> = emptyList(),
+    val serverProbeModels: List<String> = emptyList(),
 )
 
 class ToolsSettingsViewModel(
@@ -53,8 +73,17 @@ class ToolsSettingsViewModel(
     private val smartRepo: SmartHomeRepository? = null,
     private val scheduler: AutomationScheduler? = null,
     private val workspaceManager: SafWorkspaceManager? = null,
+    private val universalCatalog: UniversalDeviceCatalog? = null,
+    private val unifiedIotCatalog: UnifiedIotCatalogRepository? = null,
+    private val detectInfrared: () -> IrCapabilities = { IrCapabilities.NoEmitter },
+    private val checkNativeBridge: () -> NativeBridgeStatus = { NativeBridgeStatus.LibraryUnavailable },
+    private val appContext: Context? = null,
+    private val localOpenAiClient: LocalOpenAiServerAiClient? = null,
 ) : ViewModel() {
     private val localMessage = MutableStateFlow<Pair<String?, Boolean>>(null to true)
+    private val diagnosticsState = MutableStateFlow<Triple<IrCapabilities?, NativeBridgeStatus?, EdgeGalleryStatus?>>(Triple(null, null, null))
+    private val attributionsState = MutableStateFlow<Pair<List<CatalogSourceAttribution>, List<IotCatalogSourceAttribution>>>(emptyList<CatalogSourceAttribution>() to emptyList())
+    private val serverModelsState = MutableStateFlow<List<String>>(emptyList())
 
     private val smartSummary = combine(
         smartRepo?.observeHomes() ?: flowOf(emptyList()),
@@ -64,20 +93,39 @@ class ToolsSettingsViewModel(
         Triple(homes, rooms, workspace)
     }
 
-    val uiState: StateFlow<ToolsSettingsUiState> = combine(
+    private val modelAndPrefs = combine(
         modelManager.status,
+        modelManager.discoveredModels,
         preferencesRepository.preferences,
+        diagnosticsState,
+        combine(attributionsState, serverModelsState) { a, s -> a to s },
+    ) { model, discovered, prefs, diag, (attr, srvModels) ->
+        ModelAndDiagnostics(model, discovered, prefs, diag, attr, srvModels)
+    }
+
+    private data class ModelAndDiagnostics(
+        val model: LocalModelStatus,
+        val discovered: List<ModelMetadata>,
+        val prefs: UserPreferences,
+        val diag: Triple<IrCapabilities?, NativeBridgeStatus?, EdgeGalleryStatus?>,
+        val attr: Pair<List<CatalogSourceAttribution>, List<IotCatalogSourceAttribution>>,
+        val serverModels: List<String>,
+    )
+
+    val uiState: StateFlow<ToolsSettingsUiState> = combine(
+        modelAndPrefs,
         repository.observeRecentReceipts(50),
         repository.observeCustomProfiles(),
         combine(localMessage, smartSummary) { msg, smart -> msg to smart },
-    ) { model, prefs, receipts, profiles, pair ->
+    ) { md, receipts, profiles, pair ->
         val (msgPair, smart) = pair
         val (banner, positive) = msgPair
         val (homes, rooms, workspace) = smart
-        val activeHome = homes.firstOrNull { it.id == prefs.activeHomeId } ?: homes.firstOrNull()
+        val activeHome = homes.firstOrNull { it.id == md.prefs.activeHomeId } ?: homes.firstOrNull()
         ToolsSettingsUiState(
-            modelStatus = model,
-            preferences = prefs,
+            modelStatus = md.model,
+            discoveredModels = md.discovered,
+            preferences = md.prefs,
             workspaceStatus = workspace,
             recentReceipts = receipts,
             customProfiles = profiles,
@@ -86,6 +134,12 @@ class ToolsSettingsViewModel(
             activeHomeName = activeHome?.name ?: "My Smart Home",
             roomCount = rooms.size,
             canScheduleExactAlarms = scheduler?.canScheduleExactAlarms() ?: true,
+            irCapabilities = md.diag.first,
+            nativeBridgeStatus = md.diag.second,
+            edgeGalleryStatus = md.diag.third,
+            irAttributions = md.attr.first,
+            iotAttributions = md.attr.second,
+            serverProbeModels = md.serverModels,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -94,8 +148,91 @@ class ToolsSettingsViewModel(
     )
 
     init {
+        viewModelScope.launch { modelManager.refreshFromStorage() }
+        refreshDiagnostics()
+        loadAttributions()
+    }
+
+    fun refreshDiagnostics() {
         viewModelScope.launch {
+            val (ir, bridge, eg) = withContext(Dispatchers.IO) {
+                Triple(
+                    runCatching { detectInfrared() }.getOrElse { IrCapabilities.NoEmitter },
+                    runCatching { checkNativeBridge() }.getOrElse { NativeBridgeStatus.LibraryUnavailable },
+                    appContext?.let { runCatching { EdgeGalleryIntegration.inspect(it) }.getOrNull() },
+                )
+            }
+            diagnosticsState.value = Triple(ir, bridge, eg)
+        }
+    }
+
+    private fun loadAttributions() {
+        viewModelScope.launch {
+            val (irAttr, iotAttr) = withContext(Dispatchers.IO) {
+                val ir = runCatching { universalCatalog?.unifiedCatalogOrNull()?.sourcesAttribution().orEmpty() }.getOrDefault(emptyList())
+                val iot = runCatching { unifiedIotCatalog?.takeIf { it.isAvailable() }?.sourcesAttribution().orEmpty() }.getOrDefault(emptyList())
+                ir to iot
+            }
+            attributionsState.value = irAttr to iotAttr
+        }
+    }
+
+    fun selectLocalModel(fileName: String) {
+        viewModelScope.launch {
+            aiEngine.unloadModel()
+            val status = modelManager.selectModel(fileName)
+            localMessage.value = when (status) {
+                is LocalModelStatus.Ready -> "Switched active local AI model to ${status.metadata.fileName}." to true
+                is LocalModelStatus.Error -> status.message to false
+                else -> "Updated model selection." to true
+            }
+        }
+    }
+
+    fun attachExternalModelsFolder(treeUri: String?) {
+        viewModelScope.launch {
+            preferencesRepository.setExternalSafModelsUri(treeUri)
             modelManager.refreshFromStorage()
+            localMessage.value = if (treeUri != null) {
+                "Attached external SAF AI models folder. Scanning for .litertlm bundles." to true
+            } else {
+                "Cleared external SAF AI models folder." to true
+            }
+        }
+    }
+
+    fun saveAndProbeEdgeAiServer(enabled: Boolean, url: String, modelName: String) {
+        val cleanUrl = url.trim()
+        val cleanModel = modelName.trim().ifEmpty { "gemma-4-e2b-it" }
+        val client = localOpenAiClient
+        if (enabled && client != null) {
+            client.validateLocalEndpoint(cleanUrl)?.let { err ->
+                localMessage.value = err to false
+                return
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepository.setEdgeAiServerConfig(enabled, cleanUrl, cleanModel)
+            if (enabled && client != null) {
+                when (val probe = client.probeServerModels(cleanUrl)) {
+                    is LocalAiServerProbeResult.Ready -> {
+                        serverModelsState.value = probe.models
+                        val firstModel = probe.models.firstOrNull()
+                        if (firstModel != null && cleanModel == "gemma-4-e2b-it") {
+                            preferencesRepository.setEdgeAiServerConfig(true, cleanUrl, firstModel)
+                        }
+                        localMessage.value = "Local AI Server ready (${probe.models.size} model(s): ${probe.models.joinToString().ifBlank { "default" }})." to true
+                    }
+                    is LocalAiServerProbeResult.RejectedHost -> {
+                        localMessage.value = probe.reason to false
+                    }
+                    is LocalAiServerProbeResult.Unreachable -> {
+                        localMessage.value = "Saved server config, but endpoint is unreachable (${probe.reason}). Ensure Edge Gallery / local server is running." to false
+                    }
+                }
+            } else {
+                localMessage.value = "Saved local Edge AI Server settings." to true
+            }
         }
     }
 

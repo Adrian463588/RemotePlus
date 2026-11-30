@@ -14,13 +14,14 @@ use std::collections::HashSet;
 /// Version of the native IR contract consumed by the platform bridge.
 pub const ABI_VERSION: i32 = 1;
 
-pub const MAX_PROFILE_BYTES: usize = 65_536;
-pub const MAX_SIGNALS: usize = 64;
+pub const MAX_PROFILE_BYTES: usize = 524_288;
+pub const MAX_SIGNALS: usize = 256;
 pub const MAX_SIGNAL_NAME_LEN: usize = 64;
 pub const MAX_TIMINGS: usize = 1_024;
 pub const MAX_FRAME_DURATION_US: i64 = 1_999_999;
 pub const NEC_CARRIER_HZ: i32 = 38_000;
 pub const SONY_CARRIER_HZ: i32 = 40_000;
+pub const PIONEER_CARRIER_HZ: i32 = 40_000;
 pub const PHILIPS_CARRIER_HZ: i32 = 36_000;
 pub const MIN_RAW_CARRIER_HZ: i32 = 10_000;
 pub const MAX_RAW_CARRIER_HZ: i32 = 1_000_000;
@@ -379,7 +380,153 @@ pub fn encode_ac_state_v2_packed(
     encode_ac_request_packed(&req)
 }
 
-/// Packs a single manual signal `[carrier_hz, timings_len, ...timings_us]` after validation.
+#[derive(Clone, Copy)]
+struct PulseDistanceSpec {
+    preamble: (i32, i32),
+    bit_mark: i32,
+    bit1_space: i32,
+    bit0_space: i32,
+    stop_mark: i32,
+}
+
+const NEC_PD_SPEC: PulseDistanceSpec = PulseDistanceSpec {
+    preamble: (NEC_PREAMBLE_MARK, NEC_PREAMBLE_SPACE),
+    bit_mark: NEC_BIT_MARK,
+    bit1_space: NEC_BIT1_SPACE,
+    bit0_space: NEC_BIT0_SPACE,
+    stop_mark: NEC_STOP_MARK,
+};
+
+fn encode_pulse_distance_lsb(spec: PulseDistanceSpec, value: u64, nbits: usize) -> Vec<i32> {
+    let mut timings = Vec::with_capacity(3 + nbits * 2);
+    timings.push(spec.preamble.0);
+    timings.push(spec.preamble.1);
+    for bit in 0..nbits {
+        timings.push(spec.bit_mark);
+        timings.push(if ((value >> bit) & 1) == 1 {
+            spec.bit1_space
+        } else {
+            spec.bit0_space
+        });
+    }
+    timings.push(spec.stop_mark);
+    timings
+}
+
+/// Flipper NEC42 (13-bit addr + ~13-bit addr + 8-bit cmd + ~8-bit cmd, LSB-first at 38 kHz).
+pub fn encode_nec42(address: u16, command: u8) -> Result<Vec<i32>, ParseError> {
+    if address > 0x1FFF {
+        return Err(ParseError::AddressOutOfRange);
+    }
+    let a = u64::from(address & 0x1FFF);
+    let a_inv = u64::from((!address) & 0x1FFF);
+    let c = u64::from(command);
+    let c_inv = u64::from(!command);
+    let word = a | (a_inv << 13) | (c << 26) | (c_inv << 34);
+    Ok(encode_pulse_distance_lsb(NEC_PD_SPEC, word, 42))
+}
+
+/// Flipper NEC42ext (26-bit extended address + 16-bit extended command, LSB-first at 38 kHz).
+pub fn encode_nec42_ext(address: u32, command: u16) -> Result<Vec<i32>, ParseError> {
+    if address > 0x03FF_FFFF {
+        return Err(ParseError::AddressOutOfRange);
+    }
+    let word = u64::from(address) | (u64::from(command) << 26);
+    Ok(encode_pulse_distance_lsb(NEC_PD_SPEC, word, 42))
+}
+
+/// RCA 24-bit protocol (4-bit addr + 8-bit cmd + ~4-bit addr + ~8-bit cmd, LSB-first at 38 kHz).
+pub fn encode_rca(address: u8, command: u8) -> Result<Vec<i32>, ParseError> {
+    if address > 0x0F {
+        return Err(ParseError::AddressOutOfRange);
+    }
+    let a = u64::from(address & 0x0F);
+    let a_inv = u64::from((!address) & 0x0F);
+    let c = u64::from(command);
+    let c_inv = u64::from(!command);
+    let word = a | (c << 4) | (a_inv << 12) | (c_inv << 16);
+    Ok(encode_pulse_distance_lsb(
+        PulseDistanceSpec {
+            preamble: (4_000, 4_000),
+            bit_mark: 500,
+            bit1_space: 2_000,
+            bit0_space: 1_000,
+            stop_mark: 500,
+        },
+        word,
+        24,
+    ))
+}
+
+/// Pioneer 32-bit protocol at 40 kHz with mandatory repeat burst (`26_000` us gap).
+pub fn encode_pioneer(address: u8, command: u8) -> Vec<i32> {
+    let word = u64::from(u32::from_le_bytes([address, !address, command, !command]));
+    let frame = encode_pulse_distance_lsb(
+        PulseDistanceSpec {
+            preamble: (8_500, 4_225),
+            bit_mark: 500,
+            bit1_space: 1_500,
+            bit0_space: 500,
+            stop_mark: 500,
+        },
+        word,
+        32,
+    );
+    let mut timings = Vec::with_capacity(frame.len() * 2 + 1);
+    timings.extend_from_slice(&frame);
+    timings.push(26_000);
+    timings.extend_from_slice(&frame);
+    timings
+}
+
+/// Decodes a learned Pronto Hex string (`0000 FREQ SEQ1 SEQ2 ...`) into `(carrier_hz, timings_us)`.
+pub fn encode_pronto_hex(raw: &str) -> Result<(i32, Vec<i32>), ParseError> {
+    let mut words = Vec::new();
+    for tok in raw.split_ascii_whitespace() {
+        let val = u16::from_str_radix(tok, 16).map_err(|_| ParseError::InvalidHexBytes)?;
+        words.push(val);
+    }
+    if words.len() < 6 || words[0] != 0x0000 || words[1] == 0 {
+        return Err(ParseError::UnsupportedProtocol);
+    }
+    let period_us = f64::from(words[1]) * 0.241246;
+    let carrier_hz = (1_000_000.0 / period_us).round() as i32;
+    if !(MIN_RAW_CARRIER_HZ..=MAX_RAW_CARRIER_HZ).contains(&carrier_hz) {
+        return Err(ParseError::InvalidFrequency);
+    }
+    let seq1_words = usize::from(words[2]) * 2;
+    let seq2_words = usize::from(words[3]) * 2;
+    let expected = 4_usize
+        .checked_add(seq1_words)
+        .and_then(|n| n.checked_add(seq2_words))
+        .ok_or(ParseError::InvalidTimingsCount)?;
+    if words.len() != expected || (seq1_words == 0 && seq2_words == 0) {
+        return Err(ParseError::InvalidTimingsCount);
+    }
+    let slice = if seq1_words > 0 {
+        &words[4..4 + seq1_words]
+    } else {
+        &words[4 + seq1_words..]
+    };
+    if slice.len() > MAX_TIMINGS {
+        return Err(ParseError::InvalidTimingsCount);
+    }
+    let mut timings = Vec::with_capacity(slice.len());
+    for &ticks in slice {
+        if ticks == 0 {
+            return Err(ParseError::InvalidTimingValue);
+        }
+        let us = (f64::from(ticks) * period_us).round() as i32;
+        if us <= 0 {
+            return Err(ParseError::InvalidTimingValue);
+        }
+        timings.push(us);
+    }
+    validate_frame(carrier_hz, &timings)?;
+    Ok((carrier_hz, timings))
+}
+
+/// Encodes a manual IR Lab signal or raw pulse train into `[carrier_hz, len, ...timings_us]`.
 pub fn encode_manual_packed(
     protocol_id: i32,
     carrier_hz: i32,
@@ -415,9 +562,12 @@ pub fn encode_manual_packed(
         }
         5 => {
             let a16 = u16::try_from(address).map_err(|_| ParseError::AddressOutOfRange)?;
+            if a16 > 0x1FFF {
+                return Err(ParseError::AddressOutOfRange);
+            }
             let c = u8::try_from(command).map_err(|_| ParseError::CommandOutOfRange)?;
-            let a = (a16 & 0xFF) as u8;
-            let ext = ((a16 >> 8) & 0xFF) as u8;
+            let a = (a16 & 0x1F) as u8;
+            let ext = ((a16 >> 5) & 0xFF) as u8;
             (SONY_CARRIER_HZ, encode_sirc_burst(20, c, a, ext)?)
         }
         6 => {
@@ -440,6 +590,41 @@ pub fn encode_manual_packed(
                 return Err(ParseError::InvalidFrequency);
             }
             (carrier_hz, raw_timings.to_vec())
+        }
+        10 => {
+            let a = u16::try_from(address).map_err(|_| ParseError::AddressOutOfRange)?;
+            let c = u8::try_from(command).map_err(|_| ParseError::CommandOutOfRange)?;
+            (NEC_CARRIER_HZ, encode_nec42(a, c)?)
+        }
+        11 => {
+            let a = u32::try_from(address).map_err(|_| ParseError::AddressOutOfRange)?;
+            let c = u16::try_from(command).map_err(|_| ParseError::CommandOutOfRange)?;
+            (NEC_CARRIER_HZ, encode_nec42_ext(a, c)?)
+        }
+        12 => {
+            let a = u8::try_from(address).map_err(|_| ParseError::AddressOutOfRange)?;
+            let c = u8::try_from(command).map_err(|_| ParseError::CommandOutOfRange)?;
+            (PHILIPS_CARRIER_HZ, encode_rc5(a, c, false)?)
+        }
+        13 => {
+            let a = u8::try_from(address).map_err(|_| ParseError::AddressOutOfRange)?;
+            let c = u8::try_from(command).map_err(|_| ParseError::CommandOutOfRange)?;
+            (NEC_CARRIER_HZ, encode_rca(a, c)?)
+        }
+        14 => {
+            let a = u8::try_from(address).map_err(|_| ParseError::AddressOutOfRange)?;
+            let c = u8::try_from(command).map_err(|_| ParseError::CommandOutOfRange)?;
+            (PIONEER_CARRIER_HZ, encode_pioneer(a, c))
+        }
+        15 => {
+            let a = u8::try_from(address).map_err(|_| ParseError::AddressOutOfRange)?;
+            let c = u8::try_from(command).map_err(|_| ParseError::CommandOutOfRange)?;
+            (PHILIPS_CARRIER_HZ, encode_rc5(a, c, true)?)
+        }
+        16 => {
+            let a = u16::try_from(address).map_err(|_| ParseError::AddressOutOfRange)?;
+            let c = u8::try_from(command).map_err(|_| ParseError::CommandOutOfRange)?;
+            (PHILIPS_CARRIER_HZ, encode_rc6(a, c, true)?)
         }
         _ => return Err(ParseError::UnsupportedProtocol),
     };
@@ -668,18 +853,63 @@ fn build_parsed_signal(
             if addr_bytes[2..4] != [0, 0] || cmd_bytes[1..4] != [0, 0, 0] {
                 return Err(ParseError::AddressOutOfRange);
             }
+            let addr13 = u16::from_le_bytes([addr_bytes[0], addr_bytes[1]]);
+            if addr13 > 0x1FFF {
+                return Err(ParseError::AddressOutOfRange);
+            }
+            let addr5 = (addr13 & 0x1F) as u8;
+            let ext8 = ((addr13 >> 5) & 0xFF) as u8;
             (
                 SONY_CARRIER_HZ,
-                encode_sirc_burst(20, cmd_bytes[0], addr_bytes[0], addr_bytes[1])?,
+                encode_sirc_burst(20, cmd_bytes[0], addr5, ext8)?,
             )
         }
-        "RC5" => {
+        "RC5" | "RC5X" => {
             if addr_bytes[1..4] != [0, 0, 0] || cmd_bytes[1..4] != [0, 0, 0] {
                 return Err(ParseError::AddressOutOfRange);
             }
             (
                 PHILIPS_CARRIER_HZ,
                 encode_rc5(addr_bytes[0], cmd_bytes[0], false)?,
+            )
+        }
+        "NEC42" => {
+            if addr_bytes[2..4] != [0, 0] {
+                return Err(ParseError::AddressOutOfRange);
+            }
+            if cmd_bytes[1..4] != [0, 0, 0] {
+                return Err(ParseError::CommandOutOfRange);
+            }
+            let address = u16::from_le_bytes([addr_bytes[0], addr_bytes[1]]);
+            (NEC_CARRIER_HZ, encode_nec42(address, cmd_bytes[0])?)
+        }
+        "NEC42ext" => {
+            if cmd_bytes[2..4] != [0, 0] {
+                return Err(ParseError::CommandOutOfRange);
+            }
+            let address = u32::from_le_bytes(addr_bytes);
+            let command = u16::from_le_bytes([cmd_bytes[0], cmd_bytes[1]]);
+            (NEC_CARRIER_HZ, encode_nec42_ext(address, command)?)
+        }
+        "RCA" => {
+            if addr_bytes[1..4] != [0, 0, 0] {
+                return Err(ParseError::AddressOutOfRange);
+            }
+            if cmd_bytes[1..4] != [0, 0, 0] {
+                return Err(ParseError::CommandOutOfRange);
+            }
+            (NEC_CARRIER_HZ, encode_rca(addr_bytes[0], cmd_bytes[0])?)
+        }
+        "Pioneer" => {
+            if addr_bytes[1..4] != [0, 0, 0] {
+                return Err(ParseError::AddressOutOfRange);
+            }
+            if cmd_bytes[1..4] != [0, 0, 0] {
+                return Err(ParseError::CommandOutOfRange);
+            }
+            (
+                PIONEER_CARRIER_HZ,
+                encode_pioneer(addr_bytes[0], cmd_bytes[0]),
             )
         }
         "RC6" => {
@@ -783,7 +1013,7 @@ fn parse_hex4(raw: &str) -> Result<[u8; 4], ParseError> {
     Ok(out)
 }
 
-fn validate_frame(carrier_hz: i32, timings_us: &[i32]) -> Result<(), ParseError> {
+pub fn validate_frame(carrier_hz: i32, timings_us: &[i32]) -> Result<(), ParseError> {
     if !(1..=MAX_RAW_CARRIER_HZ).contains(&carrier_hz) {
         return Err(ParseError::InvalidFrequency);
     }
@@ -923,6 +1153,71 @@ mod tests {
 
         assert!(decode_flipper_ir_packed(ce).is_ok());
         assert!(decode_flipper_ir_packed(sanyo).is_ok());
+    }
+
+    #[test]
+    fn encodes_nec42_nec42ext_rc5x_rca_pioneer_pronto_and_toggle_bits() {
+        // Flipper real NEC42: Adcom GTP500II Power (address 51 00 00 00, command 00 00 00 00)
+        let nec42 = encode_nec42(0x0051, 0x00).expect("NEC42 valid");
+        assert_eq!(nec42.len(), 87); // 2 preamble + 42*2 + 1 stop
+        assert_eq!(&nec42[0..2], &[9_000, 4_500]);
+        assert_eq!(*nec42.last().unwrap(), 560);
+        assert!(encode_nec42(0x2000, 0x00).is_err()); // > 13-bit
+
+        // Flipper real NEC42ext: Huaxia sound (address 1C 71 DC 03, command 0D F2 00 00)
+        let nec42_ext = encode_nec42_ext(0x03DC_711C, 0xF20D).expect("NEC42ext valid");
+        assert_eq!(nec42_ext.len(), 87);
+        assert!(encode_nec42_ext(0x0400_0000, 0x0000).is_err()); // > 26-bit
+
+        // Flipper real RCA: Essentiel_B Power (address 0F 00 00 00, command 54 00 00 00)
+        let rca = encode_rca(0x0F, 0x54).expect("RCA valid");
+        assert_eq!(rca.len(), 51); // 2 + 24*2 + 1
+        assert_eq!(&rca[0..2], &[4_000, 4_000]);
+        assert_eq!(*rca.last().unwrap(), 500);
+        assert!(encode_rca(0x10, 0x00).is_err()); // > 4-bit addr
+
+        // Flipper real Pioneer: AXD7741 Power (address A5 00 00 00, command 1C 00 00 00)
+        let pioneer = encode_pioneer(0xA5, 0x1C);
+        assert_eq!(pioneer.len(), 135); // 2 frames * 67 + 1 repeat gap
+        assert_eq!(&pioneer[0..2], &[8_500, 4_225]);
+        assert_eq!(pioneer[67], 26_000);
+
+        // RC5 / RC6 toggle bit flips encoded transition waveform
+        let rc5_t0 = encode_manual_packed(6, 0, 0x10, 0x0C, &[]).expect("RC5 t0");
+        let rc5_t1 = encode_manual_packed(15, 0, 0x10, 0x0C, &[]).expect("RC5 t1");
+        assert_ne!(rc5_t0, rc5_t1);
+        let rc6_t0 = encode_manual_packed(7, 0, 0x00, 0x0C, &[]).expect("RC6 t0");
+        let rc6_t1 = encode_manual_packed(16, 0, 0x00, 0x0C, &[]).expect("RC6 t1");
+        assert_ne!(rc6_t0, rc6_t1);
+
+        // Parse Flipper .ir with all 5 new protocols
+        let ir_doc = b"Filetype: IR signals file\nVersion: 1\n\
+name: K_NEC42\ntype: parsed\nprotocol: NEC42\naddress: 51 00 00 00\ncommand: 1F 00 00 00\n\
+name: K_NEC42E\ntype: parsed\nprotocol: NEC42ext\naddress: 1C 71 DC 03\ncommand: 0D F2 00 00\n\
+name: K_RC5X\ntype: parsed\nprotocol: RC5X\naddress: 10 00 00 00\ncommand: 42 00 00 00\n\
+name: K_RCA\ntype: parsed\nprotocol: RCA\naddress: 0F 00 00 00\ncommand: 54 00 00 00\n\
+name: K_PIO\ntype: parsed\nprotocol: Pioneer\naddress: A5 00 00 00\ncommand: 1C 00 00 00\n";
+        let parsed = parse_flipper_ir(ir_doc).expect("all 5 new Flipper protocols parse");
+        assert_eq!(parsed.len(), 5);
+        assert_eq!(parsed[0].carrier_hz, 38_000);
+        assert_eq!(parsed[2].carrier_hz, 36_000);
+        assert_eq!(parsed[4].carrier_hz, 40_000);
+
+        // Flipper real SIRC20 (Sony 141_141_10287: address 79 01 00 00 = 0x0179 13-bit LE)
+        let sirc20_doc = b"Filetype: IR signals file\nVersion: 1\nname: aux\ntype: parsed\nprotocol: SIRC20\naddress: 79 01 00 00\ncommand: 1D 00 00 00\n";
+        let sirc20_parsed = parse_flipper_ir(sirc20_doc).expect("Flipper 13-bit LE SIRC20 parses");
+        assert_eq!(sirc20_parsed[0].timings_us.len(), 125);
+        assert_eq!(
+            encode_manual_packed(5, 0, 0x0179, 0x1D, &[]).expect("manual SIRC20 matches")[2..],
+            sirc20_parsed[0].timings_us
+        );
+
+        // Pronto Hex (IRremoteESP8266 Sony 20-bit example)
+        let pronto = "0000 0067 0000 0015 0060 0018 0018 0018 0030 0018 0030 0018 0030 0018 0018 0018 0030 0018 0018 0018 0018 0018 0030 0018 0018 0018 0030 0018 0030 0018 0030 0018 0018 0018 0018 0018 0030 0018 0018 0018 0018 0018 0030 0018 0018 03f6";
+        let (hz, timings) = encode_pronto_hex(pronto).expect("Sony Pronto decode");
+        assert!((39_500..=41_000).contains(&hz));
+        assert_eq!(timings.len(), 42);
+        assert!(encode_pronto_hex("0100 0067 0000 0001 0010 0010").is_err());
     }
 
     #[test]

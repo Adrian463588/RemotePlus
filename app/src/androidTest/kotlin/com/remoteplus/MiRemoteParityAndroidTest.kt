@@ -85,7 +85,7 @@ class MiRemoteParityAndroidTest {
             }
         }
         val irCategories = DeviceCategory.entries.filter { it.supportsIrCatalog }
-        assertEquals(18, irCategories.size)
+        assertEquals(26, irCategories.size)
         for (category in irCategories) {
             compose.onNodeWithText(category.labelEn).performScrollTo().assertIsDisplayed()
         }

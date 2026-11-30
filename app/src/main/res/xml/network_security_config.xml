@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Deny internet cleartext HTTP by default across all builds. Local LAN IoT sockets use explicit RFC1918 checks. -->
+    <!-- Deny internet cleartext HTTP by default; allow explicit loopback only for local Edge AI servers. -->
     <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
 </network-security-config>

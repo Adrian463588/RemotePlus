@@ -100,7 +100,7 @@ class AddDeviceViewModelTest {
             ioDispatcher = dispatcher,
             universalCatalog = uCatalog,
         )
-        assertEquals(18, DeviceCategory.entries.count { it.supportsIrCatalog })
+        assertEquals(26, DeviceCategory.entries.count { it.supportsIrCatalog })
         vm.onSelectCategory(DeviceCategory.TV)
         assertTrue(vm.uiState.value.brands.any { it.brand == "LG" && it.profileCount >= 5 })
 
@@ -111,11 +111,24 @@ class AddDeviceViewModelTest {
 
         vm.onSelectCategory(DeviceCategory.AC)
         assertNull(vm.uiState.value.selectedBrand)
-        assertEquals(14, vm.uiState.value.acEntries.size)
+        assertTrue(vm.uiState.value.acEntries.size >= 19)
 
         vm.onSelectBrand("Daikin")
         assertTrue(vm.uiState.value.acEntries.isNotEmpty())
         assertTrue(vm.uiState.value.acEntries.all { it.brand == "Daikin" })
+    }
+
+    @Test
+    fun multiProtocolDefaultPortsAndSecretValidation() {
+        assertEquals(6668, AddDeviceViewModel.defaultPortForTransport(com.remoteplus.core.model.TransportType.TUYA_LAN))
+        assertEquals(80, AddDeviceViewModel.defaultPortForTransport(com.remoteplus.core.model.TransportType.SHELLY_HTTP_RPC))
+        assertEquals(9999, AddDeviceViewModel.defaultPortForTransport(com.remoteplus.core.model.TransportType.KASA_TCP))
+        assertEquals(8081, AddDeviceViewModel.defaultPortForTransport(com.remoteplus.core.model.TransportType.SONOFF_DIY))
+        assertEquals(54321, AddDeviceViewModel.defaultPortForTransport(com.remoteplus.core.model.TransportType.XIAOMI_MIIO))
+        assertEquals(5540, AddDeviceViewModel.defaultPortForTransport(com.remoteplus.core.model.TransportType.MATTER))
+        assertTrue(DeviceCategory.SMART_DOOR_LOCK.isHighRisk)
+        assertTrue(DeviceCategory.SMART_GAS_VALVE.isHighRisk)
+        assertTrue(DeviceCategory.SMART_CIRCUIT_BREAKER.isHighRisk)
     }
 
     private fun findAllAssetRoots(): List<File> = listOf(

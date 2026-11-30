@@ -9,8 +9,8 @@ import com.remoteplus.core.model.ManualProtocol
 import java.util.Locale
 
 private const val EXPECTED_ABI_VERSION = 1
-private const val MAX_PROFILE_BYTES = 65_536
-private const val MAX_SIGNALS = 64
+private const val MAX_PROFILE_BYTES = 524_288
+private const val MAX_SIGNALS = 256
 private const val MAX_SIGNAL_NAME_LEN = 64
 
 sealed interface NativeBridgeStatus {
@@ -72,6 +72,13 @@ object NativeBridge {
         encodeNative = ::nativeEncodeManualSignal,
     )
 
+    fun encodeProntoHex(pronto: String): NativeEncodeResult = encodeProntoHexWith(
+        pronto = pronto,
+        loadLibrary = ::ensureLoaded,
+        readAbiVersion = ::nativeAbiVersion,
+        encodeNative = ::nativeEncodeProntoHex,
+    )
+
     fun encodeAcState(protocol: AcProtocol, state: DesiredAcState): NativeEncodeResult = encodeAcStateV2With(
         protocol = protocol,
         state = state,
@@ -131,6 +138,7 @@ object NativeBridge {
     ): IntArray?
     private external fun nativeTuyaCrc32(data: ByteArray): Int
     private external fun nativeValidateTuya55aaFrame(frame: ByteArray): IntArray?
+    private external fun nativeEncodeProntoHex(prontoUtf8: ByteArray): IntArray?
 }
 
 data class Tuya55aaHeader(
@@ -326,6 +334,30 @@ internal fun encodeAcStateV2With(
     } ?: return NativeEncodeResult.Rejected
 
     return unpackSingleFrame(rawOutput, hasWord = true) ?: NativeEncodeResult.Rejected
+}
+
+internal fun encodeProntoHexWith(
+    pronto: String,
+    loadLibrary: () -> Unit,
+    readAbiVersion: () -> Int,
+    encodeNative: (ByteArray) -> IntArray?,
+): NativeEncodeResult {
+    val bytes = pronto.trim().encodeToByteArray()
+    if (bytes.isEmpty() || bytes.size > MAX_PROFILE_BYTES) {
+        return NativeEncodeResult.Rejected
+    }
+    if (checkNativeBridge(loadLibrary, readAbiVersion) !is NativeBridgeStatus.Ready) {
+        return NativeEncodeResult.BridgeUnavailable
+    }
+    val rawOutput = try {
+        encodeNative(bytes)
+    } catch (_: UnsatisfiedLinkError) {
+        return NativeEncodeResult.BridgeUnavailable
+    } catch (_: SecurityException) {
+        return NativeEncodeResult.BridgeUnavailable
+    } ?: return NativeEncodeResult.Rejected
+
+    return unpackSingleFrame(rawOutput, hasWord = false) ?: NativeEncodeResult.Rejected
 }
 
 private fun unpackSingleFrame(output: IntArray, hasWord: Boolean): NativeEncodeResult.Ready? {

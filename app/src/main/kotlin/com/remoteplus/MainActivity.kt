@@ -88,6 +88,8 @@ import com.remoteplus.feature.remote.SmartBulbRemoteRoute
 import com.remoteplus.feature.remote.SmartBulbRemoteViewModel
 import com.remoteplus.feature.remote.TvRemoteRoute
 import com.remoteplus.feature.remote.TvRemoteViewModel
+import com.remoteplus.feature.remote.UniversalIotControlRoute
+import com.remoteplus.feature.remote.UniversalIotControlViewModel
 import com.remoteplus.feature.settings.StorageOnboardingRoute
 import com.remoteplus.feature.settings.ToolsSettingsRoute
 import com.remoteplus.feature.settings.ToolsSettingsViewModel
@@ -107,6 +109,7 @@ private object RemoteRoutes {
     const val REMOTE = "remote/{deviceId}"
     const val IOT_PLUG = "iot_plug/{deviceId}"
     const val IOT_BULB = "iot_bulb/{deviceId}"
+    const val IOT_UNIVERSAL = "iot_universal/{deviceId}"
     const val GROUP = "group/{groupId}"
     const val AUTOMATION_EDIT = "automation_edit?id={id}&target={target}&template={template}"
     const val SCENE_EDIT = "scene_edit?id={id}"
@@ -117,6 +120,7 @@ private object RemoteRoutes {
     fun remote(deviceId: Long) = "remote/$deviceId"
     fun iotPlug(deviceId: Long) = "iot_plug/$deviceId"
     fun iotBulb(deviceId: Long) = "iot_bulb/$deviceId"
+    fun iotUniversal(deviceId: Long) = "iot_universal/$deviceId"
     fun group(groupId: Long) = "group/$groupId"
     fun automationEdit(id: Long? = null, target: String? = null, template: String? = null): String {
         val idPart = id?.toString() ?: ""
@@ -338,9 +342,11 @@ internal fun RemotePlusNavHost(
                         onOpenRemote = { deviceId -> navController.navigate(RemoteRoutes.remote(deviceId)) },
                         onOpenSmartPlug = { deviceId -> navController.navigate(RemoteRoutes.iotPlug(deviceId)) },
                         onOpenSmartBulb = { deviceId -> navController.navigate(RemoteRoutes.iotBulb(deviceId)) },
+                        onOpenUniversalIot = { deviceId -> navController.navigate(RemoteRoutes.iotUniversal(deviceId)) },
                         onOpenGroup = { groupId -> navController.navigate(RemoteRoutes.group(groupId)) },
                         onOpenEnergy = { navController.navigate(RemoteRoutes.ENERGY) { launchSingleTop = true } },
                         onOpenSmart = { navController.navigate(RemoteRoutes.SMART) { launchSingleTop = true } },
+                        onOpenSettings = { navController.navigate(RemoteRoutes.SETTINGS) { launchSingleTop = true } },
                         onCreateAutomation = { navController.navigate(RemoteRoutes.automationEdit()) },
                         onCreateTapToRun = { navController.navigate(RemoteRoutes.sceneEdit()) },
                         onScanQrCode = { navController.navigate(RemoteRoutes.add(AddDeviceMode.SCAN_QR.name)) },
@@ -405,6 +411,8 @@ internal fun RemotePlusNavHost(
                                     deviceRepository = sharedContainer.repository,
                                     aiChatRepository = sharedContainer.aiChatRepository,
                                     preferencesRepository = sharedContainer.preferencesRepository,
+                                    localOpenAiClient = sharedContainer.localOpenAiClient,
+                                    appContext = sharedContainer.applicationContext(),
                                 )
                             }
                         },
@@ -432,6 +440,12 @@ internal fun RemotePlusNavHost(
                                     smartRepo = sharedContainer.smartHomeRepository,
                                     scheduler = sharedContainer.automationScheduler,
                                     workspaceManager = sharedContainer.safWorkspaceManager,
+                                    universalCatalog = sharedContainer.universalCatalog,
+                                    unifiedIotCatalog = sharedContainer.unifiedIotCatalog,
+                                    detectInfrared = sharedContainer::detectInfrared,
+                                    checkNativeBridge = sharedContainer::checkNativeBridge,
+                                    appContext = sharedContainer.applicationContext(),
+                                    localOpenAiClient = sharedContainer.localOpenAiClient,
                                 )
                             }
                         },
@@ -482,6 +496,8 @@ internal fun RemotePlusNavHost(
                                     lanDiscovery = sharedContainer.lanDiscoveryManager,
                                     universalDispatcher = sharedContainer.universalDispatcher,
                                     initialMode = parsedMode,
+                                    unifiedIotCatalog = sharedContainer.unifiedIotCatalog,
+                                    deviceRepository = sharedContainer.repository,
                                 )
                             }
                         },
@@ -632,6 +648,30 @@ internal fun RemotePlusNavHost(
                         },
                     )
                     SmartBulbRemoteRoute(
+                        viewModel = vm,
+                        onBack = { navController.popBackStack() },
+                        onRequestAuth = onRequestAuth,
+                    )
+                }
+
+                composable(
+                    route = RemoteRoutes.IOT_UNIVERSAL,
+                    arguments = listOf(navArgument("deviceId") { type = NavType.LongType }),
+                ) { backStackEntry ->
+                    val deviceId = backStackEntry.arguments?.getLong("deviceId") ?: -1L
+                    val vm: UniversalIotControlViewModel = viewModel(
+                        key = "iot-universal-$deviceId",
+                        factory = viewModelFactory {
+                            initializer {
+                                UniversalIotControlViewModel(
+                                    deviceId = deviceId,
+                                    smartRepo = sharedContainer.smartHomeRepository,
+                                    dispatcher = sharedContainer.universalDispatcher,
+                                )
+                            }
+                        },
+                    )
+                    UniversalIotControlRoute(
                         viewModel = vm,
                         onBack = { navController.popBackStack() },
                         onRequestAuth = onRequestAuth,

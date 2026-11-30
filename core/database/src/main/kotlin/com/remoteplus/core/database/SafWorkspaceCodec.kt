@@ -123,6 +123,11 @@ data class SafSmartDeviceDto(
     val ledMode: String = LedIndicatorMode.INDICATE_ON_OFF.name,
     val isSubmeter: Boolean = false,
     val isHighRiskLoad: Boolean = false,
+    val catalogProfileKey: String = "",
+    val schemaJson: String = "",
+    val protocolFamily: String = "",
+    val gatewayRequired: Boolean = false,
+    val requiresHighRiskConfirm: Boolean = false,
     val createdAtEpochMs: Long = 0L,
 ) {
     fun toDomain(): SmartDevice = SmartDevice(
@@ -153,6 +158,11 @@ data class SafSmartDeviceDto(
         ledMode = LedIndicatorMode.entries.firstOrNull { it.name == ledMode } ?: LedIndicatorMode.INDICATE_ON_OFF,
         isSubmeter = isSubmeter,
         isHighRiskLoad = isHighRiskLoad,
+        catalogProfileKey = catalogProfileKey,
+        schemaJson = schemaJson,
+        protocolFamily = protocolFamily,
+        gatewayRequired = gatewayRequired,
+        requiresHighRiskConfirm = requiresHighRiskConfirm,
         createdAtEpochMs = createdAtEpochMs,
     )
 
@@ -185,6 +195,11 @@ data class SafSmartDeviceDto(
             ledMode = d.ledMode.name,
             isSubmeter = d.isSubmeter,
             isHighRiskLoad = d.isHighRiskLoad,
+            catalogProfileKey = d.catalogProfileKey,
+            schemaJson = d.schemaJson,
+            protocolFamily = d.protocolFamily,
+            gatewayRequired = d.gatewayRequired,
+            requiresHighRiskConfirm = d.requiresHighRiskConfirm,
             createdAtEpochMs = d.createdAtEpochMs,
         )
     }

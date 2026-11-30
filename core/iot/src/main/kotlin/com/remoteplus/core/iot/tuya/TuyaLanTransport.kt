@@ -66,7 +66,7 @@ class TuyaLanTransport(
                 val rawResp = readExactPacket(inp)
                     ?: throw IllegalStateException("Empty DP_QUERY response")
                 val decoded = TuyaPacketCodec.decodePacket(version, rawResp, sessionKey).getOrThrow()
-                TuyaDpsMapper.decodeStateFromJson(
+                TuyaDynamicDpsCodec.decodeStateFromJson(
                     device = device,
                     rawJson = decoded.payloadJson,
                     previousState = previousState,
@@ -81,7 +81,7 @@ class TuyaLanTransport(
         command: UniversalCommand,
         previousState: SmartDeviceState?,
     ): UniversalDispatchResult = withContext(ioDispatcher) {
-        val dpsObj = TuyaDpsMapper.encodeCommandDps(device, command)
+        val dpsObj = TuyaDynamicDpsCodec.encodeCommandDps(device, command)
             ?: return@withContext UniversalDispatchResult(
                 status = UniversalDispatchStatus.UNSUPPORTED,
                 message = "Action ${command.action} unsupported by ${device.dpsProfile.label}.",
@@ -133,7 +133,7 @@ class TuyaLanTransport(
                 )
             val dec1 = TuyaPacketCodec.decodePacket(version, resp1, sessionKey).getOrNull()
             var updatedState = dec1?.payloadJson?.takeIf { it.contains("dps") }?.let {
-                TuyaDpsMapper.decodeStateFromJson(device, it, previousState, clockMs(), StateConfirmationSource.READBACK_CONFIRMED)
+                TuyaDynamicDpsCodec.decodeStateFromJson(device, it, previousState, clockMs(), StateConfirmationSource.READBACK_CONFIRMED)
             }
             if (updatedState == null) {
                 val queryJson = buildJsonObject {
@@ -157,7 +157,7 @@ class TuyaLanTransport(
                 val resp2 = readExactPacket(inp)
                 val dec2 = resp2?.let { TuyaPacketCodec.decodePacket(version, it, sessionKey).getOrNull() }
                 updatedState = dec2?.payloadJson?.let {
-                    TuyaDpsMapper.decodeStateFromJson(device, it, previousState, clockMs(), StateConfirmationSource.READBACK_CONFIRMED)
+                    TuyaDynamicDpsCodec.decodeStateFromJson(device, it, previousState, clockMs(), StateConfirmationSource.READBACK_CONFIRMED)
                 }
             }
 

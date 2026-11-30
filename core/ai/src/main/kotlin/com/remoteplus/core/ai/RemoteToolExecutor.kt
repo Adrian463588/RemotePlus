@@ -54,8 +54,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
@@ -173,6 +175,16 @@ class RemoteToolExecutor(
     }
 
     fun registeredToolSchemas(): List<String> = toolBindings().map { it.schema }
+
+    suspend fun executeNamedTool(toolName: String, paramsJson: String): ToolExecutionResult {
+        val binding = toolBindings().firstOrNull { binding ->
+            val parsedName = runCatching {
+                json.parseToJsonElement(binding.schema).jsonObject["name"]?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+            parsedName == toolName
+        } ?: return ToolExecutionResult("UNKNOWN_TOOL", "Unregistered tool '$toolName'.")
+        return binding.handler(paramsJson)
+    }
 
     private fun toolBindings(): List<ToolBinding> = listOf(
         ToolBinding(LIST_DEVICES_SCHEMA, notifyUi = false, ::executeListDevices),
@@ -428,13 +440,18 @@ class RemoteToolExecutor(
         }
         val confirmRisk = args["confirm_risk"]?.jsonPrimitive?.booleanOrNull == true
         if (!device.appChildLock && !device.physicalChildLock &&
-            (device.category == DeviceCategory.SMART_PUMP || device.isHighRiskLoad) &&
-            mappedAction == UniversalActionType.POWER_ON &&
+            (device.category.isHighRisk || device.isHighRiskLoad || device.requiresHighRiskConfirm) &&
+            mappedAction in setOf(
+                UniversalActionType.POWER_ON,
+                UniversalActionType.OPEN_COVER,
+                UniversalActionType.UNLOCK_DEVICE,
+                UniversalActionType.SET_CUSTOM_DP,
+            ) &&
             !confirmRisk
         ) {
             return ToolExecutionResult(
                 status = "CONFIRMATION_REQUIRED",
-                message = "'${device.name}' is a high-risk pump/load. Confirm confirm_risk=true before turning it ON.",
+                message = "'${device.name}' (${device.category.labelEn}) requires explicit safety confirmation. Confirm confirm_risk=true before actuating.",
                 deviceId = device.id,
                 deviceName = device.name,
             )
