@@ -31,7 +31,7 @@ jobs:
       - name: Setup Rust & Android targets
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
-          toolchain: stable
+          toolchain: "1.100.0"
           targets: aarch64-linux-android,x86_64-linux-android
 
       - name: Install cargo-ndk & Android NDK 28
@@ -65,7 +65,7 @@ jobs:
 
           RAW_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
           BUILD_TOOLS=$(ls -d "${ANDROID_HOME}"/build-tools/* | sort -V | tail -n 1)
-          "${BUILD_TOOLS}/zipalign" -p -f 4 "${RAW_APK}" aligned.apk
+          "${BUILD_TOOLS}/zipalign" -P 16 -f 4 "${RAW_APK}" aligned.apk
           "${BUILD_TOOLS}/zipalign" -c -P 16 4 aligned.apk
 
           mkdir -p release-assets
