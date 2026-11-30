@@ -120,6 +120,8 @@
     <string name="remote_more_actions">More actions</string>
     <string name="remote_menu_rename">Rename / Room</string>
     <string name="remote_menu_favorite">Toggle favorite</string>
+    <string name="remote_menu_edit_buttons">Edit buttons</string>
+    <string name="remote_menu_export_json">Export JSON (SAF)</string>
     <string name="remote_menu_duplicate">Duplicate remote</string>
     <string name="remote_menu_delete">Remove remote</string>
 </resources>

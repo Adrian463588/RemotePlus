@@ -102,7 +102,8 @@
     <string name="ir_lab_title">Manual IR Lab</string>
     <string name="ir_lab_wavelength_notice">Optical wavelength: Not measured or configurable via Android APIs.</string>
     <string name="ir_lab_mode_easy">Easy Mode</string>
-    <string name="ir_lab_mode_advanced">Advanced Mode</string>
+    <string name="ir_lab_mode_advanced">Advanced</string>
+    <string name="ir_lab_mode_sequence">Sequence</string>
     <string name="ir_lab_save_heading">Save verified signal as custom remote</string>
     <string name="ir_lab_save_action">Save Custom Remote</string>
     <string name="ir_lab_usb_title">External IR Learning (USB)</string>

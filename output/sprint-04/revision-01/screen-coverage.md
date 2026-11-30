@@ -1,0 +1,14 @@
+# RemotePlus Sprint 04 Continuation — Screen Coverage & Visual Audit
+
+Device under test: **Xiaomi POCO X7 Pro (`QSWSEMRKNFZ9LJRC`, `2412DPC0AG`, Android `16`, `1220x2712`)**.
+
+| Screen / Surface | Configurations Checked | Evidence File | Visual Audit Result |
+| :--- | :--- | :--- | :--- |
+| **Manual IR Lab — Easy Mode (`Step 1–4 of 4`, Waveform, Search)** | Light (`Paper`), Dark (`Slate`) | [01-ir-lab-easy-light.png](evidence/01-ir-lab-easy-light.png), [02-ir-lab-easy-dark.png](evidence/02-ir-lab-easy-dark.png) | `PASS`: Crisp `Global IR Code Discovery Search`, 4-step indicator, `kHz` waveform preview, readable buttons, zero clipping. |
+| **Manual IR Lab — Sequence Builder Tab** | Light (`Paper`) | [03-ir-lab-sequence.png](evidence/03-ir-lab-sequence.png) | `PASS`: Clean ordered IR signal + delay steps (`50..10000 ms`), `Run Sequence` / `Step` / `Stop`, execution history list. |
+| **Manual IR Lab — Large Accessibility Font (`font_scale = 2.0`)** | `2.0x` font, Light (`Paper`) | [09-ir-lab-font200.png](evidence/09-ir-lab-font200.png) | `PARTIAL`: Main search, categories, and controls scroll cleanly without vertical overlap; top `SegmentedToggle` labels (`Easy ...` / `Advan...`) ellipsize slightly at `2.0x`. |
+| **Home Bottom Navigation (`font_scale = 2.0`)** | `2.0x` font, Light (`Paper`) | [08-home-font200-navbar.png](evidence/08-home-font200-navbar.png) | `PASS`: `MainActivity` single-line `TextOverflow.Ellipsis` fix prevents mid-word `Energ\ny` wrapping. |
+| **Add Device — Protocol Pairing Guides** | Light (`Paper`) | [04-add-device-pairing-guide.png](evidence/04-add-device-pairing-guide.png) | `PASS`: Clear `Tuya Wi-Fi / LAN Pairing Guide` steps + honest `Ecosystem Compatibility Disclosure` for BLE mesh / uncommissioned Matter. |
+| **Smart Plug Detail — Power Compact Dashboard (`Pompa Air`)** | Light (`Paper`), High-Risk Pump | [05-smart-plug-power-light.png](evidence/05-smart-plug-power-light.png) | `PASS`: Hand-drawn plug card, honest `Power: Unknown` / `Offline / Unreachable`, `Turn ON` button, side-by-side `Live power` (`—`) & `Today` (`0.00 kWh`), and 2×2 `Quick controls` (`Schedule`, `Countdown`, `Child lock`, `Smart Off`). |
+| **Smart Plug Detail — Settings Smart Off & Guard** | Light (`Paper`), High-Risk Pump | [06-smart-plug-settings-smart-off.png](evidence/06-smart-plug-settings-smart-off.png) | `PASS`: `4. Smart Off & Overload Guard`, amber `High-Risk Pump / Critical Load Notice`, `Threshold (W)` (`3.0`), `Obs (min)` (`40`), `Grace (min)` (`2`), `Apply Smart Off Rule`, and circuit-breaker disclaimer. |
+| **AI Assistant — Dynamic Room Suggestions & IME** | Light (`Paper`), Gboard IME open | [07-assistant-ime-light.png](evidence/07-assistant-ime-light.png) | `PASS`: `Suggested actions` populated dynamically from saved Room device (`Check power usage of Pompa Air`), pinned `EN / IN` + Mic + `Type a command (EN / ID)…` + Send cleanly above Gboard with zero overlap. |

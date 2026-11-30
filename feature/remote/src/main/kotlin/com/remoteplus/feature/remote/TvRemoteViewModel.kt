@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.remoteplus.core.database.DeviceRepository
 import com.remoteplus.core.database.SaveDeviceResult
 import com.remoteplus.core.model.CommandReceipt
+import com.remoteplus.core.model.CustomProfile
+import com.remoteplus.core.model.CustomRemoteSignal
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.IrFrame
 import com.remoteplus.core.model.IrProfileProvenance
@@ -17,6 +19,7 @@ import com.remoteplus.core.model.TvSignal
 import com.remoteplus.core.remote.BundledTvCatalog
 import com.remoteplus.core.remote.IrDispatcher
 import com.remoteplus.core.remote.IrSendReceipt
+import com.remoteplus.core.remote.SafProfileCodec
 import com.remoteplus.core.remote.TvProfileLoadResult
 import com.remoteplus.core.remote.UniversalDeviceCatalog
 import java.util.UUID
@@ -46,6 +49,9 @@ sealed interface TvRemoteUiState {
         val activeSignalName: String? = null,
         val lastReceipt: RemoteSessionReceipt? = null,
         val pendingConfirmSignal: TvSignal? = null,
+        val isCustomProfile: Boolean = false,
+        val customProfile: CustomProfile? = null,
+        val originalCustomSignals: List<CustomRemoteSignal> = emptyList(),
     ) : TvRemoteUiState
 }
 
@@ -79,25 +85,14 @@ class TvRemoteViewModel(
                 repository.getCustomProfile(device.profileId)
             }
             if (customProfile != null) {
-                val mapped = TvProfile(
-                    entry = TvCatalogEntry(
-                        id = customProfile.profileId,
-                        brand = device.brand,
-                        model = device.model,
-                        assetPath = "",
-                        protocolLabel = device.protocolLabel,
-                        provenance = IrProfileProvenance("Local Custom", "Room/SAF", "user-saved", "validated", "GPL-3.0-or-later"),
-                        category = customProfile.category,
-                    ),
-                    signals = customProfile.signals.map { sig ->
-                        TvSignal(
-                            name = sig.name,
-                            action = TvAction.fromSignalName(sig.name),
-                            frame = IrFrame(sig.carrierHz, sig.timingsUs.toIntArray()),
-                        )
-                    },
+                val mapped = mapCustomToTvProfile(device, customProfile)
+                mutableUiState.value = TvRemoteUiState.Ready(
+                    device = device,
+                    profile = mapped,
+                    isCustomProfile = true,
+                    customProfile = customProfile,
+                    originalCustomSignals = customProfile.signals,
                 )
-                mutableUiState.value = TvRemoteUiState.Ready(device = device, profile = mapped)
                 return@launch
             }
 
@@ -197,6 +192,93 @@ class TvRemoteViewModel(
             }
         }
     }
+
+    fun addCustomButton(buttonName: String, cloneFromName: String? = null) {
+        val current = mutableUiState.value as? TvRemoteUiState.Ready ?: return
+        val custom = current.customProfile ?: return
+        val clean = buttonName.trim()
+        if (clean.isEmpty() || custom.signals.any { it.name.equals(clean, ignoreCase = true) }) return
+        val template = cloneFromName?.let { srcName ->
+            custom.signals.firstOrNull { it.name.equals(srcName, ignoreCase = true) }
+        } ?: custom.signals.firstOrNull() ?: return
+        val updated = custom.copy(signals = custom.signals + template.copy(name = clean))
+        persistCustomProfileUpdate(current, updated)
+    }
+
+    fun renameCustomButton(index: Int, newName: String) {
+        val current = mutableUiState.value as? TvRemoteUiState.Ready ?: return
+        val custom = current.customProfile ?: return
+        val clean = newName.trim()
+        if (clean.isEmpty() || index !in custom.signals.indices) return
+        if (custom.signals.indices.any { i -> i != index && custom.signals[i].name.equals(clean, ignoreCase = true) }) return
+        val nextList = custom.signals.toMutableList()
+        nextList[index] = nextList[index].copy(name = clean)
+        persistCustomProfileUpdate(current, custom.copy(signals = nextList))
+    }
+
+    fun moveCustomButton(index: Int, delta: Int) {
+        val current = mutableUiState.value as? TvRemoteUiState.Ready ?: return
+        val custom = current.customProfile ?: return
+        val target = index + delta
+        if (index !in custom.signals.indices || target !in custom.signals.indices) return
+        val nextList = custom.signals.toMutableList()
+        val item = nextList.removeAt(index)
+        nextList.add(target, item)
+        persistCustomProfileUpdate(current, custom.copy(signals = nextList))
+    }
+
+    fun removeCustomButton(index: Int) {
+        val current = mutableUiState.value as? TvRemoteUiState.Ready ?: return
+        val custom = current.customProfile ?: return
+        if (custom.signals.size <= 1 || index !in custom.signals.indices) return
+        val nextList = custom.signals.toMutableList().apply { removeAt(index) }
+        persistCustomProfileUpdate(current, custom.copy(signals = nextList))
+    }
+
+    fun resetCustomLayout() {
+        val current = mutableUiState.value as? TvRemoteUiState.Ready ?: return
+        val custom = current.customProfile ?: return
+        if (current.originalCustomSignals.isEmpty()) return
+        persistCustomProfileUpdate(current, custom.copy(signals = current.originalCustomSignals))
+    }
+
+    fun exportCustomProfileJson(): String? {
+        val current = mutableUiState.value as? TvRemoteUiState.Ready ?: return null
+        val custom = current.customProfile ?: return null
+        return SafProfileCodec.encodeProfile(custom)
+    }
+
+    private fun persistCustomProfileUpdate(current: TvRemoteUiState.Ready, updated: CustomProfile) {
+        viewModelScope.launch {
+            repository.saveCustomProfile(updated)
+            mutableUiState.update { state ->
+                val ready = state as? TvRemoteUiState.Ready ?: return@update state
+                ready.copy(
+                    customProfile = updated,
+                    profile = mapCustomToTvProfile(ready.device, updated),
+                )
+            }
+        }
+    }
+
+    private fun mapCustomToTvProfile(device: PairedDevice, customProfile: CustomProfile): TvProfile = TvProfile(
+        entry = TvCatalogEntry(
+            id = customProfile.profileId,
+            brand = device.brand,
+            model = device.model,
+            assetPath = "",
+            protocolLabel = device.protocolLabel,
+            provenance = IrProfileProvenance("Local Custom", "Room/SAF", "user-saved", "validated", "GPL-3.0-or-later"),
+            category = customProfile.category,
+        ),
+        signals = customProfile.signals.map { sig ->
+            TvSignal(
+                name = sig.name,
+                action = TvAction.fromSignalName(sig.name),
+                frame = IrFrame(sig.carrierHz, sig.timingsUs.toIntArray()),
+            )
+        },
+    )
 
     fun sendSignal(signal: TvSignal) {
         val current = mutableUiState.value as? TvRemoteUiState.Ready ?: return

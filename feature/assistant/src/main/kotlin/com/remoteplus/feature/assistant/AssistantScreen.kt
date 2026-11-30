@@ -34,12 +34,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -62,6 +67,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.remoteplus.core.ai.SafModelManager
+import com.remoteplus.core.ai.ToolExecutionResult
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
 import com.remoteplus.core.designsystem.RobotSketch
@@ -70,7 +76,10 @@ import com.remoteplus.core.model.LocalModelStatus
 import com.remoteplus.core.speech.SpeechState
 
 @Composable
-fun AssistantRoute(viewModel: AssistantViewModel) {
+fun AssistantRoute(
+    viewModel: AssistantViewModel,
+    onNavigateRoute: (String) -> Unit = {},
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
@@ -134,6 +143,10 @@ fun AssistantRoute(viewModel: AssistantViewModel) {
             )
             runCatching { context.startActivity(intent) }
         },
+        onClearSession = viewModel::clearSession,
+        onCancelGeneration = viewModel::cancelGeneration,
+        onSelectDisambiguation = viewModel::selectDisambiguationOption,
+        onNavigateRoute = onNavigateRoute,
     )
 }
 
@@ -150,6 +163,10 @@ fun AssistantScreen(
     onOpenHuggingFace: () -> Unit,
     onVoiceTap: () -> Unit,
     onOpenAppSettings: () -> Unit,
+    onClearSession: () -> Unit = {},
+    onCancelGeneration: () -> Unit = {},
+    onSelectDisambiguation: (String, String) -> Unit = { _, _ -> },
+    onNavigateRoute: (String) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -188,6 +205,17 @@ fun AssistantScreen(
                             style = typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
+                    }
+                    if (state.messages.isNotEmpty() || state.isGenerating) {
+                        IconButton(
+                            onClick = onClearSession,
+                            modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteSweep,
+                                contentDescription = stringResource(R.string.assistant_clear_session),
+                            )
+                        }
                     }
                 }
                 HorizontalDivider(color = colors.outlineVariant)
@@ -278,14 +306,21 @@ fun AssistantScreen(
                         )
                     }
 
+                    Text(
+                        text = stringResource(R.string.assistant_suggested_actions),
+                        style = typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurfaceVariant,
+                    )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(Layout.space8),
                         verticalArrangement = Arrangement.spacedBy(Layout.space4),
                     ) {
-                        val chip1 = stringResource(R.string.assistant_chip_1)
-                        val chip2 = stringResource(R.string.assistant_chip_2)
-                        val chip3 = stringResource(R.string.assistant_chip_3)
-                        listOf(chip1, chip2, chip3).forEach { promptText ->
+                        val fallback1 = stringResource(R.string.assistant_chip_1)
+                        val fallback2 = stringResource(R.string.assistant_chip_2)
+                        val fallback3 = stringResource(R.string.assistant_chip_3)
+                        val chips = state.suggestedPrompts.ifEmpty { listOf(fallback1, fallback2, fallback3) }
+                        chips.forEach { promptText ->
                             AssistChip(
                                 onClick = { onQuickChipClick(promptText) },
                                 label = { Text(promptText) },
@@ -320,28 +355,18 @@ fun AssistantScreen(
                                         )
                                         Text(text = msg.text, style = typography.bodyLarge)
                                         msg.toolResults.forEachIndexed { idx, tool ->
-                                            ReceiptBanner(
-                                                title = "${tool.deviceName ?: "Smart Home"} · ${tool.receiptStatus ?: tool.status}",
-                                                detail = tool.message,
-                                                isPositive = tool.status == "DISPATCHED" || tool.status == "OK",
-                                            )
-                                            val propJson = tool.proposalJson
                                             val propKey = "${msg.id}-$idx"
-                                            if (propJson != null && tool.status == "CONFIRMATION_REQUIRED") {
-                                                val approved = propKey in state.approvedProposalKeys
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                                                ) {
-                                                    Button(
-                                                        onClick = { onApproveProposal(propKey, propJson) },
-                                                        enabled = !approved,
-                                                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = Layout.minTouch),
-                                                    ) {
-                                                        Text(if (approved) "Schedule Activated" else "Approve & Activate")
-                                                    }
-                                                }
-                                            }
+                                            val propJson = tool.proposalJson
+                                            ActionFeedbackCard(
+                                                tool = tool,
+                                                originPrompt = msg.originPrompt,
+                                                isProposalApproved = propKey in state.approvedProposalKeys,
+                                                onApproveProposal = {
+                                                    if (propJson != null) onApproveProposal(propKey, propJson)
+                                                },
+                                                onSelectDisambiguation = onSelectDisambiguation,
+                                                onNavigateRoute = onNavigateRoute,
+                                            )
                                         }
                                     }
                                 }
@@ -350,7 +375,19 @@ fun AssistantScreen(
                     }
 
                     if (state.isGenerating) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                        ) {
+                            LinearProgressIndicator(modifier = Modifier.weight(1f))
+                            OutlinedButton(
+                                onClick = onCancelGeneration,
+                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                            ) {
+                                Text(stringResource(R.string.assistant_cancel_generation))
+                            }
+                        }
                     }
 
                     when (val speech = state.speechState) {
@@ -456,6 +493,151 @@ fun AssistantScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActionFeedbackCard(
+    tool: ToolExecutionResult,
+    originPrompt: String,
+    isProposalApproved: Boolean,
+    onApproveProposal: () -> Unit,
+    onSelectDisambiguation: (String, String) -> Unit,
+    onNavigateRoute: (String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val isPositive = tool.status == "DISPATCHED" || tool.status == "OK"
+    val isWarn = tool.status == "CONFIRMATION_REQUIRED" || tool.status == "CLARIFICATION_REQUIRED" || tool.status == "DUPLICATE_SUPPRESSED"
+    val subtitleText = when {
+        tool.verifiedHardwareFeedback -> "State confirmed"
+        tool.receiptStatus == "SENT_UNVERIFIED" -> "Sent (unverified — IR one-way)"
+        tool.receiptStatus == "ACKNOWLEDGED" -> "Command acknowledged"
+        tool.receiptStatus == "OFFLINE" -> "Offline / unreachable"
+        tool.status == "LOCKED" -> "Blocked by Child Lock"
+        tool.status == "CONFIRMATION_REQUIRED" -> "Confirmation needed"
+        tool.status == "CLARIFICATION_REQUIRED" -> "Select matching device"
+        tool.status == "DUPLICATE_SUPPRESSED" -> "Duplicate suppressed"
+        isPositive -> "Completed locally"
+        else -> tool.status.replace('_', ' ')
+    }
+    val pillText = tool.statePill ?: when (tool.receiptStatus) {
+        "CONFIRMED" -> "OK"
+        "SENT_UNVERIFIED" -> "SENT"
+        "OFFLINE" -> "OFFLINE"
+        else -> null
+    }
+    val containerColor = when {
+        isPositive -> colors.surfaceVariant.copy(alpha = 0.65f)
+        isWarn -> colors.secondaryContainer.copy(alpha = 0.55f)
+        else -> colors.errorContainer.copy(alpha = 0.45f)
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = containerColor,
+        border = BorderStroke(1.dp, if (isPositive || isWarn) colors.outlineVariant else colors.error.copy(alpha = 0.5f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(Layout.space12),
+            verticalArrangement = Arrangement.spacedBy(Layout.space8),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                ) {
+                    Icon(
+                        imageVector = when {
+                            isPositive -> Icons.Outlined.CheckCircle
+                            isWarn -> Icons.Outlined.Info
+                            else -> Icons.Outlined.ErrorOutline
+                        },
+                        contentDescription = null,
+                        tint = when {
+                            isPositive -> colors.primary
+                            isWarn -> colors.secondary
+                            else -> colors.error
+                        },
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column {
+                        Text(
+                            text = tool.deviceName ?: "Smart Home",
+                            style = typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = subtitleText,
+                            style = typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                pillText?.let { pill ->
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.outlineVariant),
+                    ) {
+                        Text(
+                            text = pill,
+                            style = typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = Layout.space8, vertical = Layout.space4),
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = colors.outlineVariant)
+            Text(
+                text = tool.message,
+                style = typography.bodySmall,
+                color = colors.onSurface,
+            )
+            if (tool.disambiguationOptions.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.assistant_choose_device),
+                    style = typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                ) {
+                    tool.disambiguationOptions.forEach { option ->
+                        AssistChip(
+                            onClick = { onSelectDisambiguation(originPrompt, option) },
+                            label = { Text(option) },
+                        )
+                    }
+                }
+            }
+            if (tool.proposalJson != null && tool.status == "CONFIRMATION_REQUIRED") {
+                Button(
+                    onClick = onApproveProposal,
+                    enabled = !isProposalApproved,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Layout.minTouch),
+                ) {
+                    Text(if (isProposalApproved) "Rule Activated" else "Approve & Activate")
+                }
+            }
+            tool.navigationRoute?.let { route ->
+                OutlinedButton(
+                    onClick = { onNavigateRoute(route) },
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Layout.minTouch),
+                ) {
+                    Text(tool.navigationLabel ?: "Open Screen")
                 }
             }
         }

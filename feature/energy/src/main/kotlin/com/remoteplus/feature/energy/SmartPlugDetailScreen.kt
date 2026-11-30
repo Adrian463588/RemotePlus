@@ -30,7 +30,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PowerSettingsNew
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -147,7 +152,8 @@ fun SmartPlugDetailRoute(
         onSelectRelayRestore = viewModel::updateRelayRestoreMode,
         onSelectLedMode = viewModel::updateLedMode,
         onStartCountdown = viewModel::startCountdown,
-        onSaveOvercharge = viewModel::saveOverchargeCutoff,
+        onSaveOvercharge = { e, w, m -> viewModel.saveOverchargeCutoff(e, w, m) },
+        onSaveSmartOff = viewModel::saveOverchargeCutoff,
         onSaveOverload = viewModel::saveOverloadThreshold,
         onExportCsv = {
             val slug = (state.device?.name ?: "plug").lowercase().replace(Regex("[^a-z0-9]+"), "-")
@@ -218,6 +224,7 @@ fun SmartPlugDetailScreen(
     onSaveSolarCoordinates: (Double, Double) -> Unit = { _, _ -> },
     onClearLocalEnergyData: (Boolean) -> Unit = {},
     onConfirmHighRiskPower: () -> Unit = onTogglePower,
+    onSaveSmartOff: (Boolean, Double, Int, Int) -> Unit = { e, w, m, _ -> onSaveOvercharge(e, w, m) },
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -387,6 +394,7 @@ fun SmartPlugDetailScreen(
                         onRefreshState = onRefreshState,
                         onJumpTimer = { onSelectTab(PlugDetailTab.TIMER) },
                         onJumpElectricity = { onSelectTab(PlugDetailTab.ELECTRICITY) },
+                        onJumpSettings = { onSelectTab(PlugDetailTab.SETTINGS) },
                     )
                     PlugDetailTab.TIMER -> PlugTimerTab(
                         state = state,
@@ -412,7 +420,7 @@ fun SmartPlugDetailScreen(
                         onSetCooldownSec = onSetCooldownSec,
                         onSelectRelayRestore = onSelectRelayRestore,
                         onSelectLedMode = onSelectLedMode,
-                        onSaveOvercharge = onSaveOvercharge,
+                        onSaveSmartOff = onSaveSmartOff,
                         onSaveOverload = onSaveOverload,
                         onOpenClearDialog = { showClearEnergyDialog = true },
                     )
@@ -499,6 +507,7 @@ private fun PlugPowerTab(
     onRefreshState: () -> Unit,
     onJumpTimer: () -> Unit,
     onJumpElectricity: () -> Unit,
+    onJumpSettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -528,8 +537,8 @@ private fun PlugPowerTab(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = when (devState?.powerOn) {
-                        true -> "Power: ON"
-                        false -> "Power: OFF"
+                        true -> "Power on"
+                        false -> "Power off"
                         null -> "Power: Unknown"
                     },
                     style = typography.titleLarge,
@@ -554,7 +563,7 @@ private fun PlugPowerTab(
                 ),
                 contentPadding = PaddingValues(Layout.space12),
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 108.dp, minHeight = 108.dp)
+                    .defaultMinSize(minWidth = 104.dp, minHeight = 104.dp)
                     .tactilePressScale(powerInteraction, !state.isBusy),
             ) {
                 Column(
@@ -574,17 +583,55 @@ private fun PlugPowerTab(
                 }
             }
 
+            // Side-by-side compact summary cards matching Tuya Smart Plug wireframe
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+                Surface(
+                    onClick = onJumpElectricity,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = Layout.minTouch),
+                    shape = MaterialTheme.shapes.medium,
+                    color = colors.secondaryContainer.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(Layout.space12),
+                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                    ) {
+                        Text("Live power", style = typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(
+                            text = devState?.activePowerW?.let { "${"%.1f".format(it)} W" } ?: "—",
+                            style = typography.titleLarge.merge(TabularNumeralStyle),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onJumpElectricity,
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = Layout.minTouch),
+                    shape = MaterialTheme.shapes.medium,
+                    color = colors.tertiaryContainer.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(Layout.space12),
+                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                    ) {
+                        Text("Today", style = typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(
+                            text = "${"%.2f".format(state.todayKwh)} kWh",
+                            style = typography.titleLarge.merge(TabularNumeralStyle),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                PlugMetric("Power", devState?.activePowerW?.let { "${"%.1f".format(it)} W" } ?: "—")
                 PlugMetric("Voltage", devState?.voltageV?.let { "${"%.1f".format(it)} V" } ?: "—")
                 PlugMetric("Current", devState?.currentMa?.let { "${"%.0f".format(it)} mA" } ?: "—")
+                PlugMetric("Month kWh", "%.3f".format(state.monthKwh))
                 PlugMetric("PF", state.operationStats.powerFactor?.let { "%.2f".format(it) } ?: "—")
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                PlugMetric("Today kWh", "%.3f".format(state.todayKwh))
-                PlugMetric("Month kWh", "%.3f".format(state.monthKwh))
-                PlugMetric("Total", devState?.cumulativeKwh?.let { "${"%.2f".format(it)} kWh" } ?: "—")
-            }
+
             OutlinedButton(
                 onClick = onRefreshState,
                 enabled = !state.isBusy,
@@ -592,20 +639,73 @@ private fun PlugPowerTab(
             ) {
                 Text("Refresh Status")
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
-                OutlinedButton(
-                    onClick = onJumpTimer,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = Layout.minTouch),
-                ) {
-                    Text("Timers & Solar")
-                }
-                OutlinedButton(
-                    onClick = onJumpElectricity,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = Layout.minTouch),
-                ) {
-                    Text("Electricity Stats")
-                }
-            }
+        }
+    }
+
+    // 2x2 Quick Controls Grid (Tuya Smart Life compact card symmetry)
+    Text("Quick controls", style = typography.titleSmall, fontWeight = FontWeight.Bold)
+    Column(verticalArrangement = Arrangement.spacedBy(Layout.space8)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+            PlugQuickControlTile(
+                icon = Icons.Outlined.Schedule,
+                label = "Schedule",
+                modifier = Modifier.weight(1f),
+                onClick = onJumpTimer,
+            )
+            PlugQuickControlTile(
+                icon = Icons.Outlined.Timer,
+                label = "Countdown",
+                modifier = Modifier.weight(1f),
+                onClick = onJumpTimer,
+            )
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+            PlugQuickControlTile(
+                icon = Icons.Outlined.Lock,
+                label = "Child lock",
+                modifier = Modifier.weight(1f),
+                onClick = onJumpSettings,
+            )
+            PlugQuickControlTile(
+                icon = Icons.Outlined.Bolt,
+                label = "Smart Off",
+                modifier = Modifier.weight(1f),
+                onClick = onJumpSettings,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlugQuickControlTile(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = modifier.defaultMinSize(minHeight = 64.dp),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space10),
+            verticalArrangement = Arrangement.spacedBy(Layout.space4),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+            )
         }
     }
 }
@@ -1054,7 +1154,7 @@ private fun PlugSettingsTab(
     onSetCooldownSec: (Int) -> Unit,
     onSelectRelayRestore: (RelayRestoreMode) -> Unit,
     onSelectLedMode: (LedIndicatorMode) -> Unit,
-    onSaveOvercharge: (Boolean, Double, Int) -> Unit,
+    onSaveSmartOff: (Boolean, Double, Int, Int) -> Unit,
     onSaveOverload: (Double?) -> Unit,
     onOpenClearDialog: () -> Unit,
 ) {
@@ -1062,6 +1162,16 @@ private fun PlugSettingsTab(
     val typography = MaterialTheme.typography
     val device = state.device ?: return
     val devState = state.state
+    val isHighRisk = device.isHighRiskLoad || device.category == DeviceCategory.SMART_PUMP
+    var smartOffWattsDraft by remember(device.id, state.activeOverchargeRule?.thresholdWatts) {
+        mutableStateOf((state.activeOverchargeRule?.thresholdWatts ?: device.overchargeCutoffWatts ?: 3.0).toString())
+    }
+    var smartOffDurationDraft by remember(device.id, state.activeOverchargeRule?.belowWattsDurationMinutes) {
+        mutableStateOf((state.activeOverchargeRule?.belowWattsDurationMinutes ?: device.overchargeCutoffMinutes ?: 40).toString())
+    }
+    var smartOffGraceDraft by remember(device.id, state.activeOverchargeRule?.durationMinutes) {
+        mutableStateOf((state.activeOverchargeRule?.durationMinutes ?: 2).toString())
+    }
     var overloadDraft by remember(device.id, device.overloadThresholdWatts) {
         mutableStateOf(device.overloadThresholdWatts?.toInt()?.toString() ?: "")
     }
@@ -1133,19 +1243,68 @@ private fun PlugSettingsTab(
         }
     }
 
-    // Section 4: Overcharge & Overload
-    SettingsSectionCard(title = "4. Overcharge & Overload Guard") {
+    // Section 4: Smart Off (Overcharge) & Overload
+    SettingsSectionCard(title = "4. Smart Off & Overload Guard") {
         SettingsRow(
-            title = "Overcharge Cutoff (< 3W for 40m)",
-            subtitle = "Turns OFF relay after sustained low standby load.",
+            title = "Smart Off (Low-Load Auto Cutoff)",
+            subtitle = "Turns OFF relay after sustained low load past startup grace period.",
             trailingContent = {
                 Switch(
                     checked = state.activeOverchargeRule?.enabled == true,
-                    onCheckedChange = { enabled -> onSaveOvercharge(enabled, 3.0, 40) },
+                    onCheckedChange = { enabled ->
+                        val w = smartOffWattsDraft.toDoubleOrNull() ?: 3.0
+                        val m = smartOffDurationDraft.toIntOrNull() ?: 40
+                        val g = smartOffGraceDraft.toIntOrNull() ?: 2
+                        onSaveSmartOff(enabled, w, m, g)
+                    },
                 )
             },
         )
         Column(modifier = Modifier.padding(Layout.space16), verticalArrangement = Arrangement.spacedBy(Layout.space8)) {
+            if (isHighRisk) {
+                ReceiptBanner(
+                    title = "High-Risk Pump / Critical Load Notice",
+                    detail = "Smart Off defaults to OFF on pumps and critical appliances. Never rely on Smart Off where unexpected cutoff could cause hazard.",
+                    isPositive = false,
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+                OutlinedTextField(
+                    value = smartOffWattsDraft,
+                    onValueChange = { smartOffWattsDraft = it.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text("Threshold (W)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = smartOffDurationDraft,
+                    onValueChange = { smartOffDurationDraft = it.filter(Char::isDigit) },
+                    label = { Text("Obs (min)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = smartOffGraceDraft,
+                    onValueChange = { smartOffGraceDraft = it.filter(Char::isDigit) },
+                    label = { Text("Grace (min)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    val w = smartOffWattsDraft.toDoubleOrNull() ?: 3.0
+                    val m = smartOffDurationDraft.toIntOrNull() ?: 40
+                    val g = smartOffGraceDraft.toIntOrNull() ?: 2
+                    onSaveSmartOff(true, w, m, g)
+                },
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Layout.minTouch),
+            ) {
+                Text("Apply Smart Off Rule")
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.space8), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = overloadDraft,

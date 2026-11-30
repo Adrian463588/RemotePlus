@@ -22,6 +22,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /**
+ * Abstraction for offline local `.litertlm` lifecycle management so ViewModels can be tested cleanly on JVM.
+ */
+interface LocalModelController {
+    val status: StateFlow<LocalModelStatus>
+    suspend fun refreshFromStorage()
+    suspend fun importModelFromUri(uri: Uri): LocalModelStatus
+    suspend fun removeImportedModel()
+}
+
+/**
  * Manages optional offline `.litertlm` model import via Android SAF (`OpenDocument`),
  * validating extension, free space, and SHA-256 digest into private app storage.
  */
@@ -29,13 +39,13 @@ class SafModelManager(
     private val context: Context,
     private val repository: DeviceRepository,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) {
+) : LocalModelController {
     private val appContext = context.applicationContext
     private val modelsDir = File(appContext.filesDir, "models").apply { mkdirs() }
     private val _status = MutableStateFlow<LocalModelStatus>(LocalModelStatus.NotImported)
-    val status: StateFlow<LocalModelStatus> = _status.asStateFlow()
+    override val status: StateFlow<LocalModelStatus> = _status.asStateFlow()
 
-    suspend fun refreshFromStorage() {
+    override suspend fun refreshFromStorage() {
         val meta = repository.getActiveModelMetadata()
         if (meta == null) {
             _status.value = LocalModelStatus.NotImported
@@ -50,7 +60,7 @@ class SafModelManager(
         _status.value = LocalModelStatus.Ready(meta)
     }
 
-    suspend fun importModelFromUri(uri: Uri): LocalModelStatus = withContext(ioDispatcher) {
+    override suspend fun importModelFromUri(uri: Uri): LocalModelStatus = withContext(ioDispatcher) {
         try {
             appContext.contentResolver.takePersistableUriPermission(
                 uri,
@@ -141,7 +151,7 @@ class SafModelManager(
         }
     }
 
-    suspend fun removeImportedModel() = withContext(ioDispatcher) {
+    override suspend fun removeImportedModel() = withContext(ioDispatcher) {
         modelsDir.listFiles()?.forEach { it.delete() }
         repository.clearModelMetadata()
         _status.value = LocalModelStatus.NotImported

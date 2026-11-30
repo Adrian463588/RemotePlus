@@ -1,6 +1,8 @@
 package com.remoteplus.feature.remote
 
 import android.content.res.Configuration
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +24,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarOutline
@@ -51,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -84,6 +90,19 @@ fun TvRemoteRoute(
     onDeleted: () -> Unit = onBack,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val raw = viewModel.exportCustomProfileJson()
+        if (uri != null && raw != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(raw.toByteArray(Charsets.UTF_8))
+                }
+            }
+        }
+    }
     LaunchedEffect(viewModel) {
         viewModel.deletedEvents.collect {
             onDeleted()
@@ -99,6 +118,15 @@ fun TvRemoteRoute(
         onRenameDevice = viewModel::renameDevice,
         onDuplicateDevice = viewModel::duplicateDevice,
         onDeleteDevice = viewModel::deleteDevice,
+        onAddCustomButton = viewModel::addCustomButton,
+        onRenameCustomButton = viewModel::renameCustomButton,
+        onMoveCustomButton = viewModel::moveCustomButton,
+        onRemoveCustomButton = viewModel::removeCustomButton,
+        onResetCustomLayout = viewModel::resetCustomLayout,
+        onExportCustomJson = {
+            val slug = (state as? TvRemoteUiState.Ready)?.device?.name?.lowercase()?.replace(Regex("[^a-z0-9]+"), "-") ?: "custom-remote"
+            exportLauncher.launch("$slug.json")
+        },
     )
 }
 
@@ -114,15 +142,23 @@ fun TvRemoteScreen(
     onRenameDevice: (String, String) -> Unit = { _, _ -> },
     onDuplicateDevice: () -> Unit = {},
     onDeleteDevice: () -> Unit = {},
+    onAddCustomButton: (String, String?) -> Unit = { _, _ -> },
+    onRenameCustomButton: (Int, String) -> Unit = { _, _ -> },
+    onMoveCustomButton: (Int, Int) -> Unit = { _, _ -> },
+    onRemoveCustomButton: (Int) -> Unit = {},
+    onResetCustomLayout: () -> Unit = {},
+    onExportCustomJson: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     var showMoreKeysSheet by remember { mutableStateOf(false) }
+    var showEditButtonsSheet by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var renameName by remember { mutableStateOf("") }
     var renameRoom by remember { mutableStateOf("") }
+    var newButtonDraft by remember { mutableStateOf("") }
 
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
         BoxWithConstraints(
@@ -266,6 +302,22 @@ fun TvRemoteScreen(
                                                 onToggleFavorite()
                                             },
                                         )
+                                        if (state.isCustomProfile) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.remote_menu_edit_buttons)) },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    showEditButtonsSheet = true
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.remote_menu_export_json)) },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    onExportCustomJson()
+                                                },
+                                            )
+                                        }
                                         DropdownMenuItem(
                                             text = { Text(stringResource(R.string.remote_menu_duplicate)) },
                                             onClick = {
@@ -611,6 +663,107 @@ fun TvRemoteScreen(
                                     }
                                 },
                             )
+                        }
+
+                        if (showEditButtonsSheet && state.isCustomProfile) {
+                            ModalBottomSheet(
+                                onDismissRequest = { showEditButtonsSheet = false },
+                                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .navigationBarsPadding()
+                                        .padding(horizontal = Layout.screenPadding, vertical = Layout.space12)
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(Layout.space10),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text("Custom Button Layout Editor", style = typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        TextButton(
+                                            onClick = onResetCustomLayout,
+                                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                        ) {
+                                            Text("Reset layout")
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        OutlinedTextField(
+                                            value = newButtonDraft,
+                                            onValueChange = { newButtonDraft = it },
+                                            singleLine = true,
+                                            label = { Text("New button label") },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Button(
+                                            onClick = {
+                                                onAddCustomButton(newButtonDraft, null)
+                                                newButtonDraft = ""
+                                            },
+                                            enabled = newButtonDraft.isNotBlank(),
+                                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                        ) {
+                                            Text("Add")
+                                        }
+                                    }
+                                    profile.signals.forEachIndexed { idx, sig ->
+                                        var draftLabel by remember(sig.name, idx) { mutableStateOf(sig.name) }
+                                        Surface(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = MaterialTheme.shapes.medium,
+                                            color = colors.surfaceVariant.copy(alpha = 0.55f),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(Layout.space8),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(Layout.space4),
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = draftLabel,
+                                                    onValueChange = { draftLabel = it },
+                                                    singleLine = true,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                TextButton(
+                                                    onClick = { onRenameCustomButton(idx, draftLabel) },
+                                                    enabled = draftLabel.isNotBlank() && draftLabel != sig.name,
+                                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                                ) { Text("Save") }
+                                                IconButton(
+                                                    onClick = { onMoveCustomButton(idx, -1) },
+                                                    enabled = idx > 0,
+                                                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                                                ) {
+                                                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move up")
+                                                }
+                                                IconButton(
+                                                    onClick = { onMoveCustomButton(idx, 1) },
+                                                    enabled = idx < profile.signals.lastIndex,
+                                                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                                                ) {
+                                                    Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move down")
+                                                }
+                                                IconButton(
+                                                    onClick = { onRemoveCustomButton(idx) },
+                                                    enabled = profile.signals.size > 1,
+                                                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                                                ) {
+                                                    Icon(Icons.Outlined.Delete, contentDescription = "Remove button")
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(Layout.space16))
+                                }
+                            }
                         }
 
                         if (showDeleteDialog) {

@@ -499,13 +499,16 @@ class SmartPlugDetailViewModel(
         }
     }
 
-    fun saveOverchargeCutoff(enabled: Boolean, watts: Double = 3.0, minutes: Int = 40) {
+    fun saveOverchargeCutoff(enabled: Boolean, watts: Double = 3.0, minutes: Int = 40, graceMinutes: Int = 2) {
         val dev = uiState.value.device ?: return
+        val safeWatts = watts.coerceIn(0.5, 50.0)
+        val safeMinutes = minutes.coerceIn(5, 240)
+        val safeGrace = graceMinutes.coerceIn(0, 60)
         viewModelScope.launch {
             smartRepo.saveIotDevice(
                 dev.copy(
-                    overchargeCutoffWatts = if (enabled) watts.coerceIn(0.5, 50.0) else null,
-                    overchargeCutoffMinutes = if (enabled) minutes.coerceIn(5, 240) else null,
+                    overchargeCutoffWatts = if (enabled) safeWatts else null,
+                    overchargeCutoffMinutes = if (enabled) safeMinutes else null,
                 ),
             )
             val existing = uiState.value.activeOverchargeRule
@@ -516,14 +519,15 @@ class SmartPlugDetailViewModel(
                 actions = listOf(AutomationAction(dev.universalId, dev.name, UniversalActionType.POWER_OFF)),
             )).copy(
                 enabled = enabled,
-                thresholdWatts = watts.coerceIn(0.5, 50.0),
-                belowWattsDurationMinutes = minutes.coerceIn(5, 240),
+                thresholdWatts = safeWatts,
+                belowWattsDurationMinutes = safeMinutes,
+                durationMinutes = safeGrace,
             )
             smartRepo.saveAutomationRule(rule)
             statusNote.value = if (enabled) {
-                "Overcharge Cutoff enabled (< ${"%.1f".format(watts)}W for ${minutes}m -> OFF)."
+                "Smart Off enabled (< ${"%.1f".format(safeWatts)} W for ${safeMinutes}m, grace ${safeGrace}m -> OFF)."
             } else {
-                "Overcharge Cutoff disabled."
+                "Smart Off disabled."
             }
         }
     }

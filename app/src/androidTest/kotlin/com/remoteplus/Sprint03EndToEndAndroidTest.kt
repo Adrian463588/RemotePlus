@@ -66,7 +66,7 @@ class Sprint03EndToEndAndroidTest {
         compose.onNodeWithText("Optical wavelength: Not measured or configurable via Android APIs.")
             .performScrollTo()
             .assertIsDisplayed()
-        compose.onNodeWithText("Advanced Mode").performScrollTo().performClick()
+        compose.onNodeWithText("Advanced").performScrollTo().performClick()
         compose.onNodeWithText("Encoded Waveform Preview").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Samsung32").performScrollTo().performClick()
         compose.onNodeWithText("Unsupported on current hardware — no verified USB IR capture adapter attached.")
