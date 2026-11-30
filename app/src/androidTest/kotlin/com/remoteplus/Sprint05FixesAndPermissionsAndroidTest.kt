@@ -36,7 +36,7 @@ class Sprint05FixesAndPermissionsAndroidTest {
         compose.onNodeWithText("+ Add").performClick()
         compose.onNodeWithText("Add Device").performClick()
         compose.onNodeWithText("Air Conditioner").performScrollTo().performClick()
-        compose.onAllNodesWithText("LG").onFirst().performScrollTo().performClick()
+        compose.onAllNodesWithText("LG", substring = true).onFirst().performScrollTo().performClick()
         compose.onAllNodesWithText("Dual Inverter Split AC", substring = true).onFirst().performScrollTo().performClick()
 
         // Pair screen must enforce single stepper without duplicate Previous profile / Try next profile row

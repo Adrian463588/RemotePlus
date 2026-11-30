@@ -1,6 +1,7 @@
 package com.remoteplus.feature.assistant
 
 import android.Manifest
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
@@ -78,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.remoteplus.core.ai.EdgeGalleryIntegration
 import com.remoteplus.core.ai.LocalModelSpec
 import com.remoteplus.core.ai.ToolExecutionResult
 import com.remoteplus.core.designsystem.PermissionUiState
@@ -99,10 +101,24 @@ fun AssistantRoute(
     onNavigateRoute: (String) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val launchModelPicker = rememberSafeLauncher(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) viewModel.onImportModelUri(uri)
+    }
+    val launchExternalModelsPicker = rememberSafeLauncher(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            viewModel.attachExternalModelsFolder(uri.toString())
+        }
     }
 
     val micController = rememberPermissionController(
@@ -136,6 +152,13 @@ fun AssistantRoute(
         },
         onSelectLanguage = viewModel::onSelectSpeechLanguage,
         onPickModel = { launchModelPicker(arrayOf("*/*")) },
+        onPickExternalModelsFolder = { launchExternalModelsPicker(null) },
+        onSelectLocalModel = viewModel::selectLocalModel,
+        onOpenEdgeGallery = {
+            EdgeGalleryIntegration.buildLaunchIntent(context.packageManager)?.let { intent ->
+                runCatching { context.startActivity(intent) }
+            }
+        },
         onRemoveModel = viewModel::onRemoveModel,
         onVoiceTap = {
             if (state.speechState is SpeechState.Listening) {
@@ -175,6 +198,9 @@ fun AssistantScreen(
     onQuickChipClick: (String) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onPickModel: () -> Unit = {},
+    onPickExternalModelsFolder: () -> Unit = {},
+    onSelectLocalModel: (String) -> Unit = {},
+    onOpenEdgeGallery: () -> Unit = {},
     onOpenHuggingFace: (() -> Unit)? = null,
     onRemoveModel: () -> Unit = {},
     onVoiceTap: () -> Unit,
@@ -197,7 +223,7 @@ fun AssistantScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
-    val modelReady = state.modelStatus is LocalModelStatus.Ready
+    val modelReady = state.modelStatus is LocalModelStatus.Ready || state.edgeAiServerEnabled
 
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) {
@@ -269,6 +295,34 @@ fun AssistantScreen(
                     }
                 }
 
+                if (state.edgeAiServerEnabled) {
+                    ReceiptBanner(
+                        title = "Local Edge AI Server Active",
+                        detail = "${state.edgeAiServerModelName} @ ${state.edgeAiServerUrl}",
+                        isPositive = true,
+                    )
+                }
+
+                if (state.discoveredModels.size > 1) {
+                    val activeName = (state.modelStatus as? LocalModelStatus.Ready)?.metadata?.fileName
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                    ) {
+                        state.discoveredModels.forEach { mdl ->
+                            FilterChip(
+                                selected = mdl.fileName == activeName,
+                                onClick = { onSelectLocalModel(mdl.fileName) },
+                                enabled = !state.isGenerating,
+                                label = { Text(mdl.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                            )
+                        }
+                    }
+                }
+
                 when (val status = state.modelStatus) {
                     LocalModelStatus.NotImported, is LocalModelStatus.Error -> {
                         Surface(
@@ -320,6 +374,26 @@ fun AssistantScreen(
                                             },
                                             maxLines = 1,
                                         )
+                                    }
+                                    OutlinedButton(
+                                        onClick = onPickModel,
+                                        modifier = Modifier.heightIn(min = Layout.minTouch),
+                                    ) {
+                                        Text("Select .litertlm", maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = onPickExternalModelsFolder,
+                                        modifier = Modifier.heightIn(min = Layout.minTouch),
+                                    ) {
+                                        Text("SAF Models Folder", maxLines = 1)
+                                    }
+                                    if (state.edgeGalleryInstalled) {
+                                        TextButton(
+                                            onClick = onOpenEdgeGallery,
+                                            modifier = Modifier.heightIn(min = Layout.minTouch),
+                                        ) {
+                                            Text("Open Edge Gallery", maxLines = 1)
+                                        }
                                     }
                                     TextButton(
                                         onClick = {

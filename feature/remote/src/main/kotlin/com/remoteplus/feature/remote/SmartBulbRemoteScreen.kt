@@ -1,7 +1,13 @@
 package com.remoteplus.feature.remote
 
+import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -11,11 +17,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -30,13 +38,22 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.remoteplus.core.designsystem.BulbSketch
@@ -47,7 +64,12 @@ import com.remoteplus.core.designsystem.TabularNumeralStyle
 import com.remoteplus.core.model.DeviceCapability
 import com.remoteplus.core.model.StateConfirmationSource
 import com.remoteplus.core.model.UniversalDispatchStatus
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun SmartBulbRemoteRoute(
@@ -271,10 +293,32 @@ fun SmartBulbRemoteScreen(
                             modifier = Modifier.padding(Layout.space16),
                             verticalArrangement = Arrangement.spacedBy(Layout.space8),
                         ) {
-                            Text(
-                                text = "Color Temperature: ${kelvinSlider.roundToInt()}K",
-                                style = typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Temperature", style = typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "${kelvinSlider.roundToInt()} K",
+                                    style = typography.titleSmall.merge(TabularNumeralStyle),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Color(0xFFF3AA4B),
+                                                Color(0xFFFFF8E8),
+                                                Color(0xFF9AC2FF),
+                                            ),
+                                        ),
+                                    ),
                             )
                             Slider(
                                 value = kelvinSlider,
@@ -302,10 +346,27 @@ fun SmartBulbRemoteScreen(
                     ) {
                         Column(
                             modifier = Modifier.padding(Layout.space16),
-                            verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(Layout.space12),
                         ) {
-                            Text("RGB Presets", style = typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Color Wheel", style = typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "#${(devState?.rgbHex ?: "FFFFFF").uppercase()}",
+                                    style = typography.labelLarge.merge(TabularNumeralStyle),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            CrayonColorWheelPicker(
+                                activeHex = devState?.rgbHex ?: "FFFFFF",
+                                onColorPickedHex = onSetRgb,
+                            )
                             FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(Layout.space8),
                                 verticalArrangement = Arrangement.spacedBy(Layout.space8),
                             ) {
@@ -314,6 +375,7 @@ fun SmartBulbRemoteScreen(
                                         selected = devState?.rgbHex.equals(hex, ignoreCase = true),
                                         onClick = { onSetRgb(hex) },
                                         label = { Text(label) },
+                                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
                                     )
                                 }
                             }
@@ -323,5 +385,105 @@ fun SmartBulbRemoteScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CrayonColorWheelPicker(
+    activeHex: String,
+    onColorPickedHex: (String) -> Unit,
+) {
+    val outlineColor = MaterialTheme.colorScheme.onSurface
+    val initialHsv = remember(activeHex) {
+        val hsv = FloatArray(3)
+        runCatching {
+            val clean = activeHex.removePrefix("#").padStart(6, 'F').take(6)
+            AndroidColor.colorToHSV(AndroidColor.parseColor("#$clean"), hsv)
+        }.onFailure {
+            hsv[0] = 35f; hsv[1] = 0.75f; hsv[2] = 1f
+        }
+        hsv[0] to hsv[1]
+    }
+    var hueDeg by remember(activeHex) { mutableFloatStateOf(initialHsv.first) }
+    var satFrac by remember(activeHex) { mutableFloatStateOf(initialHsv.second) }
+    var wheelSize by remember { mutableStateOf(IntSize.Zero) }
+
+    fun updateFromPoint(offset: Offset, commit: Boolean) {
+        if (wheelSize.width <= 0 || wheelSize.height <= 0) return
+        val cx = wheelSize.width / 2f
+        val cy = wheelSize.height / 2f
+        val outerR = minOf(cx, cy) - 10f
+        if (outerR <= 0f) return
+        val dx = offset.x - cx
+        val dy = offset.y - cy
+        val angleRad = atan2(dy, dx)
+        val deg = ((angleRad * 180f / PI.toFloat()) + 360f) % 360f
+        val dist = hypot(dx, dy)
+        val innerCenterR = outerR * 0.42f
+        val sat = if (dist < innerCenterR) 0.15f else ((dist - innerCenterR) / (outerR - innerCenterR)).coerceIn(0.25f, 1f)
+        hueDeg = deg
+        satFrac = sat
+        if (commit) {
+            val colorInt = AndroidColor.HSVToColor(floatArrayOf(deg, sat, 1f))
+            onColorPickedHex(String.format("%06X", colorInt and 0xFFFFFF))
+        }
+    }
+
+    val ringColors = remember {
+        listOf(
+            Color.Red,
+            Color.Yellow,
+            Color.Green,
+            Color.Cyan,
+            Color.Blue,
+            Color.Magenta,
+            Color.Red,
+        )
+    }
+
+    Canvas(
+        modifier = Modifier
+            .size(184.dp)
+            .onSizeChanged { wheelSize = it }
+            .pointerInput(Unit) {
+                detectTapGestures { pos -> updateFromPoint(pos, commit = true) }
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDrag = { change, _ ->
+                        change.consume()
+                        updateFromPoint(change.position, commit = false)
+                    },
+                    onDragEnd = {
+                        val colorInt = AndroidColor.HSVToColor(floatArrayOf(hueDeg, satFrac, 1f))
+                        onColorPickedHex(String.format("%06X", colorInt and 0xFFFFFF))
+                    },
+                )
+            },
+    ) {
+        val outerR = size.minDimension / 2f - 8f
+        val ringThickness = outerR * 0.44f
+        val midRingR = outerR - ringThickness / 2f
+        drawCircle(
+            brush = Brush.sweepGradient(ringColors, center = center),
+            radius = midRingR,
+            style = Stroke(width = ringThickness),
+        )
+        drawCircle(color = outlineColor.copy(alpha = 0.7f), radius = outerR, style = Stroke(width = 2.2f))
+
+        // Warm center preview disc
+        val selectedInt = AndroidColor.HSVToColor(floatArrayOf(hueDeg, satFrac, 1f))
+        val centerR = outerR * 0.44f
+        drawCircle(color = Color(selectedInt), radius = centerR)
+        drawCircle(color = outlineColor, radius = centerR, style = Stroke(width = 2.2f))
+
+        // White thumb marker on ring
+        val theta = (hueDeg * PI / 180.0).toFloat()
+        val thumbPos = Offset(
+            x = center.x + cos(theta) * midRingR,
+            y = center.y + sin(theta) * midRingR,
+        )
+        drawCircle(color = Color.White, radius = 10f, center = thumbPos)
+        drawCircle(color = outlineColor, radius = 10f, center = thumbPos, style = Stroke(width = 2.4f))
     }
 }

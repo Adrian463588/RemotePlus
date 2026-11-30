@@ -27,7 +27,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AiSessionEntity::class,
         AiMessageEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class RemotePlusDatabase : RoomDatabase() {
@@ -191,6 +191,18 @@ abstract class RemotePlusDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE iot_devices ADD COLUMN catalog_profile_key TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE iot_devices ADD COLUMN schema_json TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE iot_devices ADD COLUMN protocol_family TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE iot_devices ADD COLUMN gateway_required INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE iot_devices ADD COLUMN requires_high_risk_confirm INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE iot_device_states ADD COLUMN cover_position_pct INTEGER")
+                db.execSQL("ALTER TABLE iot_device_states ADD COLUMN dynamic_dp_values_json TEXT NOT NULL DEFAULT '{}'")
+            }
+        }
+
         @Volatile
         private var instance: RemotePlusDatabase? = null
 
@@ -200,7 +212,14 @@ abstract class RemotePlusDatabase : RoomDatabase() {
                     context.applicationContext,
                     RemotePlusDatabase::class.java,
                     "remoteplus.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                ).addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                )
                     .addCallback(
                         object : Callback() {
                             override fun onCreate(db: SupportSQLiteDatabase) {

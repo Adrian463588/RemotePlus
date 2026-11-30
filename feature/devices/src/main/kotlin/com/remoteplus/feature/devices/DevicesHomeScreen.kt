@@ -1,7 +1,6 @@
 package com.remoteplus.feature.devices
 
 import android.content.res.Configuration
-import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -55,9 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,7 +73,6 @@ import com.remoteplus.core.designsystem.TabularNumeralStyle
 import com.remoteplus.core.model.CarrierRange
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.IrCapabilities
-import com.remoteplus.core.model.IrCapabilityFailure
 import com.remoteplus.core.model.PairedDevice
 import com.remoteplus.core.model.SmartDevice
 import com.remoteplus.core.model.SmartDeviceState
@@ -89,9 +85,11 @@ fun DevicesHomeRoute(
     onOpenRemote: (Long) -> Unit,
     onOpenSmartPlug: (Long) -> Unit = {},
     onOpenSmartBulb: (Long) -> Unit = {},
+    onOpenUniversalIot: (Long) -> Unit = {},
     onOpenGroup: (Long) -> Unit = {},
     onOpenEnergy: () -> Unit = {},
     onOpenSmart: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onCreateAutomation: () -> Unit = {},
     onCreateTapToRun: () -> Unit = {},
     onScanQrCode: () -> Unit = {},
@@ -121,9 +119,11 @@ fun DevicesHomeRoute(
         onDuplicate = viewModel::duplicateDevice,
         onOpenSmartPlug = onOpenSmartPlug,
         onOpenSmartBulb = onOpenSmartBulb,
+        onOpenUniversalIot = onOpenUniversalIot,
         onOpenGroup = onOpenGroup,
         onOpenEnergy = onOpenEnergy,
         onOpenSmart = onOpenSmart,
+        onOpenSettings = onOpenSettings,
         onCreateAutomation = onCreateAutomation,
         onCreateTapToRun = onCreateTapToRun,
         onScanQrCode = onScanQrCode,
@@ -181,9 +181,11 @@ fun DevicesHomeScreen(
     onDuplicate: (PairedDevice) -> Unit = {},
     onOpenSmartPlug: (Long) -> Unit = {},
     onOpenSmartBulb: (Long) -> Unit = {},
+    onOpenUniversalIot: (Long) -> Unit = {},
     onOpenGroup: (Long) -> Unit = {},
     onOpenEnergy: () -> Unit = {},
     onOpenSmart: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onCreateAutomation: () -> Unit = {},
     onCreateTapToRun: () -> Unit = {},
     onScanQrCode: () -> Unit = {},
@@ -364,15 +366,16 @@ fun DevicesHomeScreen(
                                 val st = state.iotStates[dev.id]
                                 val isOn = st?.powerOn == true
                                 val statusBadge = resolveIotStatusBadge(st)
-                                val isHighRisk = dev.isHighRiskLoad || dev.category == DeviceCategory.SMART_PUMP
+                                val isHighRisk = dev.isHighRiskLoad || dev.requiresHighRiskConfirm || dev.category.isHighRisk
                                 var iotMenuExpanded by remember { mutableStateOf(false) }
                                 Surface(
                                     onClick = {
-                                        when (dev.category) {
-                                            DeviceCategory.SMART_BULB, DeviceCategory.LIGHTING ->
-                                                onOpenSmartBulb(dev.id)
-                                            else -> onOpenSmartPlug(dev.id)
-                                        }
+                                        openIotControlScreen(
+                                            dev = dev,
+                                            onOpenSmartBulb = onOpenSmartBulb,
+                                            onOpenSmartPlug = onOpenSmartPlug,
+                                            onOpenUniversalIot = onOpenUniversalIot,
+                                        )
                                     },
                                     modifier = Modifier.weight(1f),
                                     shape = MaterialTheme.shapes.medium,
@@ -421,11 +424,12 @@ fun DevicesHomeScreen(
                                                             text = { Text("Open details") },
                                                             onClick = {
                                                                 iotMenuExpanded = false
-                                                                when (dev.category) {
-                                                                    DeviceCategory.SMART_BULB, DeviceCategory.LIGHTING ->
-                                                                        onOpenSmartBulb(dev.id)
-                                                                    else -> onOpenSmartPlug(dev.id)
-                                                                }
+                                                                openIotControlScreen(
+                                                                    dev = dev,
+                                                                    onOpenSmartBulb = onOpenSmartBulb,
+                                                                    onOpenSmartPlug = onOpenSmartPlug,
+                                                                    onOpenUniversalIot = onOpenUniversalIot,
+                                                                )
                                                             },
                                                         )
                                                         DropdownMenuItem(
@@ -685,14 +689,12 @@ fun DevicesHomeScreen(
                     }
                 }
 
-                InfraredHardwarePanel(
-                    capabilities = result?.infrared,
-                    previousWorkPending = result?.previousWorkPending == true,
-                    inlineSketch = useInlineSketch,
+                HardwareStatusCompactBanner(
+                    infrared = result?.infrared,
+                    nativeBridge = result?.nativeBridge,
                     onRefresh = onRefreshHardware,
+                    onOpenSettings = onOpenSettings,
                 )
-
-                LocalBridgePanel(result?.nativeBridge)
             }
         }
     }
@@ -962,17 +964,17 @@ fun DevicesHomeScreen(
         )
     }
 
-    pendingHighRiskToggle?.let { pumpDev ->
+    pendingHighRiskToggle?.let { riskyDev ->
         AlertDialog(
             onDismissRequest = { pendingHighRiskToggle = null },
-            title = { Text("High-Risk Load Warning") },
+            title = { Text("High-Risk Safety Warning") },
             text = {
-                Text("'${pumpDev.name}' is marked as a high-risk load / water pump. Confirm that the connected equipment is safe to energize before switching ON.")
+                Text("'${riskyDev.name}' (${riskyDev.category.labelEn}) enforces a high-risk safety interlock. Verify equipment surroundings are safe before energizing or unlocking.")
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val target = pumpDev
+                        val target = riskyDev
                         pendingHighRiskToggle = null
                         onConfirmHighRiskToggleIot(target)
                     },
@@ -1274,133 +1276,65 @@ private fun SavedDeviceCard(
     }
 }
 
-@Composable
-private fun InfraredHardwarePanel(
-    capabilities: IrCapabilities?,
-    previousWorkPending: Boolean,
-    inlineSketch: Boolean,
-    onRefresh: () -> Unit,
+private fun openIotControlScreen(
+    dev: SmartDevice,
+    onOpenSmartBulb: (Long) -> Unit,
+    onOpenSmartPlug: (Long) -> Unit,
+    onOpenUniversalIot: (Long) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    val ready = capabilities as? IrCapabilities.Ready
-    val checking = capabilities == null
-    val title = when (capabilities) {
-        null -> R.string.ir_checking
-        IrCapabilities.NoEmitter -> R.string.ir_absent
-        is IrCapabilities.Ready -> R.string.ir_ready
-        is IrCapabilities.Unavailable -> if (capabilities.reason == IrCapabilityFailure.TIMED_OUT) {
-            R.string.ir_timeout
-        } else {
-            R.string.ir_error
-        }
-    }
-    val detail = when (capabilities) {
-        null -> R.string.ir_checking_help
-        IrCapabilities.NoEmitter -> R.string.ir_absent_help
-        is IrCapabilities.Ready -> R.string.ir_ranges
-        is IrCapabilities.Unavailable -> capabilities.reason.descriptionId
-    }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = colors.surfaceVariant,
-        contentColor = colors.onSurfaceVariant,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier.padding(Layout.space16),
-            verticalArrangement = Arrangement.spacedBy(Layout.space10),
-        ) {
-            if (!inlineSketch) RemoteSketch(modifier = Modifier.size(60.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(Layout.space12)) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(Layout.space8),
-                ) {
-                    Text(stringResource(R.string.ir_hardware), style = typography.titleSmall)
-                    Text(
-                        text = stringResource(title),
-                        style = typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onSurface,
-                        modifier = Modifier.semantics {
-                            heading()
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
-                        Text(stringResource(detail), style = typography.bodySmall)
-                        ready?.carrierRanges?.forEach { range ->
-                            val label = if (range.minHz == range.maxHz) {
-                                stringResource(R.string.ir_single_frequency, range.minHz)
-                            } else {
-                                stringResource(R.string.ir_range, range.minHz, range.maxHz)
-                            }
-                            Text(label, style = typography.bodySmall, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                }
-                if (inlineSketch) RemoteSketch(modifier = Modifier.size(60.dp))
-            }
-            if (checking) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            if (previousWorkPending) Text(stringResource(R.string.previous_check_pending), style = typography.bodyMedium)
-            val buttonLabel = when {
-                checking -> R.string.refreshing
-                previousWorkPending -> R.string.refresh_wait
-                else -> R.string.refresh
-            }
-            OutlinedButton(
-                onClick = onRefresh,
-                enabled = !checking && !previousWorkPending,
-                border = BorderStroke(1.dp, colors.outline),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = colors.surface,
-                    contentColor = colors.onSurface,
-                ),
-                modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-            ) {
-                Text(stringResource(buttonLabel))
-            }
-        }
+    when (dev.category) {
+        DeviceCategory.SMART_BULB, DeviceCategory.LIGHTING -> onOpenSmartBulb(dev.id)
+        DeviceCategory.SMART_PLUG, DeviceCategory.SMART_PUMP, DeviceCategory.SMART_SWITCH, DeviceCategory.SMART_STRIP ->
+            onOpenSmartPlug(dev.id)
+        else -> onOpenUniversalIot(dev.id)
     }
 }
 
-@get:StringRes
-private val IrCapabilityFailure.descriptionId: Int
-    get() = when (this) {
-        IrCapabilityFailure.SERVICE_UNAVAILABLE -> R.string.ir_error_service
-        IrCapabilityFailure.CARRIER_RANGES_UNAVAILABLE -> R.string.ir_error_ranges
-        IrCapabilityFailure.ACCESS_DENIED -> R.string.ir_error_access
-        IrCapabilityFailure.PLATFORM_ERROR -> R.string.ir_error_platform
-        IrCapabilityFailure.TIMED_OUT -> R.string.ir_timeout_detail
-    }
-
 @Composable
-private fun LocalBridgePanel(status: NativeBridgeStatus?) {
+private fun HardwareStatusCompactBanner(
+    infrared: IrCapabilities?,
+    nativeBridge: NativeBridgeStatus?,
+    onRefresh: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val detail = when (status) {
-        null -> stringResource(R.string.engine_checking)
-        is NativeBridgeStatus.Ready -> stringResource(R.string.engine_ready, status.abiVersion)
-        NativeBridgeStatus.LibraryUnavailable -> stringResource(R.string.engine_library_error)
-        NativeBridgeStatus.SymbolUnavailable -> stringResource(R.string.engine_symbol_error)
-        is NativeBridgeStatus.IncompatibleAbi -> stringResource(R.string.engine_abi_error, status.actualVersion)
-        NativeBridgeStatus.AccessDenied -> stringResource(R.string.engine_access_error)
-        NativeBridgeStatus.CheckTimedOut -> stringResource(R.string.engine_timeout)
-    }
+    val irOk = infrared is IrCapabilities.Ready
+    val bridgeOk = nativeBridge is NativeBridgeStatus.Ready
+    val hasIssue = (infrared != null && !irOk) || (nativeBridge != null && !bridgeOk)
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        onClick = onOpenSettings,
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Layout.minTouch),
         shape = MaterialTheme.shapes.medium,
-        color = colors.secondaryContainer,
-        contentColor = colors.onSecondaryContainer,
+        color = if (hasIssue) colors.errorContainer.copy(alpha = 0.35f) else colors.surfaceVariant.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
-        Column(
-            modifier = Modifier.padding(Layout.space16),
-            verticalArrangement = Arrangement.spacedBy(Layout.space4),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Layout.space12, vertical = Layout.space8),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.engine_heading), style = typography.titleSmall)
-            Text(detail, style = typography.bodyMedium)
+            Text(
+                text = when {
+                    infrared == null || nativeBridge == null -> "Checking IR emitter & native engine…"
+                    irOk && bridgeOk -> "IR Blaster Ready · Native Engine v${nativeBridge.abiVersion}"
+                    !irOk -> "IR Emitter unavailable · Open Settings diagnostics"
+                    else -> "Native Engine alert · Open Settings diagnostics"
+                },
+                style = typography.labelMedium,
+                color = if (hasIssue) colors.error else colors.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TextButton(
+                onClick = if (infrared == null) onRefresh else onOpenSettings,
+                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+            ) {
+                Text(if (infrared == null) "Retry" else "Diagnostics")
+            }
         }
     }
 }

@@ -4,6 +4,7 @@ enum class DeviceCategory(
     val labelEn: String,
     val labelId: String,
     val supportsIrCatalog: Boolean = true,
+    val isHighRisk: Boolean = false,
 ) {
     MI_TV_BOX("Mi TV / Mi Box", "Mi TV / Mi Box"),
     TV("Television", "Televisi"),
@@ -21,7 +22,15 @@ enum class DeviceCategory(
     HDMI_SWITCH("HDMI Switch", "HDMI Switch / Converter"),
     LIGHTING("Lighting", "Lampu"),
     AIR_PURIFIER("Air Purifier", "Pemurni Udara"),
-    WATER_HEATER("Heater / Water Heater", "Pemanas / Water Heater"),
+    WATER_HEATER("Heater / Water Heater", "Pemanas / Water Heater", isHighRisk = true),
+    EXT_VACUUM("Robot Vacuum", "Robot Penyedot Debu"),
+    EXT_HUMIDIFIER("Humidifier", "Pelembap Udara"),
+    EXT_FIREPLACE("Fireplace", "Perapian"),
+    EXT_SPEAKER("Speakers / Audio", "Speaker / Audio"),
+    EXT_MONITOR("Monitor / Display", "Monitor / Layar"),
+    EXT_VCR("VCR / Legacy Tape", "VCR / Kaset"),
+    EXT_GAME_CONSOLE("Game Console", "Konsol Game"),
+    EXT_CAR_AUDIO("Car Multimedia", "Audio Mobil"),
     CUSTOM("Custom IR Remote", "Remote IR Kustom"),
     SMART_PLUG("Smart Plug", "Colokan Pintar", supportsIrCatalog = false),
     SMART_BULB("Smart Bulb", "Lampu Pintar", supportsIrCatalog = false),
@@ -31,8 +40,43 @@ enum class DeviceCategory(
     SENSOR_TEMP("Temperature Sensor", "Sensor Suhu", supportsIrCatalog = false),
     SENSOR_MOTION("Motion Sensor", "Sensor Gerak", supportsIrCatalog = false),
     SENSOR_CONTACT("Contact Sensor", "Sensor Pintu / Jendela", supportsIrCatalog = false),
-    SMART_PUMP("Smart Pump", "Pompa Pintar", supportsIrCatalog = false),
+    SENSOR_MULTI("Multi-Sensor", "Sensor Lingkungan", supportsIrCatalog = false),
+    SMART_PUMP("Smart Pump", "Pompa Pintar", supportsIrCatalog = false, isHighRisk = true),
+    SMART_THERMOSTAT("Smart Thermostat", "Termostat Pintar", supportsIrCatalog = false),
+    ROBOT_VACUUM("Robot Vacuum (IoT)", "Robot Penyedot Debu (IoT)", supportsIrCatalog = false),
+    SMART_IR_BRIDGE("Smart IR Bridge", "Bridge IR Pintar", supportsIrCatalog = false),
+    SMART_DOOR_LOCK("Smart Door Lock", "Kunci Pintu Pintar", supportsIrCatalog = false, isHighRisk = true),
+    SMART_GARAGE_DOOR("Garage Door", "Pintu Garasi Pintar", supportsIrCatalog = false, isHighRisk = true),
+    SMART_OVEN("Smart Oven", "Oven Pintar", supportsIrCatalog = false, isHighRisk = true),
+    SMART_CIRCUIT_BREAKER("Circuit Breaker", "Pemutus Arus Pintar", supportsIrCatalog = false, isHighRisk = true),
+    SMART_GAS_VALVE("Gas Valve", "Katup Gas Pintar", supportsIrCatalog = false, isHighRisk = true),
+    EV_CHARGER("EV Charger", "Pengisi Daya EV", supportsIrCatalog = false, isHighRisk = true),
     IOT_GATEWAY("Local Gateway", "Gateway Lokal", supportsIrCatalog = false),
+    ;
+
+    companion object {
+        fun fromCatalogKey(rawKey: String): DeviceCategory {
+            val trimmed = rawKey.trim()
+            return entries.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
+                ?: when (trimmed.lowercase()) {
+                    "bulb", "light", "dimmer", "led" -> SMART_BULB
+                    "plug", "socket", "outlet" -> SMART_PLUG
+                    "switch", "relay", "wall_switch" -> SMART_SWITCH
+                    "strip", "power_strip", "powerstrip" -> SMART_STRIP
+                    "curtain", "blind", "cover", "shutter" -> SMART_CURTAIN
+                    "thermostat", "climate", "hvac" -> SMART_THERMOSTAT
+                    "vacuum" -> ROBOT_VACUUM
+                    "lock", "door_lock" -> SMART_DOOR_LOCK
+                    "garage", "garage_door" -> SMART_GARAGE_DOOR
+                    "oven", "cooker" -> SMART_OVEN
+                    "breaker", "circuit_breaker" -> SMART_CIRCUIT_BREAKER
+                    "valve", "gas_valve", "water_valve" -> SMART_GAS_VALVE
+                    "ev", "ev_charger" -> EV_CHARGER
+                    "gateway", "hub", "bridge" -> IOT_GATEWAY
+                    else -> CUSTOM
+                }
+        }
+    }
 }
 
 data class IrProfileProvenance(

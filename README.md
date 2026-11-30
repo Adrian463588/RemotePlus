@@ -1,44 +1,39 @@
 # RemotePlus
 
-**Offline-first universal infrared remote (18 IR categories, 9 clean-room A/C engines), Manual IR Lab, Local Smart Home IoT controller (Tuya LAN / MQTT / Home Assistant), energy monitoring, bilingual speech-to-text, and local AI assistant (`Gemma 4 E2B IT`) for Android.**
+**Offline-first universal infrared remote (26 IR categories, 12,124 offline community profiles, 15 clean-room A/C engines), Manual IR Lab, Universal Smart Home IoT controller (9,097 device schemas across 10+ local LAN/Bridge transports), energy monitoring, bilingual speech-to-text, and multi-model Local AI (`Gemma 4 E2B IT` / SAF / Google AI Edge Gallery) for Android.**
 
 [![License: GPL v3+](https://img.shields.io/badge/License-GPLv3%2B-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/Platform-Android%20(minSdk%2026%2C%20targetSdk%2036)-green.svg)
 ![Core](https://img.shields.io/badge/Native%20Engine-Rust%20%2B%20JNI-orange.svg)
 
-RemotePlus pairs a memory-safe Rust core (`native/ir-core` + `native/ir-jni`) with a modular Kotlin + Jetpack Compose Android client (`Material 3` hand-drawn paper aesthetic). It runs entirely offline on local Wi-Fi and built-in Android IR hardware without cloud relays, analytics telemetry, subscriptions, or bundled AI weights.
+RemotePlus pairs a memory-safe Rust core (`native/ir-core` + `native/ir-jni`) with a modular Kotlin + Jetpack Compose Android client (`Material 3` hand-drawn paper & crayon aesthetic). It runs entirely offline on local Wi-Fi and built-in Android IR hardware without cloud relays, analytics telemetry, subscriptions, or bundled AI weights.
 
 ---
 
 ## Core Features
 
-1. **Universal Infrared Remote & Full-State A/C Checksums (18 Categories)**
-   - Covers all 18 Mi Remote IR categories (`Mi TV / Mi Box`, `TV`, `Set-top Box`, `AC`, `Fan`, `Smart Box`, `A/V Receiver`, `DVD / Blu-ray`, `Projector`, `Chinese Satellite TV`, `Camera`, `Soundbar`, `Home Theater`, `HDMI Switch`, `Lighting`, `Air Purifier`, `Water Heater / Heater`, and `Custom IR Remote`).
-   - Bundles **172** SHA-256 verified `CC0-1.0` Flipper-IRDB universal profiles (170 expanded category `.ir` assets + 2 legacy TV profiles) plus **14** A/C catalog entries powered by **9 clean-room stateful Rust A/C encoders** (`LG 28-bit`, `Coolix 24-bit`, `Gree 64-bit`, `Daikin ARC433`, `Panasonic 27-byte Kaseikyo`, `Mitsubishi 144-bit`, `Sharp 13-byte`, `Samsung 14-byte`, `TCL/Hisense 112-bit`), alongside `NEC`/`NECext`, `Kaseikyo`, `Samsung32`, `Sony SIRC` (3-burst repeat), `Philips RC5/RC6`, `JVC`, and bounded `Raw`.
-   - Includes strict `(category + brand)` pairing with a clean `< [Test Power] >` stepper, normalized TV `*_arrow` D-pad keys, Save-to-Home return with stale filter reset, capability-gated AC controls (`More AC Controls` + `Timer` sheets), Water Heater confirmation prompts, `IrDispatcher` rapid-tap debounce + async inter-frame cooldown, and Room `v6` + SAF persistence.
+1. **Unified Universal Infrared Remote & Full-State A/C Checksums (26 Categories, 12,124 Profiles)**
+   - Covers all core Mi Remote IR categories (`Mi TV / Mi Box`, `TV`, `Set-top Box`, `AC`, `Fan`, `Smart Box`, `A/V Receiver`, `DVD / Blu-ray`, `Projector`, `Chinese Satellite TV`, `Camera`, `Soundbar`, `Home Theater`, `HDMI Switch`, `Lighting`, `Air Purifier`, `Water Heater / Heater`, `Custom IR Remote`) plus extended appliance categories (`Robot Vacuum`, `Humidifier`, `Fireplace`, `Speakers / Audio`, `Monitor / Display`, `VCR / Legacy Tape`, `Game Console`, `Car Multimedia`).
+   - Packages a prebuilt gzipped indexed SQLite IR catalog (`core/remote/src/main/assets/unified_ir_catalog.db.gz`) containing **12,124** deduplicated community profiles (**458,118** Rust-validated signals across **2,448** brands from 10 audited `GPL-3.0-or-later`-compatible repositories), unpacked atomically into `noBackupFilesDir/catalog/` cleanly isolated from user Room data, alongside **172** legacy `.ir` assets and **19** native AC entries powered by **15 clean-room stateful Rust A/C encoders** (`LG 28-bit`, `LG2 Dual Inverter 28-bit 3200/9900 us`, `Coolix 24-bit`, `Midea 48-bit`, `Gree 64-bit`, `Kelvinator 64-bit`, `Daikin ARC433`, `Daikin2`, `Panasonic 27-byte Kaseikyo`, `Mitsubishi 144-bit`, `Sharp 13-byte`, `Samsung 14-byte`, `TCL/Hisense 112-bit`, `Haier 9-byte`, `Fujitsu 16-byte`) and extended consumer decoders/encoders (`NEC`, `NECext`, `NEC42`, `NEC42ext`, `LG32`, `Kaseikyo`, `Samsung32`, `Sony SIRC`, `Philips RC5/RC5X/RC6`, `JVC`, `Pioneer`, `RCA`, `Denon`, `Sanyo`, `Pronto Hex`, bounded `Raw`).
+   - Features a clean Mi Remote 3-step `Category Grid -> Searchable Single Brand Selector -> Guided Test` pairing funnel (`AddDeviceScreen` & `PairDeviceScreen` with `< [Test Power] >`), ZIP-bomb-safe `.ir`/`.json`/`.girr`/`.zip`/SAF folder IR import & `.ir` export, normalized TV `*_arrow` D-pad keys, Water Heater confirmation prompts, `IrDispatcher` rapid-tap debounce, and Room `v7` + SAF persistence.
 2. **Manual IR Lab, Guided Discovery & Custom Remote Editor (`Easy Mode`, `Advanced`, `Sequence`)**
    - Accessible via **Settings → Open Manual IR Lab** or **+ Add → Infrared → Open Manual IR Lab**.
    - Reports `ConsumerIrManager.hasIrEmitter()`, exact disjoint carrier intervals in Hz, and explicitly discloses `Optical wavelength: Not measured or configurable via Android APIs`.
-   - Includes **Global IR Code Discovery Search** across bundled Flipper-IRDB + native AC profiles, **4-step Guided Discovery** (`Step 1..4 of 4`, live `kHz` waveform preview, `Prev`/`Retry`/`Skip`/`Pause`/`Stop`, secondary command verification), **Sequence Builder** (ordered IR signal steps + bounded `50..10000 ms` waits, `Run Sequence`/`Step`/`Stop`, session history), **Custom IR Remote Layout Editor** (`Add`/`Rename`/`Move`/`Remove`/`Reset` + SAF JSON export while keeping bundled presets immutable), and honest `UsbManager` IR-receiver gating.
-3. **Local Smart Home IoT Control (`Tuya LAN v3.1–v3.5`, `MQTT`, `Home Assistant LAN`)**
-   - Tuya-style Smart Home dashboard with `Favorites | All | Unassigned` tabs, a 5-item `+ Add` dropdown (`Add Device`, `Create Automation`, `Create Tap-to-Run`, `Add Card`, `Scan QR Code`), customizable dashboard cards (`Add Card`), honest offline `Indoor Environment` telemetry (shows `No local sensor paired` without fabricating weather), `Ask Local AI` shortcut bar, device availability badges (`Online`, `Offline`, `Connecting...`, `Unavailable`), favorites, and high-risk confirmation for `SMART_PUMP` / pump loads.
-   - Contextual **Protocol-Specific Pairing Guides** (`Tuya Wi-Fi EZ/AP`, `Local MQTT`, `Home Assistant LAN`) + honest BLE/Matter capability disclosure inside `AddDeviceScreen`, bounded LAN discovery (`Tuya UDP 6666/6667`, `NSD/mDNS`, `SSDP`), on-demand Camera2 + `zxing-core` offline QR provisioning (`remoteplus://pair?...` and JSON with honest `MT:` Matter rejection), and RFC1918/loopback validation (`LanAddressValidator`).
-   - `TuyaLocal` (`3.1`, `3.3`, `3.4` session HMAC-SHA256, `3.5` 6699 AES-GCM) and SAF JSON credential import, with all `localKey` / broker secrets / bearer tokens encrypted at rest in **Android Keystore AES-256-GCM** (`CredentialStore`) and never stored in Room SQLite.
-   - Multi-home / Room organization and **Device Groups** for simultaneous multi-bulb/multi-device control and scheduling.
+   - Includes **Global IR Code Discovery Search** across unified SQLite + native AC profiles, **4-step Guided Discovery** (`Step 1..4 of 4`, live `kHz` waveform preview, `Prev`/`Retry`/`Skip`/`Pause`/`Stop`, secondary command verification), **Sequence Builder** (ordered IR signal steps + bounded `50..10000 ms` waits, `Run Sequence`/`Step`/`Stop`, session history), **Custom IR Remote Layout Editor** (`Add`/`Rename`/`Move`/`Remove`/`Reset` + SAF JSON export), and honest `UsbManager` IR-receiver gating.
+3. **Universal Smart Home IoT Engine (`9,097` Device Schemas & `10+` Local Transports)**
+   - Packages a prebuilt gzipped indexed SQLite IoT schema catalog (`core/iot/src/main/assets/unified_iot_catalog.db.gz`) containing **9,097** verified community device profiles (**38,454** DP/entity schemas across **1,840** manufacturers) plus custom `tuya-local` YAML/JSON/ZIP SAF import & export, completely separate from Room `v7` user devices and encrypted credentials.
+   - Implements real local adapters and schema-driven `TuyaDynamicDpsCodec` across **Tuya LAN (`3.1`–`3.5`)**, **Shelly Gen1/Gen2/3 HTTP & RPC**, **Tasmota & OpenBeken HTTP**, **ESPHome REST / SSE**, **TP-Link Kasa TCP 9999**, **Sonoff DIY LAN 8081**, **Xiaomi MiIO UDP 54321 (32-char token)**, **Local MQTT & Zigbee2MQTT bridge**, and **Home Assistant Local REST/WS**, with explicit, honest protocol boundaries for Tapo KLAP / Matter uncommissioned fabrics / vendor cloud bridges (zero simulated control).
+   - Dynamic Crayon controllers in `:feature:remote` adapt automatically to device category and entity capabilities: **Smart Plug** (`:feature:energy` 4-tab monitor), **Smart Bulb RGBCW** (Canvas HSV `CrayonColorWheelPicker` + `2700–6500 K` gradient slider + presets), **Smart Curtain** (animated `CurtainPreviewSketch` + non-wrapping `Open | Stop | Close` + position slider), **Robot Vacuum**, **Smart Thermostat**, **Sensors**, generic JSON-schema DP toggles/sliders, and mandatory confirmation interlocks for high-risk appliances (`SMART_DOOR_LOCK`, `SMART_GARAGE_DOOR`, `SMART_OVEN`, `WATER_HEATER`, `SMART_CIRCUIT_BREAKER`, `SMART_GAS_VALVE`, `EV_CHARGER`, `SMART_PUMP`).
+   - Contextual pairing guides, bounded LAN discovery (`Tuya UDP 6666/6667`, `NSD/mDNS`, `SSDP`), Camera2 + `zxing-core` offline QR provisioning, RFC1918/loopback host allowlisting (`LanAddressValidator`), and **Android Keystore AES-256-GCM** secret encryption (`CredentialStore`) with zero plaintext secrets in Room or SAF backups.
 4. **4-Tab Smart Plug Control & Energy Monitoring (`:feature:energy`)**
-   - Organizes smart plugs into 4 tabs: **Power** (side-by-side `Live power` + `Today` tiles and **2×2 `Quick controls` grid** for `Schedule`, `Countdown`, `Child lock`, and `Smart Off`), 6-mode `Timer` (`Countdown`, `Schedule`, `Circulate`, `Random`, `Inching` DP 44, `Astronomical` offline NOAA sunrise/sunset with persisted coordinates), 2-subtab `Electricity` (`Statistics` with `< Prev / Next >` historical navigation + interactive bar chart tooltips + `Today`/`Month` kWh, and `Operation Monitoring` with 24h `TelemetryTrendChart`, PF, Min/Avg/Max W, active minutes, and DP 26 fault status), and 5-section `Settings` (including Smart Off **Threshold (`W`) / Obs (`min`) / Grace (`min`, `0..60`)** with stale-telemetry rejection & high-risk pump warnings).
-   - Displays live Watt (`W`), Voltage (`V`), Current (`mA`), and Cumulative `kWh` (non-metering plugs show `—`; never fabricated), submeter non-double-counting, and timezone-aware SAF CSV export.
+   - **Power** (side-by-side `Live power` + `Today` tiles and **2×2 `Quick controls` grid**), 6-mode **Timer** (`Countdown`, `Schedule`, `Circulate`, `Random`, `Inching` DP 44, `Astronomical` offline NOAA sunrise/sunset), **Electricity** (`Statistics` `< Prev / Next >` + `Operation Monitoring` 24h `TelemetryTrendChart`, PF, DP 26 fault state), and **Settings** (Threshold/Obs/Grace Smart Off + confirmed `Clear Power Data` + SAF CSV export).
 5. **Automation Engine, Templates & Defense-in-Depth Child Lock (`:feature:automation`)**
-   - **Tap-to-Run Scenes**, **Recommended Local Templates** (`Evening Living Room Lights`, `Sunset Porch`, `Overcharge Cutoff`, `Safe Water Pump Timer`), and a structured `1. IF Trigger -> 2. Conditions (ALL AND / ANY OR) -> 3. THEN Actions` builder supporting `DELAY_SECONDS`, `TRIGGER_SCENE`, `SEND_LOCAL_NOTIFICATION`, startup grace period + stale telemetry guard on `OVERCHARGE_CUTOFF`, and live conflict advisories via `AlarmManager` + 15-min `WorkManager` reconciliation + `BOOT_COMPLETED` recovery.
-   - **Child Lock Security:** Distinct **Physical Button Lock** (Tuya DP 41, disclosing hardware firmware 4-press/power-cycle override behavior), **App Child Lock** (`BiometricPrompt` + salted SHA-256 PIN across UI, Scenes, and AI), and **Anti Rapid-Tap** per-plug cooldown.
-6. **Local Agentic AI (`Gemma 4 E2B IT`) & Bilingual Push-to-Talk (`ID / EN`)**
-   - Uses `com.google.ai.edge.litertlm:litertlm-android` (`0.13.1`) with one-click resumable `WorkManager` download (`LocalModelDownloader`, HTTP `Range`, SHA-256 verification, Pause/Resume/Cancel/Retry) OR manual SAF `.litertlm` import into `RemotePlus/models/` (no weights bundled in repo/APK).
-   - Allowlisted `RemoteToolExecutor` exposes **31 typed tools** across all 9 AC protocols, IR key normalization, IR catalog search, Water Heater safety confirmation, Smart Plugs, Smart Off proposals, pairing guidance, Room Groups, live wattage, energy usage queries, scenes, `1500 ms` identical-call deduplication (`DUPLICATE_SUPPRESSED`), `"Name (Room)"` disambiguation chips, `ActionFeedbackCard` verification without raw JSON, dynamic Room prompt suggestions, streaming token replies with `Stop` / `Regenerate` / `New chat` / `Clear session`, and Room `v6` chat history persistence.
-7. **Storage Access Framework Persistence, Stability & Release Hardening**
-   - First-launch **Workspace Folder** onboarding (`RemotePlus/{models,devices,profiles,automation,energy,ai/sessions,backups}`) with atomic checksummed sync/restore and Android Keystore key isolation (LAN secrets never exported in plaintext).
-   - Shared Compose permission & ActivityResult safety (`androidx.fragment:fragment-ktx:1.8.6` pinning eliminating `requestCode` overflow crashes, `Context.findActivity()` unwrapping, `ON_RESUME` permission sync, guarded Camera2 YUV QR buffer decoding & lifecycle release).
-   - Zero startup runtime permission popups; zero automatic App Settings redirects.
-   - `networkSecurityConfig` enforces `cleartextTrafficPermitted="false"`; R8 minification & resource shrinking verified on physical Android 16 ARM64 hardware (`16 KB` ELF `PT_LOAD` and `zipalign -P 16` aligned).
+   - **Tap-to-Run Scenes**, Recommended Local Templates, `1. IF Trigger -> 2. Conditions (ALL AND / ANY OR) -> 3. THEN Actions` builder (`DELAY_SECONDS`, `TRIGGER_SCENE`, `SEND_LOCAL_NOTIFICATION`, startup grace & stale telemetry guards), `AlarmManager` + 15-min `WorkManager` reconciliation + `BOOT_COMPLETED` recovery, and **Child Lock** (`BiometricPrompt` + salted SHA-256 PIN).
+6. **Multi-Model Local AI (`Gemma 4 E2B IT` / Edge Gallery / Loopback Server) & Bilingual Push-to-Talk (`ID / EN`)**
+   - Uses `com.google.ai.edge.litertlm:litertlm-android` (`0.13.1`) with resumable WorkManager HTTP `Range` download OR multi-model `.litertlm` SAF library switcher across `RemotePlus/models/` and external user-granted SAF folders (supporting Gemma 4 E2B IT, Gemma 3n, Qwen, or models exported from **Google AI Edge Gallery** `com.google.ai.edge.gallery`).
+   - Adds optional loopback-only (`http://127.0.0.1:8080/v1`) OpenAI-compatible client (`LocalOpenAiServerAiClient`) for local Edge AI servers, backed by **31 allowlisted tools** (`RemoteToolExecutor`) enforcing confirmation interlocks for high-risk appliances, `1500 ms` duplicate suppression, `"Name (Room)"` disambiguation, and Room `v7` session persistence.
+7. **Storage Access Framework Persistence, Diagnostics & Release Hardening**
+   - First-launch **Workspace Folder** (`RemotePlus/{models,devices,profiles,automation,energy,ai/sessions,backups}`), **Settings → Hardware & Native Engine Diagnostics** + live **Open-source licenses & notices** attribution dialog, shared Compose permission & ActivityResult safety (`androidx.fragment:fragment-ktx:1.8.6`), zero startup permission prompts, global `cleartextTrafficPermitted="false"` (`network_security_config.xml` permitting loopback-only Edge AI HTTP), and `16 KB` ELF / `zipalign -P 16` R8 Release verification.
 
 ---
 
@@ -70,6 +65,16 @@ Captured on physical **POCO X7 Pro (`2412DPC0AG`, Android 16, `arm64-v8a`)**:
 | :---: | :---: | :---: | :---: |
 | ![IR Lab Easy](output/sprint-04/revision-01/evidence/01-ir-lab-easy-light.png) | ![IR Lab Sequence](output/sprint-04/revision-01/evidence/03-ir-lab-sequence.png) | ![Plug Quick Controls](output/sprint-04/revision-01/evidence/05-smart-plug-power-light.png) | ![AI IME Dynamic](output/sprint-04/revision-01/evidence/07-assistant-ime-light.png) |
 
+### Sprint 06 & Sprint 07 Highlights (POCO X7 Pro, Unified IR/IoT SQLite + Clean Crayon)
+
+| Clean Crayon Home | 3-Step Mi Remote Funnel | LG + Dual Inverter (`LG2`) AC | Unified IoT Catalog (`9,097`) |
+| :---: | :---: | :---: | :---: |
+| ![Clean Home](output/sprint-06/evidence/02-home-clean-crayon.png) | ![Add IR Categories](output/sprint-06/evidence/03-add-ir-categories.png) | ![LG AC Brands](output/sprint-06/evidence/04-add-ir-ac-brands.png) | ![IoT Catalog 9097](output/sprint-07/evidence/01-iot-catalog-9097.png) |
+
+| Smart Curtain (`Open \| Stop \| Close`) | Smart Bulb (`Color Wheel + K`) | AI Multi-Model & Edge Gallery | Settings Diagnostics & Licenses |
+| :---: | :---: | :---: | :---: |
+| ![Curtain Crayon](output/sprint-07/evidence/02-smart-curtain-crayon.png) | ![Bulb Color Wheel](output/sprint-07/evidence/03-smart-bulb-colorwheel.png) | ![AI Edge Gallery](output/sprint-06/evidence/06-ai-multi-model-edge-gallery.png) | ![Dataset Attributions](output/sprint-06/evidence/08-dataset-attributions.png) |
+
 ### Sprint 05 Critical Fixes, SAF Persistence & Clean Crayon Highlights (POCO X7 Pro, v0.5.0)
 
 | Storage Onboarding | Persisted AC on Home | Pair Air Conditioner | Clean AI Onboarding |
@@ -78,25 +83,25 @@ Captured on physical **POCO X7 Pro (`2412DPC0AG`, Android 16, `arm64-v8a`)**:
 
 ---
 
-## Architecture & Room v6 Schema
+## Architecture & Room v7 Schema
 
 ```mermaid
 flowchart TD
-    UI["Jetpack Compose 5-Tab UI (Home / Energy / Smart / AI / Settings)"] --> VM["ViewModels & StateFlow"]
-    VM --> AI["core:ai (LiteRtAiEngine + LocalModelDownloader + 31 Tools)"]
+    UI["Jetpack Compose 5-Tab UI (Home / Energy / Smart / AI / Settings + Dynamic IoT Screens)"] --> VM["ViewModels & StateFlow"]
+    VM --> AI["core:ai (LiteRtAiEngine + LocalOpenAiServerAiClient + Multi-Model SAF + 31 Tools)"]
     VM --> STT["core:speech (ID / EN Push-to-Talk)"]
-    VM --> IOT["core:iot (UniversalDeviceDispatcher, Tuya LAN 3.1-3.5, SolarCalculator, EnergyEngine, AutomationScheduler, Keystore Vault)"]
-    VM --> IR["core:remote (IrDispatcher + 172 Flipper-IRDB + 14 AC Catalog)"]
-    VM --> DB["core:database (Room v6 + SafWorkspaceManager + DataStore Preferences)"]
+    VM --> IOT["core:iot (UniversalDeviceDispatcher, unified_iot_catalog.db.gz [9,097], 10+ LAN/Bridge Transports, Keystore Vault)"]
+    VM --> IR["core:remote (IrDispatcher + unified_ir_catalog.db.gz [12,124] + 19 Native AC Entries + 172 .ir Assets)"]
+    VM --> DB["core:database (Room v7 MIGRATION_6_7 + SafWorkspaceManager + DataStore Preferences)"]
     AI --> IOT
     AI --> IR
     IOT --> IR
     IR --> BRIDGE["core:nativebridge (JNI ABI v1 / EncodeAcStateV2)"]
     IOT --> BRIDGE
-    BRIDGE --> RUST["native/ir-jni + ir-core (9 AC Encoders, Kaseikyo/SIRC/JVC, Tuya CRC32/Frame Validator, Energy Integrator)"]
+    BRIDGE --> RUST["native/ir-jni + ir-core (15 AC Encoders, Consumer Protocols, Validate CLI, Tuya CRC32)"]
 ```
 
-Room `v6` (`MIGRATION_5_6` in `core/database/schemas/.../6.json`) extends `v5` with `ai_sessions` and `ai_messages` chat history tables, synchronized alongside portable workspace data into user-selected `RemotePlus/` SAF storage folders (`SafWorkspaceManager`).
+Room `v7` (`MIGRATION_6_7` in `core/database/schemas/.../7.json`) adds schema-driven IoT catalog metadata (`catalog_profile_key`, `protocol_family`, `schema_json`, `requires_high_risk_confirm`, and `dynamic_dp_values_json`) without destructive migration fallback, while keeping both prebuilt SQLite catalogs (`unified_ir_catalog.db.gz` and `unified_iot_catalog.db.gz`) isolated in `noBackupFilesDir/catalog/`.
 
 ---
 
@@ -130,6 +135,14 @@ $env:ANDROID_SERIAL="QSWSEMRKNFZ9LJRC"
 
 ## Documentation, Security & Verification Reports
 
+- **Sprint 07 (Universal Smart Home IoT Catalog `9,097`, Multi-Protocol LAN, Dynamic Crayon Controllers & High-Risk Safety):**
+  - [output/sprint-07/summary.md](output/sprint-07/summary.md) | [output/sprint-07/checklist.md](output/sprint-07/checklist.md) | [output/sprint-07/test-results.md](output/sprint-07/test-results.md)
+  - [output/sprint-07/SECURITY_REVIEW.md](output/sprint-07/SECURITY_REVIEW.md) | [output/sprint-07/PERFORMANCE_REPORT.md](output/sprint-07/PERFORMANCE_REPORT.md) | [output/sprint-07/TEST_REPORT.md](output/sprint-07/TEST_REPORT.md)
+  - [output/sprint-07/LICENSE_REPORT.md](output/sprint-07/LICENSE_REPORT.md) | [output/sprint-07/PROTOCOL_SUPPORT_MATRIX.md](output/sprint-07/PROTOCOL_SUPPORT_MATRIX.md) | [openspec/changes/sprint-07-universal-iot-profiles/proposal.md](openspec/changes/sprint-07-universal-iot-profiles/proposal.md)
+- **Sprint 06 (Unified IR Database `12,124`, 15 Rust AC Engines, Multi-Model Edge Gallery SAF & Clean Crayon UI):**
+  - [output/sprint-06/summary.md](output/sprint-06/summary.md) | [output/sprint-06/checklist.md](output/sprint-06/checklist.md) | [output/sprint-06/test-results.md](output/sprint-06/test-results.md)
+  - [output/sprint-06/SECURITY_REVIEW.md](output/sprint-06/SECURITY_REVIEW.md) | [output/sprint-06/PERFORMANCE_REPORT.md](output/sprint-06/PERFORMANCE_REPORT.md) | [output/sprint-06/TEST_REPORT.md](output/sprint-06/TEST_REPORT.md)
+  - [output/sprint-06/DATASET_LICENSE_REPORT.md](output/sprint-06/DATASET_LICENSE_REPORT.md) | [output/sprint-06/PROTOCOL_SUPPORT_MATRIX.md](output/sprint-06/PROTOCOL_SUPPORT_MATRIX.md) | [openspec/changes/sprint-06-unified-ir-edge-ai-redesign/proposal.md](openspec/changes/sprint-06-unified-ir-edge-ai-redesign/proposal.md)
 - **Sprint 05 (v0.5.0 — SAF Persistence, One-Click Local AI, Expanded IR Catalog, Permission Fixes & Clean Crayon UI):**
   - [output/sprint-05/summary.md](output/sprint-05/summary.md)
   - [output/sprint-05/checklist.md](output/sprint-05/checklist.md)
@@ -173,9 +186,9 @@ $env:ANDROID_SERIAL="QSWSEMRKNFZ9LJRC"
 
 ## Current Verification Status
 
-- **Offline Rust (`18` `ir-core` + `2` `ir-jni` = `20` tests, `fmt`, `clippy`), JVM Unit Tests (`72` XML suites / `218` tests: `109` debug + `109` release, `0` failed, `0` skipped via `:core:model:test testDebugUnitTest testReleaseUnitTest`), OpenSpec (`9/9`), `:app:lintDebug`, Room `v1->v6` (`8/8`), Keystore AES-GCM (`1/1`), POCO X7 Pro `:app` UI & Parity Tests (`22` total: `21` passed including `Sprint05FixesAndPermissionsAndroidTest`, `Sprint04ContinuationAndroidTest`, `Sprint04UiRedesignAndroidTest`, `Sprint03EndToEndAndroidTest`, `MiRemoteParityAndroidTest`, `TvPairingAndRemoteAndroidTest`, `TuyaParityAndroidTest`; `1` expected non-IR skip on physical IR phone; `0` failed), Live SAF/Camera/BLE/Force-Stop Persistence Checks (zero Logcat crashes), and R8 Release (`56,106,248` B, `zipalign -c -P 16` exit `0`, all 6 `arm64-v8a` `.so` `16384` `PT_LOAD` aligned):** `PASS`
-- **External Physical Appliance IR Reception & Live Physical Tuya Smart Plug / Bulb LAN Actuation:** `BLOCKED` pending physical external IR targets and Tuya port-6668 hardware on the local subnet (verified via clean-room encoders, hardware `ConsumerIrManager` transmission on POCO X7 Pro, and loopback `UniversalDeviceDispatcher`).
-- **On-Device `.litertlm` Token Generation:** `BLOCKED` until external `gemma-4-E2B-it-litert-lm` weights (~2.41 GB) are downloaded in-app or imported via SAF on the physical phone.
+- **Offline Rust (`21` `ir-core` + `3` `ir-jni` = `24` tests, `fmt`, `clippy --all-targets -- -D warnings`), JVM Unit Tests (`81` XML suites / `249` executions: `41` debug suites/`126` tests + `40` release suites/`123` tests, `0` failed, `0` skipped via `:core:model:test testDebugUnitTest testReleaseUnitTest`), OpenSpec (`11/11` strict), `:app:lintDebug`, Room `v1->v7` (`10/10`), Keystore AES-GCM (`1/1`), POCO X7 Pro `:app` UI & End-to-End Tests (`25` XML cases: `24` passed including `Sprint06And07EndToEndAndroidTest`, `TuyaParityAndroidTest`, `Sprint05FixesAndPermissionsAndroidTest`, `Sprint04ContinuationAndroidTest`, `Sprint04UiRedesignAndroidTest`, `Sprint03EndToEndAndroidTest`, `MiRemoteParityAndroidTest`, `TvPairingAndRemoteAndroidTest`; `1` expected non-IR skip `actualNoEmitterDeviceShowsLocalStatusAndCanCheckAgain`; `0` failed), Live Onboarding / Unified IR & IoT SQLite / Curtain & Bulb / Diagnostics & Attribution / Logcat Checks (`CRASH_OR_ANR_COUNT=0`), Debug APK (`114,488,954` B), and R8 Release (`87,131,805` B, `zipalign -c -P 16` exit `0`, all 6 `arm64-v8a` `.so` `16384` `PT_LOAD` aligned):** `PASS`
+- **External Physical Appliance IR Reception & Live Physical LAN Smart Device Hardware Actuation:** `BLOCKED` pending external physical IR receivers and live subnet devices on the test desk (verified via 15 clean-room Rust AC encoders, hardware `ConsumerIrManager` transmission on POCO X7 Pro, and loopback `UniversalDeviceDispatcher` tests).
+- **On-Device `.litertlm` Token Generation & Loopback Edge AI Server:** `BLOCKED` until external model weights (`.litertlm` in `RemotePlus/models/` / Edge Gallery SAF) or a local loopback server (`http://127.0.0.1:8080/v1`) are provisioned on the physical device.
 - **GitHub Release & Signing Boundary:** Google Play Store excluded per spec; unsigned R8 pre-releases (`zipalign -P 16` + `SHA256SUMS.txt`) are published via GitHub Actions unless `ANDROID_KEYSTORE_*` secrets are configured.
 
 ---

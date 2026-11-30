@@ -2,8 +2,14 @@ package com.remoteplus.feature.devices
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.remoteplus.core.database.DeviceRepository
 import com.remoteplus.core.database.SmartHomeRepository
 import com.remoteplus.core.iot.adapters.LanAddressValidator
+import com.remoteplus.core.iot.catalog.IotCatalogProfile
+import com.remoteplus.core.iot.catalog.IotCategorySummary
+import com.remoteplus.core.iot.catalog.IotManufacturerSummary
+import com.remoteplus.core.iot.catalog.UnifiedIotCatalogRepository
+import com.remoteplus.core.iot.catalog.UnifiedIotImporter
 import com.remoteplus.core.iot.discovery.LanDiscoveryManager
 import com.remoteplus.core.iot.discovery.QrParseResult
 import com.remoteplus.core.iot.discovery.QrProvisioningParser
@@ -13,6 +19,8 @@ import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
 import com.remoteplus.core.model.DeviceCapability
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.DiscoveredLanDevice
+import com.remoteplus.core.model.IrProfileProvenance
+import com.remoteplus.core.model.PairedDevice
 import com.remoteplus.core.model.RemoteTimeouts
 import com.remoteplus.core.model.SmartDevice
 import com.remoteplus.core.model.TransportType
@@ -22,7 +30,9 @@ import com.remoteplus.core.model.TuyaProtocolVersion
 import com.remoteplus.core.remote.BrandProfileSummary
 import com.remoteplus.core.remote.BundledTvCatalog
 import com.remoteplus.core.remote.NativeAcCatalogEntry
+import com.remoteplus.core.remote.SafImportResult
 import com.remoteplus.core.remote.TvProfileLoadResult
+import com.remoteplus.core.remote.UnifiedIrImporter
 import com.remoteplus.core.remote.UniversalDeviceCatalog
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
@@ -64,17 +74,36 @@ data class ManualIoTDraft(
     val dpsProfile: TuyaDpsProfile = TuyaDpsProfile.TUYA_PLUG_METERING_V1,
     val secretKey: String = "",
     val isHighRiskLoad: Boolean = false,
+    val catalogProfileKey: String = "",
+    val vendorSlug: String = "",
+    val protocolFamily: String = "",
+    val schemaJson: String = "",
+    val requiresHighRiskConfirm: Boolean = false,
 )
 
 data class AddDeviceUiState(
     val mode: AddDeviceMode = AddDeviceMode.INFRARED,
     val searchQuery: String = "",
+    val irBrandQuery: String = "",
     val selectedCategory: DeviceCategory? = null,
     val selectedBrand: String? = null,
     val brands: List<BrandProfileSummary> = emptyList(),
     val showCategoryFilters: Boolean = false,
     val entries: List<TvCatalogEntry> = emptyList(),
     val acEntries: List<NativeAcCatalogEntry> = emptyList(),
+    val irPage: Int = 0,
+    val irTotalCount: Int = 0,
+    val irHasMore: Boolean = false,
+    val iotCategories: List<IotCategorySummary> = emptyList(),
+    val selectedIotCategory: String? = null,
+    val iotManufacturers: List<IotManufacturerSummary> = emptyList(),
+    val selectedIotManufacturer: String? = null,
+    val iotBrandQuery: String = "",
+    val iotSearchQuery: String = "",
+    val iotProfiles: List<IotCatalogProfile> = emptyList(),
+    val iotPage: Int = 0,
+    val iotTotalCount: Int = 0,
+    val iotHasMore: Boolean = false,
     val loadingProfileId: String? = null,
     val error: CatalogLoadError? = null,
     val isScanningLan: Boolean = false,
@@ -93,6 +122,10 @@ class AddDeviceViewModel(
     private val lanDiscovery: LanDiscoveryManager? = null,
     private val universalDispatcher: UniversalDeviceDispatcher? = null,
     initialMode: AddDeviceMode = AddDeviceMode.INFRARED,
+    private val unifiedIotCatalog: UnifiedIotCatalogRepository? = null,
+    private val deviceRepository: DeviceRepository? = null,
+    private val irImporter: UnifiedIrImporter = UnifiedIrImporter(),
+    private val iotImporter: UnifiedIotImporter = UnifiedIotImporter(),
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(
         computeEntriesState(query = "", category = null).copy(mode = initialMode),
@@ -107,6 +140,12 @@ class AddDeviceViewModel(
 
     private var loadJob: Job? = null
     private var scanJob: Job? = null
+    private var irCatalogJob: Job? = null
+    private var iotCatalogJob: Job? = null
+
+    init {
+        refreshIotCatalogCategories()
+    }
 
     fun setMode(mode: AddDeviceMode) {
         mutableUiState.update { it.copy(mode = mode, smartStatusBanner = null) }
@@ -123,7 +162,23 @@ class AddDeviceViewModel(
             showCategoryFilters = updated.showCategoryFilters,
             entries = updated.entries,
             acEntries = updated.acEntries,
+            irPage = 0,
+            irTotalCount = updated.entries.size,
+            irHasMore = false,
         )
+        refreshIrCatalogFromSqlite(append = false)
+    }
+
+    fun onIrBrandQueryChange(query: String) {
+        mutableUiState.update { it.copy(irBrandQuery = query) }
+        val dbRepo = universalCatalog?.unifiedCatalogOrNull() ?: return
+        val cat = mutableUiState.value.selectedCategory ?: return
+        viewModelScope.launch {
+            val filteredBrands = withContext(ioDispatcher) {
+                dbRepo.brandsForCategory(cat.name, query).map { BrandProfileSummary(it.brand, it.profileCount) }
+            }
+            mutableUiState.update { it.copy(brands = filteredBrands) }
+        }
     }
 
     fun onSelectCategory(category: DeviceCategory?) {
@@ -132,11 +187,21 @@ class AddDeviceViewModel(
         mutableUiState.value = prev.copy(
             selectedCategory = updated.selectedCategory,
             selectedBrand = null,
+            irBrandQuery = "",
             brands = updated.brands,
             showCategoryFilters = updated.showCategoryFilters,
             entries = updated.entries,
             acEntries = updated.acEntries,
+            irPage = 0,
+            irTotalCount = updated.entries.size,
+            irHasMore = false,
         )
+        refreshIrCatalogFromSqlite(append = false)
+    }
+
+    fun loadMoreIrProfiles() {
+        if (!uiState.value.irHasMore) return
+        refreshIrCatalogFromSqlite(append = true)
     }
 
     fun onSelectBrand(brand: String?) {
@@ -148,7 +213,11 @@ class AddDeviceViewModel(
             showCategoryFilters = updated.showCategoryFilters,
             entries = updated.entries,
             acEntries = updated.acEntries,
+            irPage = 0,
+            irTotalCount = updated.entries.size,
+            irHasMore = false,
         )
+        refreshIrCatalogFromSqlite(append = false)
     }
 
     private fun computeEntriesState(
@@ -352,21 +421,33 @@ class AddDeviceViewModel(
             }
             return
         }
-        if (draft.transportType == TransportType.TUYA_LAN && draft.secretKey.trim().length < 8) {
-            mutableUiState.update {
-                it.copy(smartStatusBanner = "Tuya LAN requires your 16-char authorized localKey (stored encrypted in Android Keystore).", isSmartStatusPositive = false)
+        val secretTrimmed = draft.secretKey.trim()
+        when (draft.transportType) {
+            TransportType.TUYA_LAN -> if (secretTrimmed.length < 8) {
+                mutableUiState.update {
+                    it.copy(smartStatusBanner = "Tuya LAN requires your 16-char authorized localKey (stored encrypted in Android Keystore).", isSmartStatusPositive = false)
+                }
+                return
             }
-            return
+            TransportType.XIAOMI_MIIO -> if (secretTrimmed.length < 16) {
+                mutableUiState.update {
+                    it.copy(smartStatusBanner = "Xiaomi MIoT LAN requires the 32-char device token (stored encrypted in Keystore).", isSmartStatusPositive = false)
+                }
+                return
+            }
+            TransportType.HOME_ASSISTANT -> if (secretTrimmed.isEmpty()) {
+                mutableUiState.update {
+                    it.copy(smartStatusBanner = "Home Assistant requires a local Long-Lived Access Token.", isSmartStatusPositive = false)
+                }
+                return
+            }
+            else -> Unit
         }
 
-        val portNum = draft.port.toIntOrNull()?.coerceIn(1, 65_535) ?: when (draft.transportType) {
-            TransportType.MQTT -> 1883
-            TransportType.LAN_HTTP -> 8123
-            else -> 6668
-        }
+        val portNum = draft.port.toIntOrNull()?.coerceIn(1, 65_535) ?: defaultPortForTransport(draft.transportType)
         val ref = "iot_${UUID.randomUUID().toString().replace("-", "").take(16)}"
-        val storedSecret = if (draft.secretKey.isNotBlank()) {
-            credentialStore?.putSecret(ref, draft.secretKey.trim()) ?: false
+        val storedSecret = if (secretTrimmed.isNotEmpty()) {
+            credentialStore?.putSecret(ref, secretTrimmed) ?: false
         } else {
             true
         }
@@ -377,13 +458,25 @@ class AddDeviceViewModel(
             return
         }
 
-        val caps = when (draft.transportType) {
-            TransportType.TUYA_LAN -> draft.dpsProfile.capabilities
-            else -> when (draft.category) {
-                DeviceCategory.SMART_BULB, DeviceCategory.LIGHTING -> setOf(DeviceCapability.POWER, DeviceCapability.BRIGHTNESS)
-                else -> setOf(DeviceCapability.POWER, DeviceCapability.ENERGY_POWER_W)
+        val parsedSchemaEntities = if (draft.schemaJson.isNotBlank()) {
+            UnifiedIotCatalogRepository.parseEntitiesFromSchemaJson(draft.schemaJson)
+        } else {
+            emptyList()
+        }
+        val caps = if (parsedSchemaEntities.isNotEmpty()) {
+            UnifiedIotCatalogRepository.capabilitiesFromSchema(draft.category, parsedSchemaEntities)
+        } else {
+            when (draft.transportType) {
+                TransportType.TUYA_LAN -> draft.dpsProfile.capabilities
+                else -> when (draft.category) {
+                    DeviceCategory.SMART_BULB, DeviceCategory.LIGHTING -> setOf(DeviceCapability.POWER, DeviceCapability.BRIGHTNESS, DeviceCapability.COLOR_TEMP, DeviceCapability.RGB_COLOR)
+                    DeviceCategory.SMART_CURTAIN -> setOf(DeviceCapability.POWER, DeviceCapability.CURTAIN_POSITION)
+                    DeviceCategory.SENSOR_TEMP, DeviceCategory.SENSOR_MULTI -> setOf(DeviceCapability.TEMP_HUMIDITY_SENSOR)
+                    else -> setOf(DeviceCapability.POWER, DeviceCapability.ENERGY_POWER_W)
+                }
             }
         }
+        val highRisk = draft.isHighRiskLoad || draft.requiresHighRiskConfirm || draft.category.isHighRisk
 
         viewModelScope.launch {
             val savedId = repo.saveIotDevice(
@@ -392,18 +485,22 @@ class AddDeviceViewModel(
                     externalId = cleanExt,
                     name = cleanName,
                     room = draft.room.trim().ifEmpty { "Living Room" },
-                    brand = draft.transportType.label,
-                    model = draft.dpsProfile.label,
+                    brand = draft.vendorSlug.ifBlank { draft.transportType.label },
+                    model = draft.catalogProfileKey.ifBlank { draft.dpsProfile.label },
                     category = draft.category,
                     transportType = draft.transportType,
                     protocolVersion = draft.protocolVersion.wireTag,
                     dpsProfile = draft.dpsProfile,
                     ipAddress = cleanIp,
                     port = portNum,
-                    credentialRef = if (draft.secretKey.isNotBlank()) ref else "",
+                    credentialRef = if (secretTrimmed.isNotEmpty()) ref else "",
                     capabilities = caps,
-                    isHighRiskLoad = draft.isHighRiskLoad || draft.category == DeviceCategory.SMART_PUMP,
+                    isHighRiskLoad = highRisk,
                     createdAtEpochMs = System.currentTimeMillis(),
+                    catalogProfileKey = draft.catalogProfileKey,
+                    protocolFamily = draft.protocolFamily.ifBlank { draft.transportType.name },
+                    schemaJson = draft.schemaJson,
+                    requiresHighRiskConfirm = highRisk,
                 ),
             )
             if (testFirst && savedId > 0L && universalDispatcher != null) {
@@ -484,5 +581,317 @@ class AddDeviceViewModel(
 
     fun dismissError() {
         mutableUiState.update { it.copy(error = null) }
+    }
+
+    fun importCustomIrBytes(fileName: String, bytes: ByteArray) {
+        val repo = deviceRepository
+        if (repo == null) {
+            mutableUiState.update {
+                it.copy(smartStatusBanner = "Device storage unavailable for IR import.", isSmartStatusPositive = false)
+            }
+            return
+        }
+        viewModelScope.launch {
+            val isZip = fileName.lowercase().endsWith(".zip")
+            val result = withContext(ioDispatcher) {
+                if (isZip) {
+                    irImporter.importZipBytes(bytes)
+                } else {
+                    when (val single = irImporter.importTextFile(fileName, bytes.toString(Charsets.UTF_8))) {
+                        is SafImportResult.Valid -> SafImportResult.Valid(listOf(single.value))
+                        is SafImportResult.Rejected -> SafImportResult.Rejected(single.reason)
+                    }
+                }
+            }
+            when (result) {
+                is SafImportResult.Rejected -> {
+                    mutableUiState.update { it.copy(smartStatusBanner = result.reason, isSmartStatusPositive = false) }
+                }
+                is SafImportResult.Valid -> {
+                    var importedCount = 0
+                    for (prof in result.value) {
+                        repo.saveCustomProfile(prof)
+                        repo.savePairedDevice(
+                            PairedDevice(
+                                pairingId = "import-${prof.profileId}",
+                                profileId = prof.profileId,
+                                brand = "Custom Import",
+                                model = prof.signals.firstOrNull()?.protocol?.label ?: "RAW",
+                                name = prof.name,
+                                room = prof.room,
+                                createdAtEpochMs = prof.createdAtEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                                category = prof.category,
+                                isFavorite = false,
+                                protocolLabel = prof.signals.firstOrNull()?.protocol?.label ?: "RAW",
+                            ),
+                        )
+                        importedCount++
+                    }
+                    mutableUiState.update {
+                        it.copy(
+                            smartStatusBanner = "Imported $importedCount IR remote profile(s) from '$fileName'.",
+                            isSmartStatusPositive = importedCount > 0,
+                        )
+                    }
+                    if (importedCount > 0) mutableSmartSaved.tryEmit(Unit)
+                }
+            }
+        }
+    }
+
+    fun selectIotCategory(categoryKey: String?) {
+        mutableUiState.update {
+            it.copy(
+                selectedIotCategory = categoryKey,
+                selectedIotManufacturer = null,
+                iotBrandQuery = "",
+                iotPage = 0,
+            )
+        }
+        refreshIotManufacturersAndProfiles(append = false)
+    }
+
+    fun onIotBrandQueryChange(query: String) {
+        mutableUiState.update { it.copy(iotBrandQuery = query) }
+        val repo = unifiedIotCatalog ?: return
+        val cat = uiState.value.selectedIotCategory ?: return
+        viewModelScope.launch {
+            val mfrs = withContext(ioDispatcher) { repo.manufacturersForCategory(cat, query) }
+            mutableUiState.update { it.copy(iotManufacturers = mfrs) }
+        }
+    }
+
+    fun selectIotManufacturer(brand: String?) {
+        mutableUiState.update { it.copy(selectedIotManufacturer = brand, iotPage = 0) }
+        refreshIotCatalogFromSqlite(append = false)
+    }
+
+    fun onIotSearchQueryChange(query: String) {
+        mutableUiState.update { it.copy(iotSearchQuery = query, iotPage = 0) }
+        refreshIotCatalogFromSqlite(append = false)
+    }
+
+    fun loadMoreIotProfiles() {
+        if (!uiState.value.iotHasMore) return
+        refreshIotCatalogFromSqlite(append = true)
+    }
+
+    fun selectIotCatalogProfile(profileKey: String) {
+        val repo = unifiedIotCatalog ?: return
+        viewModelScope.launch {
+            val prof = withContext(ioDispatcher) { repo.loadProfileWithSchema(profileKey) }
+            if (prof == null) {
+                mutableUiState.update {
+                    it.copy(smartStatusBanner = "Profile '$profileKey' not found in IoT catalog.", isSmartStatusPositive = false)
+                }
+                return@launch
+            }
+            val defPort = defaultPortForTransport(prof.transportType)
+            val highRisk = prof.requiresHighRiskConfirm || prof.category.isHighRisk
+            val dpsProf = when {
+                prof.category == DeviceCategory.SMART_BULB -> TuyaDpsProfile.TUYA_BULB_RGBCW
+                prof.category == DeviceCategory.SMART_CURTAIN -> TuyaDpsProfile.TUYA_CURTAIN
+                prof.category == DeviceCategory.SMART_PUMP -> TuyaDpsProfile.TUYA_PUMP_PLUG
+                prof.category == DeviceCategory.SMART_STRIP -> TuyaDpsProfile.TUYA_POWER_STRIP
+                prof.category == DeviceCategory.SENSOR_TEMP -> TuyaDpsProfile.TUYA_SENSOR_ENV
+                prof.category == DeviceCategory.SENSOR_MOTION || prof.category == DeviceCategory.SENSOR_CONTACT -> TuyaDpsProfile.TUYA_SENSOR_BINARY
+                prof.transportType == TransportType.TUYA_LAN -> TuyaDpsProfile.TUYA_PLUG_METERING_V1
+                else -> TuyaDpsProfile.MQTT_SWITCH_OR_PLUG
+            }
+            mutableUiState.update {
+                it.copy(
+                    mode = AddDeviceMode.MANUAL_IOT,
+                    manualDraft = ManualIoTDraft(
+                        name = "${prof.manufacturer} ${prof.modelName}".take(42).trim(),
+                        room = "Living Room",
+                        category = prof.category,
+                        transportType = prof.transportType,
+                        ipAddress = "",
+                        port = defPort.toString(),
+                        externalId = "",
+                        protocolVersion = TuyaProtocolVersion.V3_4,
+                        dpsProfile = dpsProf,
+                        secretKey = "",
+                        isHighRiskLoad = highRisk,
+                        catalogProfileKey = prof.profileKey,
+                        vendorSlug = prof.manufacturer,
+                        protocolFamily = prof.protocolFamily,
+                        schemaJson = prof.schemaJson,
+                        requiresHighRiskConfirm = highRisk,
+                    ),
+                    smartStatusBanner = "Loaded '${prof.manufacturer} ${prof.modelName}' (${prof.dpCount} entities, ${prof.licenseSpdx}). Enter local LAN IP & key/token if required.",
+                    isSmartStatusPositive = true,
+                )
+            }
+        }
+    }
+
+    fun importCustomIotBytes(fileName: String, bytes: ByteArray) {
+        viewModelScope.launch {
+            val result = withContext(ioDispatcher) {
+                if (fileName.lowercase().endsWith(".zip")) {
+                    when (val z = iotImporter.importZipBytes(bytes)) {
+                        is SafImportResult.Valid -> SafImportResult.Valid(z.value.first())
+                        is SafImportResult.Rejected -> SafImportResult.Rejected(z.reason)
+                    }
+                } else {
+                    iotImporter.importTextFile(fileName, bytes.toString(Charsets.UTF_8))
+                }
+            }
+            when (result) {
+                is SafImportResult.Rejected -> {
+                    mutableUiState.update { it.copy(smartStatusBanner = result.reason, isSmartStatusPositive = false) }
+                }
+                is SafImportResult.Valid -> {
+                    val prof = result.value
+                    mutableUiState.update {
+                        it.copy(
+                            mode = AddDeviceMode.MANUAL_IOT,
+                            manualDraft = ManualIoTDraft(
+                                name = prof.modelName.take(42),
+                                room = "Living Room",
+                                category = prof.category,
+                                transportType = prof.transportType,
+                                port = defaultPortForTransport(prof.transportType).toString(),
+                                isHighRiskLoad = prof.requiresHighRiskConfirm || prof.category.isHighRisk,
+                                catalogProfileKey = prof.profileKey,
+                                vendorSlug = prof.manufacturer,
+                                protocolFamily = prof.protocolFamily,
+                                schemaJson = prof.schemaJson,
+                                requiresHighRiskConfirm = prof.requiresHighRiskConfirm || prof.category.isHighRisk,
+                            ),
+                            smartStatusBanner = "Imported custom IoT schema '${prof.modelName}' (${prof.dpCount} entities).",
+                            isSmartStatusPositive = true,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun refreshIotCatalogCategories() {
+        val repo = unifiedIotCatalog ?: return
+        viewModelScope.launch {
+            val cats = withContext(ioDispatcher) {
+                if (repo.isAvailable()) repo.categories() else emptyList()
+            }
+            mutableUiState.update { it.copy(iotCategories = cats) }
+        }
+    }
+
+    private fun refreshIotManufacturersAndProfiles(append: Boolean) {
+        val repo = unifiedIotCatalog ?: return
+        val cat = uiState.value.selectedIotCategory
+        viewModelScope.launch {
+            val mfrs = if (cat != null) withContext(ioDispatcher) { repo.manufacturersForCategory(cat, "") } else emptyList()
+            mutableUiState.update { it.copy(iotManufacturers = mfrs) }
+            refreshIotCatalogFromSqlite(append = append)
+        }
+    }
+
+    private fun refreshIotCatalogFromSqlite(append: Boolean) {
+        val repo = unifiedIotCatalog ?: return
+        iotCatalogJob?.cancel()
+        val snap = uiState.value
+        val nextPage = if (append) snap.iotPage + 1 else 0
+        if (!append && snap.selectedIotCategory == null && snap.iotSearchQuery.isBlank()) {
+            mutableUiState.update { it.copy(iotProfiles = emptyList(), iotPage = 0, iotTotalCount = 0, iotHasMore = false) }
+            return
+        }
+        iotCatalogJob = viewModelScope.launch {
+            val pageRes = withContext(ioDispatcher) {
+                if (!repo.isAvailable()) null
+                else repo.searchProfilesPage(
+                    categoryKey = snap.selectedIotCategory,
+                    manufacturer = snap.selectedIotManufacturer,
+                    query = snap.iotSearchQuery,
+                    page = nextPage,
+                    pageSize = 30,
+                )
+            } ?: return@launch
+            mutableUiState.update { cur ->
+                val merged = if (append) (cur.iotProfiles + pageRes.items).distinctBy { it.profileKey } else pageRes.items
+                cur.copy(
+                    iotProfiles = merged,
+                    iotPage = pageRes.page,
+                    iotTotalCount = pageRes.totalCount,
+                    iotHasMore = pageRes.hasMore,
+                )
+            }
+        }
+    }
+
+    private fun refreshIrCatalogFromSqlite(append: Boolean) {
+        val dbRepo = universalCatalog?.unifiedCatalogOrNull() ?: return
+        val snap = uiState.value
+        val cat = snap.selectedCategory
+        if (!append && cat == null && snap.searchQuery.isBlank()) return
+        val targetPage = if (append) snap.irPage + 1 else 0
+        irCatalogJob?.cancel()
+        irCatalogJob = viewModelScope.launch {
+            val (dbBrands, pageRes) = withContext(ioDispatcher) {
+                val b = if (!append && cat != null) {
+                    dbRepo.brandsForCategory(cat.name, snap.irBrandQuery).map { BrandProfileSummary(it.brand, it.profileCount) }
+                } else null
+                val p = dbRepo.searchProfilesPage(
+                    categoryKey = cat?.name,
+                    brand = snap.selectedBrand,
+                    query = snap.searchQuery,
+                    page = targetPage,
+                    pageSize = 40,
+                )
+                b to p
+            }
+            val mappedEntries = pageRes.items.map { s ->
+                TvCatalogEntry(
+                    id = s.profileKey,
+                    brand = s.brand,
+                    model = s.model,
+                    assetPath = "sqlite://${s.profileKey}",
+                    protocolLabel = s.protocolSummary,
+                    provenance = IrProfileProvenance(
+                        sourceRepo = s.sourceRepoUrl,
+                        sourcePath = s.sourcePath,
+                        commitSha = s.sourceCommitSha,
+                        sha256 = s.sourceSha256,
+                        licenseSpdx = s.licenseSpdx,
+                    ),
+                    category = s.category,
+                    carrierFrequencyHz = s.carrierHz,
+                    supportedCommands = s.actionPreview,
+                )
+            }
+            mutableUiState.update { cur ->
+                val mergedEntries = if (append) {
+                    (cur.entries + mappedEntries).distinctBy { it.id }
+                } else if (cur.entries.isNotEmpty()) {
+                    val seenBrandModel = cur.entries.map { "${it.brand.lowercase()}|${it.model.lowercase()}" }.toSet()
+                    cur.entries + mappedEntries.filterNot { "${it.brand.lowercase()}|${it.model.lowercase()}" in seenBrandModel }
+                } else {
+                    mappedEntries
+                }
+                cur.copy(
+                    brands = dbBrands ?: cur.brands,
+                    entries = mergedEntries,
+                    irPage = pageRes.page,
+                    irTotalCount = maxOf(pageRes.totalCount, mergedEntries.size),
+                    irHasMore = pageRes.hasMore,
+                )
+            }
+        }
+    }
+
+    companion object {
+        fun defaultPortForTransport(tp: TransportType): Int = when (tp) {
+            TransportType.TUYA_LAN -> 6668
+            TransportType.MQTT -> 1883
+            TransportType.LAN_HTTP, TransportType.HOME_ASSISTANT -> 8123
+            TransportType.KASA_TCP -> 9999
+            TransportType.SONOFF_DIY -> 8081
+            TransportType.XIAOMI_MIIO -> 54321
+            TransportType.MATTER -> 5540
+            TransportType.SHELLY_HTTP_RPC, TransportType.TASMOTA_HTTP, TransportType.ESPHOME_REST -> 80
+            else -> 80
+        }
     }
 }

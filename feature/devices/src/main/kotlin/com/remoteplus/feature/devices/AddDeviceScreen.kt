@@ -2,8 +2,11 @@ package com.remoteplus.feature.devices
 
 import android.Manifest
 import android.content.res.Configuration
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -77,6 +80,9 @@ import com.remoteplus.core.designsystem.rememberPermissionController
 import com.remoteplus.core.designsystem.rememberSafeLauncher
 import com.remoteplus.core.designsystem.requiredBluetoothDiscoveryPermissions
 import com.remoteplus.core.designsystem.requiredWifiDiscoveryPermissions
+import com.remoteplus.core.iot.catalog.IotCatalogProfile
+import com.remoteplus.core.iot.catalog.IotCategorySummary
+import com.remoteplus.core.iot.catalog.IotManufacturerSummary
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.DiscoveredLanDevice
 import com.remoteplus.core.model.TransportType
@@ -113,6 +119,36 @@ fun AddDeviceRoute(
             viewModel.importCredentialsJson(raw)
         }
     }
+    val launchIrFilePicker = rememberSafeLauncher(
+        contract = ActivityResultContracts.OpenDocument(),
+        onLaunchError = { pickerError = it },
+    ) { uri ->
+        if (uri == null) return@rememberSafeLauncher
+        runCatching {
+            val fileName = queryDocumentName(context, uri) ?: "imported.ir"
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error("Unable to open IR file.")
+            pickerError = null
+            viewModel.importCustomIrBytes(fileName, bytes)
+        }.onFailure { err ->
+            pickerError = err.message ?: "Unable to read IR file."
+        }
+    }
+    val launchIotFilePicker = rememberSafeLauncher(
+        contract = ActivityResultContracts.OpenDocument(),
+        onLaunchError = { pickerError = it },
+    ) { uri ->
+        if (uri == null) return@rememberSafeLauncher
+        runCatching {
+            val fileName = queryDocumentName(context, uri) ?: "device.yaml"
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: error("Unable to open IoT template.")
+            pickerError = null
+            viewModel.importCustomIotBytes(fileName, bytes)
+        }.onFailure { err ->
+            pickerError = err.message ?: "Unable to read IoT template."
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.readyProfile.collect { profileId ->
@@ -132,7 +168,13 @@ fun AddDeviceRoute(
         },
         onBack = onBack,
         onSearchQueryChange = viewModel::onSearchQueryChange,
+        onIrBrandQueryChange = viewModel::onIrBrandQueryChange,
         onSelectProfile = viewModel::selectProfile,
+        onLoadMoreIr = viewModel::loadMoreIrProfiles,
+        onImportCustomIr = {
+            pickerError = null
+            launchIrFilePicker(arrayOf("*/*"))
+        },
         onDismissError = viewModel::dismissError,
         onSelectCategory = viewModel::onSelectCategory,
         onSelectBrand = viewModel::onSelectBrand,
@@ -141,6 +183,16 @@ fun AddDeviceRoute(
         onSelectMode = viewModel::setMode,
         onStartLanScan = viewModel::startLanDiscovery,
         onPickDiscovered = viewModel::configureDiscoveredDevice,
+        onSelectIotCategory = viewModel::selectIotCategory,
+        onIotBrandQueryChange = viewModel::onIotBrandQueryChange,
+        onSelectIotManufacturer = viewModel::selectIotManufacturer,
+        onIotSearchChange = viewModel::onIotSearchQueryChange,
+        onLoadMoreIot = viewModel::loadMoreIotProfiles,
+        onSelectIotProfile = viewModel::selectIotCatalogProfile,
+        onImportCustomIot = {
+            pickerError = null
+            launchIotFilePicker(arrayOf("*/*"))
+        },
         onUpdateManualDraft = viewModel::updateManualDraft,
         onSaveManualSmart = viewModel::saveManualSmartDevice,
         onApplyQrPayload = viewModel::applyQrPayload,
@@ -155,6 +207,12 @@ fun AddDeviceRoute(
     )
 }
 
+private fun queryDocumentName(context: android.content.Context, uri: Uri): String? = runCatching {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+    }
+}.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddDeviceScreen(
@@ -165,11 +223,21 @@ fun AddDeviceScreen(
     onDismissError: () -> Unit,
     onSelectCategory: (DeviceCategory?) -> Unit = {},
     onSelectBrand: (String?) -> Unit = {},
+    onIrBrandQueryChange: (String) -> Unit = {},
+    onLoadMoreIr: () -> Unit = {},
+    onImportCustomIr: () -> Unit = {},
     onSelectAcProfile: (String) -> Unit = {},
     onOpenManualIrLab: () -> Unit = {},
     onSelectMode: (AddDeviceMode) -> Unit = {},
     onStartLanScan: () -> Unit = {},
     onPickDiscovered: (DiscoveredLanDevice) -> Unit = {},
+    onSelectIotCategory: (String?) -> Unit = {},
+    onIotBrandQueryChange: (String) -> Unit = {},
+    onSelectIotManufacturer: (String?) -> Unit = {},
+    onIotSearchChange: (String) -> Unit = {},
+    onLoadMoreIot: () -> Unit = {},
+    onSelectIotProfile: (String) -> Unit = {},
+    onImportCustomIot: () -> Unit = {},
     onUpdateManualDraft: ((ManualIoTDraft) -> ManualIoTDraft) -> Unit = {},
     onSaveManualSmart: (Boolean) -> Unit = {},
     onApplyQrPayload: (String) -> Unit = {},
@@ -275,6 +343,10 @@ fun AddDeviceScreen(
         ) {
             val gridColumns = if (maxWidth >= Layout.maxContentWidth) 3 else 2
             val isInfraredTab = state.mode == AddDeviceMode.INFRARED
+            val contentScrollState = rememberScrollState()
+            LaunchedEffect(state.mode) {
+                contentScrollState.scrollTo(0)
+            }
             Column(
                 modifier = Modifier
                     .widthIn(max = Layout.maxContentWidth)
@@ -293,42 +365,47 @@ fun AddDeviceScreen(
                 )
                 Column(
                     modifier = Modifier
-                        .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
-                    verticalArrangement = Arrangement.spacedBy(Layout.space12),
+                        .padding(horizontal = Layout.screenPadding, vertical = Layout.space4),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space8),
                 ) {
-
-                SegmentedToggle(
-                    options = listOf(AddDeviceMode.INFRARED.labelEn, AddDeviceMode.LAN_DISCOVERY.labelEn),
-                    selectedIndex = if (isInfraredTab) 0 else 1,
-                    onSelect = { idx ->
-                        onSelectMode(if (idx == 0) AddDeviceMode.INFRARED else AddDeviceMode.LAN_DISCOVERY)
-                    },
-                )
-
-                if (!isInfraredTab) {
-                    val smartModes = listOf(
-                        AddDeviceMode.LAN_DISCOVERY,
-                        AddDeviceMode.SCAN_QR,
-                        AddDeviceMode.MANUAL_IOT,
-                        AddDeviceMode.IMPORT_KEYS,
+                    SegmentedToggle(
+                        options = listOf(AddDeviceMode.INFRARED.labelEn, AddDeviceMode.LAN_DISCOVERY.labelEn),
+                        selectedIndex = if (isInfraredTab) 0 else 1,
+                        onSelect = { idx ->
+                            onSelectMode(if (idx == 0) AddDeviceMode.INFRARED else AddDeviceMode.LAN_DISCOVERY)
+                        },
                     )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
-                    ) {
-                        smartModes.forEach { m ->
-                            FilterChip(
-                                selected = state.mode == m,
-                                onClick = { onSelectMode(m) },
-                                label = { Text(m.labelEn) },
-                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                            )
+                    if (!isInfraredTab) {
+                        val smartModes = listOf(
+                            AddDeviceMode.LAN_DISCOVERY,
+                            AddDeviceMode.SCAN_QR,
+                            AddDeviceMode.MANUAL_IOT,
+                            AddDeviceMode.IMPORT_KEYS,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                            verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                        ) {
+                            smartModes.forEach { m ->
+                                FilterChip(
+                                    selected = state.mode == m,
+                                    onClick = { onSelectMode(m) },
+                                    label = { Text(m.labelEn) },
+                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                )
+                            }
                         }
                     }
                 }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(contentScrollState)
+                        .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space12),
+                ) {
 
                 state.smartStatusBanner?.let { banner ->
                     ReceiptBanner(
@@ -446,33 +523,19 @@ fun AddDeviceScreen(
                                         fontWeight = FontWeight.Bold,
                                     )
                                 }
-                                if (state.brands.isNotEmpty()) {
-                                    val popularBrands = remember(state.brands) {
-                                        if (state.brands.size > 4) state.brands.sortedByDescending { it.profileCount }.take(4) else emptyList()
-                                    }
-                                    if (popularBrands.isNotEmpty()) {
-                                        Text(
-                                            text = stringResource(R.string.add_popular_brands),
-                                            style = typography.labelMedium,
-                                            color = colors.onSurfaceVariant,
-                                        )
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                                            verticalArrangement = Arrangement.spacedBy(Layout.space4),
-                                        ) {
-                                            popularBrands.forEach { summary ->
-                                                FilterChip(
-                                                    selected = state.selectedBrand.equals(summary.brand, ignoreCase = true),
-                                                    onClick = { onSelectBrand(summary.brand) },
-                                                    label = { Text(summary.brand) },
-                                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                                )
-                                            }
-                                        }
-                                    }
-                                    FlowRow(
+                                if (state.brands.isNotEmpty() || state.irBrandQuery.isNotBlank()) {
+                                    OutlinedTextField(
+                                        value = state.irBrandQuery,
+                                        onValueChange = onIrBrandQueryChange,
+                                        singleLine = true,
+                                        label = { Text("Filter brands (${state.brands.size} shown)") },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
                                         horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
                                     ) {
                                         FilterChip(
                                             selected = state.selectedBrand == null,
@@ -480,14 +543,17 @@ fun AddDeviceScreen(
                                             label = { Text(stringResource(R.string.add_all_brands)) },
                                             modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
                                         )
-                                        state.brands.sortedBy { it.brand }.forEach { summary ->
-                                            FilterChip(
-                                                selected = state.selectedBrand.equals(summary.brand, ignoreCase = true),
-                                                onClick = { onSelectBrand(summary.brand) },
-                                                label = { Text("${summary.brand} (${summary.profileCount})") },
-                                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                            )
-                                        }
+                                        state.brands
+                                            .sortedByDescending { it.profileCount }
+                                            .take(40)
+                                            .forEach { summary ->
+                                                FilterChip(
+                                                    selected = state.selectedBrand.equals(summary.brand, ignoreCase = true),
+                                                    onClick = { onSelectBrand(summary.brand) },
+                                                    label = { Text("${summary.brand} (${summary.profileCount})") },
+                                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                                )
+                                            }
                                     }
                                 }
                             } else if (!state.showCategoryFilters) {
@@ -553,6 +619,14 @@ fun AddDeviceScreen(
                                         onClick = { onSelectProfile(entry.id) },
                                     )
                                 }
+                                if (state.irHasMore) {
+                                    OutlinedButton(
+                                        onClick = onLoadMoreIr,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
+                                    ) {
+                                        Text("Load More Profiles (${state.entries.size} / ${state.irTotalCount})")
+                                    }
+                                }
                             }
                         }
 
@@ -576,11 +650,22 @@ fun AddDeviceScreen(
                                         text = stringResource(R.string.add_manual_lab_body),
                                         style = typography.bodyMedium,
                                     )
-                                    Button(
-                                        onClick = onOpenManualIrLab,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
                                     ) {
-                                        Text(stringResource(R.string.add_manual_lab_cta))
+                                        Button(
+                                            onClick = onOpenManualIrLab,
+                                            modifier = Modifier.weight(1f).heightIn(min = Layout.minTouch),
+                                        ) {
+                                            Text(stringResource(R.string.add_manual_lab_cta))
+                                        }
+                                        OutlinedButton(
+                                            onClick = onImportCustomIr,
+                                            modifier = Modifier.weight(1f).heightIn(min = Layout.minTouch),
+                                        ) {
+                                            Text("Import .ir / .json / .zip")
+                                        }
                                     }
                                 }
                             }
@@ -745,12 +830,23 @@ fun AddDeviceScreen(
                             ) {
                                 Text("Ecosystem Compatibility Disclosure", style = typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(
-                                    text = "• Supported locally: Tuya LAN (v3.1–v3.5), Local MQTT broker, Home Assistant LAN HTTP.\n• Unsupported without dedicated local bridge/SDK: Cloud-only Tuya devices, BLE mesh sensors, uncommissioned Matter/Thread fabrics.",
+                                    text = "• Supported locally: Tuya LAN (v3.1–v3.5), Shelly Gen1/Gen2 RPC, Tasmota & OpenBeken HTTP, ESPHome REST, Kasa TCP, Sonoff DIY, Xiaomi MIoT (32-char token), Local MQTT / Zigbee2MQTT, Home Assistant LAN.\n• External bridges required: Tapo KLAP (use local bridge/HA), Cloud-only Tuya, uncommissioned Matter/Thread fabrics.",
                                     style = typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
                             }
                         }
+
+                        IotCatalogBrowserCard(
+                            state = state,
+                            onSelectIotCategory = onSelectIotCategory,
+                            onIotBrandQueryChange = onIotBrandQueryChange,
+                            onSelectIotManufacturer = onSelectIotManufacturer,
+                            onIotSearchChange = onIotSearchChange,
+                            onLoadMoreIot = onLoadMoreIot,
+                            onSelectIotProfile = onSelectIotProfile,
+                            onImportCustomIot = onImportCustomIot,
+                        )
                         PairingGuideCard(transportType = TransportType.TUYA_LAN)
                     }
 
@@ -868,16 +964,34 @@ fun AddDeviceScreen(
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        if (d.catalogProfileKey.isNotBlank()) {
+                            ReceiptBanner(
+                                title = "Selected Schema Profile",
+                                detail = "${d.vendorSlug} · ${d.protocolFamily} (${d.catalogProfileKey})",
+                                isPositive = true,
+                            )
+                        }
                         Text("Category", style = typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.space8), verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                        ) {
                             listOf(
                                 DeviceCategory.SMART_PLUG,
                                 DeviceCategory.SMART_PUMP,
                                 DeviceCategory.SMART_BULB,
                                 DeviceCategory.SMART_SWITCH,
                                 DeviceCategory.SMART_STRIP,
+                                DeviceCategory.SMART_CURTAIN,
+                                DeviceCategory.SMART_THERMOSTAT,
+                                DeviceCategory.ROBOT_VACUUM,
+                                DeviceCategory.SMART_DOOR_LOCK,
+                                DeviceCategory.SMART_GARAGE_DOOR,
                                 DeviceCategory.LIGHTING,
                                 DeviceCategory.SENSOR_TEMP,
+                                DeviceCategory.SENSOR_MULTI,
                                 DeviceCategory.IOT_GATEWAY,
                             ).forEach { cat ->
                                 FilterChip(
@@ -888,35 +1002,50 @@ fun AddDeviceScreen(
                                                 DeviceCategory.SMART_BULB, DeviceCategory.LIGHTING -> TuyaDpsProfile.TUYA_BULB_RGBCW
                                                 DeviceCategory.SMART_PUMP -> TuyaDpsProfile.TUYA_PUMP_PLUG
                                                 DeviceCategory.SMART_STRIP -> TuyaDpsProfile.TUYA_POWER_STRIP
-                                                DeviceCategory.SENSOR_TEMP -> TuyaDpsProfile.TUYA_SENSOR_ENV
+                                                DeviceCategory.SMART_CURTAIN -> TuyaDpsProfile.TUYA_CURTAIN
+                                                DeviceCategory.SENSOR_TEMP, DeviceCategory.SENSOR_MULTI -> TuyaDpsProfile.TUYA_SENSOR_ENV
                                                 DeviceCategory.IOT_GATEWAY -> TuyaDpsProfile.MQTT_SWITCH_OR_PLUG
                                                 else -> TuyaDpsProfile.TUYA_PLUG_METERING_V2
                                             }
                                             it.copy(
                                                 category = cat,
                                                 dpsProfile = defaultProfile,
-                                                isHighRiskLoad = cat == DeviceCategory.SMART_PUMP,
+                                                isHighRiskLoad = cat.isHighRisk,
+                                                requiresHighRiskConfirm = cat.isHighRisk,
                                             )
                                         }
                                     },
                                     label = { Text(cat.labelEn) },
+                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
                                 )
                             }
                         }
-                        Text("Transport", style = typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.space8), verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
-                            listOf(TransportType.TUYA_LAN, TransportType.MQTT, TransportType.LAN_HTTP).forEach { tp ->
+                        Text("Protocol / Transport", style = typography.labelLarge)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                            verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                        ) {
+                            listOf(
+                                TransportType.TUYA_LAN,
+                                TransportType.SHELLY_HTTP_RPC,
+                                TransportType.TASMOTA_HTTP,
+                                TransportType.ESPHOME_REST,
+                                TransportType.KASA_TCP,
+                                TransportType.SONOFF_DIY,
+                                TransportType.XIAOMI_MIIO,
+                                TransportType.MQTT,
+                                TransportType.HOME_ASSISTANT,
+                                TransportType.MATTER,
+                            ).forEach { tp ->
                                 FilterChip(
                                     selected = d.transportType == tp,
                                     onClick = {
-                                        val defPort = when (tp) {
-                                            TransportType.MQTT -> "1883"
-                                            TransportType.LAN_HTTP -> "8123"
-                                            else -> "6668"
-                                        }
+                                        val defPort = AddDeviceViewModel.defaultPortForTransport(tp).toString()
                                         onUpdateManualDraft { it.copy(transportType = tp, port = defPort) }
                                     },
                                     label = { Text(tp.label) },
+                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
                                 )
                             }
                         }
@@ -982,17 +1111,26 @@ fun AddDeviceScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Checkbox(
-                                checked = d.isHighRiskLoad || d.category == DeviceCategory.SMART_PUMP,
+                                checked = d.isHighRiskLoad || d.requiresHighRiskConfirm || d.category.isHighRisk,
                                 onCheckedChange = { checked ->
-                                    onUpdateManualDraft { it.copy(isHighRiskLoad = checked) }
+                                    onUpdateManualDraft { it.copy(isHighRiskLoad = checked, requiresHighRiskConfirm = checked) }
                                 },
                             )
-                            Text("High-risk load / water pump (require explicit confirmation to turn ON)", style = typography.bodySmall)
+                            Text("High-risk load / lock / valve (require safety confirmation)", style = typography.bodySmall)
+                        }
+                        val keyLabel = when (d.transportType) {
+                            TransportType.TUYA_LAN -> "Tuya 16-char Local Key (Keystore Encrypted)"
+                            TransportType.XIAOMI_MIIO -> "Xiaomi MIoT 32-char Token (Keystore Encrypted)"
+                            TransportType.HOME_ASSISTANT -> "Home Assistant Long-Lived Token (Keystore)"
+                            TransportType.SHELLY_HTTP_RPC -> "Optional HTTP Auth (user:pass)"
+                            TransportType.TASMOTA_HTTP -> "Optional Web Admin Password"
+                            TransportType.MQTT -> "Optional MQTT Credentials (user:pass)"
+                            else -> "Optional Token / Key (blank if local unauthenticated)"
                         }
                         OutlinedTextField(
                             value = d.secretKey,
                             onValueChange = { v -> onUpdateManualDraft { it.copy(secretKey = v) } },
-                            label = { Text("Authorized Local Key / Token (Keystore Encrypted)") },
+                            label = { Text(keyLabel) },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth(),
@@ -1049,7 +1187,7 @@ private fun PairingGuideCard(transportType: TransportType) {
             "2. Point broker IP to your LAN Mosquitto/broker host and confirm topic/device ID.",
             "3. Enter optional broker username/password (stored encrypted in Android Keystore).",
         )
-        TransportType.LAN_HTTP -> "Home Assistant Local LAN Guide" to listOf(
+        TransportType.LAN_HTTP, TransportType.HOME_ASSISTANT -> "Home Assistant Local LAN Guide" to listOf(
             "1. Open Home Assistant Profile -> Long-Lived Access Tokens and generate a local token.",
             "2. Confirm HA LAN IP & port (default 8123) and entity ID (e.g. switch.living_plug).",
             "3. Paste token into Local Key / Token below; zero cloud URLs leave your LAN.",
@@ -1109,7 +1247,7 @@ private fun CatalogProfileCard(
                 text = stringResource(
                     R.string.add_profile_meta,
                     entry.protocolLabel,
-                    "Flipper-IRDB",
+                    entry.provenance.sourceRepo.substringAfterLast('/').ifBlank { "Unified IR" },
                     entry.provenance.licenseSpdx,
                 ),
                 style = typography.bodyMedium,
@@ -1155,6 +1293,142 @@ private fun AcCatalogCard(
                 text = "AC Full-State · ${entry.protocol.label} (${entry.protocol.minTempC}–${entry.protocol.maxTempC}°C)",
                 style = typography.bodyMedium,
             )
+        }
+    }
+}
+
+@Composable
+private fun IotCatalogBrowserCard(
+    state: AddDeviceUiState,
+    onSelectIotCategory: (String?) -> Unit,
+    onIotBrandQueryChange: (String) -> Unit,
+    onSelectIotManufacturer: (String?) -> Unit,
+    onIotSearchChange: (String) -> Unit,
+    onLoadMoreIot: () -> Unit,
+    onSelectIotProfile: (String) -> Unit,
+    onImportCustomIot: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surface,
+        border = BorderStroke(1.25.dp, colors.outline),
+    ) {
+        Column(
+            modifier = Modifier.padding(Layout.space16),
+            verticalArrangement = Arrangement.spacedBy(Layout.space10),
+        ) {
+            Text(
+                text = "Unified Smart Home Catalog (${state.iotCategories.sumOf { it.profileCount }} Profiles)",
+                style = typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "Browse verified Tuya-local, Shelly, Tasmota, ESPHome, Kasa, Sonoff, Xiaomi, and Zigbee2MQTT device schemas offline, or import custom YAML/JSON templates.",
+                style = typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = state.iotSearchQuery,
+                onValueChange = onIotSearchChange,
+                singleLine = true,
+                label = { Text("Search IoT model or vendor (e.g. Shelly Plus, MOES, Bardi)") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (state.iotCategories.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                ) {
+                    FilterChip(
+                        selected = state.selectedIotCategory == null,
+                        onClick = { onSelectIotCategory(null) },
+                        label = { Text("All") },
+                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                    )
+                    state.iotCategories.forEach { cat ->
+                        FilterChip(
+                            selected = state.selectedIotCategory == cat.categoryKey,
+                            onClick = { onSelectIotCategory(cat.categoryKey) },
+                            label = { Text("${cat.labelEn} (${cat.profileCount})") },
+                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                        )
+                    }
+                }
+            }
+            if (state.iotManufacturers.isNotEmpty()) {
+                OutlinedTextField(
+                    value = state.iotBrandQuery,
+                    onValueChange = onIotBrandQueryChange,
+                    singleLine = true,
+                    label = { Text("Filter manufacturer (${state.iotManufacturers.size})") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                ) {
+                    FilterChip(
+                        selected = state.selectedIotManufacturer == null,
+                        onClick = { onSelectIotManufacturer(null) },
+                        label = { Text("All brands") },
+                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                    )
+                    state.iotManufacturers.take(35).forEach { mfr ->
+                        FilterChip(
+                            selected = state.selectedIotManufacturer.equals(mfr.manufacturer, ignoreCase = true),
+                            onClick = { onSelectIotManufacturer(mfr.manufacturer) },
+                            label = { Text("${mfr.manufacturer} (${mfr.profileCount})") },
+                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                        )
+                    }
+                }
+            }
+            state.iotProfiles.forEach { prof ->
+                Surface(
+                    onClick = { onSelectIotProfile(prof.profileKey) },
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Layout.minTouch),
+                    shape = MaterialTheme.shapes.medium,
+                    color = colors.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(Layout.space12),
+                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                    ) {
+                        Text(
+                            text = "${prof.manufacturer} · ${prof.modelName}",
+                            style = typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "${prof.transportType.label} · ${prof.dpCount} entities · ${prof.licenseSpdx}",
+                            style = typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            if (state.iotHasMore) {
+                OutlinedButton(
+                    onClick = onLoadMoreIot,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
+                ) {
+                    Text("Load More IoT Profiles (${state.iotProfiles.size} / ${state.iotTotalCount})")
+                }
+            }
+            OutlinedButton(
+                onClick = onImportCustomIot,
+                modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
+            ) {
+                Text("Import Custom tuya-local YAML / JSON / ZIP")
+            }
         }
     }
 }

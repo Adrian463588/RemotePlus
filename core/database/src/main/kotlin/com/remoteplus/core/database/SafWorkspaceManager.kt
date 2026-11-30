@@ -37,6 +37,7 @@ data class SafModelDocument(
     val uri: Uri,
     val fileName: String,
     val sizeBytes: Long,
+    val sourceLabel: String = "SAF Workspace",
 )
 
 data class WorkspaceOperationResult(
@@ -250,23 +251,48 @@ class SafWorkspaceManager(
         }
     }
 
-    suspend fun findModelInSaf(preferredFileName: String = DEFAULT_MODEL_FILE_NAME): SafModelDocument? =
-        withContext(ioDispatcher) {
-            val prefs = preferencesRepository.preferences.first()
-            val rawUri = prefs.safWorkspaceUri ?: return@withContext null
-            val treeUri = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return@withContext null
-            val root = resolveRemotePlusRoot(treeUri, createIfMissing = false) ?: return@withContext null
-            val modelsDir = root.findFile("models")?.takeIf { it.isDirectory } ?: return@withContext null
-            val exact = modelsDir.findFile(preferredFileName)?.takeIf { it.isFile && it.length() > 0L }
-            val match = exact ?: modelsDir.listFiles().firstOrNull {
-                it.isFile && it.name?.endsWith(".litertlm", ignoreCase = true) == true && it.length() > 0L
-            } ?: return@withContext null
-            SafModelDocument(
-                uri = match.uri,
-                fileName = match.name ?: preferredFileName,
-                sizeBytes = match.length(),
-            )
+    suspend fun findModelInSaf(preferredFileName: String = DEFAULT_MODEL_FILE_NAME): SafModelDocument? {
+        val all = listModelsInSaf()
+        return all.firstOrNull { it.fileName.equals(preferredFileName, ignoreCase = true) } ?: all.firstOrNull()
+    }
+
+    suspend fun listModelsInSaf(): List<SafModelDocument> = withContext(ioDispatcher) {
+        val prefs = preferencesRepository.preferences.first()
+        val found = ArrayList<SafModelDocument>()
+        val seenNames = HashSet<String>()
+
+        fun scanDir(dir: DocumentFile, label: String, depth: Int) {
+            dir.listFiles().forEach { child ->
+                if (child.isFile) {
+                    val name = child.name.orEmpty()
+                    if (name.endsWith(".litertlm", ignoreCase = true) && child.length() > 0L) {
+                        if (seenNames.add(name.lowercase())) {
+                            found.add(SafModelDocument(child.uri, name, child.length(), label))
+                        }
+                    }
+                } else if (child.isDirectory && depth < 1) {
+                    scanDir(child, label, depth + 1)
+                }
+            }
         }
+
+        prefs.safWorkspaceUri?.let { rawUri ->
+            runCatching { Uri.parse(rawUri) }.getOrNull()?.let { treeUri ->
+                resolveRemotePlusRoot(treeUri, createIfMissing = false)
+                    ?.findFile("models")
+                    ?.takeIf { it.isDirectory }
+                    ?.let { scanDir(it, "SAF Workspace", depth = 0) }
+            }
+        }
+        prefs.externalSafModelsUri?.let { rawExt ->
+            runCatching { Uri.parse(rawExt) }.getOrNull()?.let { extUri ->
+                DocumentFile.fromTreeUri(context, extUri)
+                    ?.takeIf { it.isDirectory }
+                    ?.let { scanDir(it, "External SAF / Edge Gallery", depth = 0) }
+            }
+        }
+        found.sortedBy { it.fileName.lowercase() }
+    }
 
     fun openModelInputStream(uri: Uri): InputStream? =
         runCatching { context.contentResolver.openInputStream(uri) }.getOrNull()

@@ -43,7 +43,11 @@ class CoreRemoteExtendedTest {
             }
         }
         assertTrue(catalog.searchIrEntries("projector", DeviceCategory.PROJECTOR).isNotEmpty())
-        assertEquals(14, catalog.acEntries().size)
+        assertEquals(19, catalog.acEntries().size)
+        assertEquals(
+            com.remoteplus.core.model.AcProtocol.LG2_DUAL_28BIT,
+            catalog.findAcEntry("ac-lg-inverter-dual")?.protocol,
+        )
         assertTrue(catalog.brandsForCategory(DeviceCategory.TV).any { it.brand == "LG" && it.profileCount >= 5 })
         val lgTvList = catalog.searchIrEntries("", DeviceCategory.TV, "LG")
         assertTrue("Rich full-featured LG WebOS remote must rank before 6-button stub", lgTvList.first().supportedCommands.size >= 40)

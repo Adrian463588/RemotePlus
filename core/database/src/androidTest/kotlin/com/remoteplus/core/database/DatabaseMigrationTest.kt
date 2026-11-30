@@ -233,4 +233,90 @@ class DatabaseMigrationTest {
         }
         migrated.close()
     }
+
+    @Test
+    fun migrate6To7PreservesIotDevicesAndAddsUnifiedSchemaColumns() {
+        val dbName = "migration-test-6-to-7.db"
+        helper.createDatabase(dbName, 6).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO iot_devices (
+                    id, home_id, external_id, name, room, brand, model, category, transport_type,
+                    protocol_version, dps_profile, ip_address, port, credential_ref, capabilities_json,
+                    is_favorite, app_child_lock, physical_child_lock, bypass_allowed_in_scenes, cooldown_ms,
+                    relay_restore_mode, led_mode, is_submeter, is_high_risk_load, created_at_epoch_ms
+                ) VALUES (
+                    77, 1, 'dev123', 'Kitchen Plug', 'Kitchen', 'Tuya', 'SP201', 'SMART_PLUG', 'TUYA_LAN',
+                    '3.4', 'TUYA_PLUG_METERING_V1', '192.168.1.50', 6668, 'key-1', '[]',
+                    1, 0, 0, 0, 1500,
+                    'RESTORE_LAST', 'INDICATE_ON_OFF', 0, 0, 1700000000090
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO iot_device_states (
+                    device_id, online, power_on, physical_child_lock, active_countdown_sec, confirmation_source, last_seen_epoch_ms, fault_code
+                ) VALUES (77, 1, 1, 0, 0, 'READBACK_CONFIRMED', 1700000000095, 0)
+                """.trimIndent(),
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(dbName, 7, true, RemotePlusDatabase.MIGRATION_6_7)
+        migrated.query(
+            """
+            SELECT id, name, catalog_profile_key, schema_json, protocol_family,
+                   gateway_required, requires_high_risk_confirm
+            FROM iot_devices WHERE id = 77
+            """.trimIndent(),
+        ).use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals(77L, c.getLong(0))
+            assertEquals("Kitchen Plug", c.getString(1))
+            assertEquals("", c.getString(2))
+            assertEquals("", c.getString(3))
+            assertEquals("", c.getString(4))
+            assertEquals(0, c.getInt(5))
+            assertEquals(0, c.getInt(6))
+        }
+        migrated.query(
+            "SELECT device_id, online, dynamic_dp_values_json FROM iot_device_states WHERE device_id = 77",
+        ).use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals(77L, c.getLong(0))
+            assertEquals(1, c.getInt(1))
+            assertEquals("{}", c.getString(2))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migrate1To7EndToEndPreservesRecords() {
+        val dbName = "migration-test-1-to-7.db"
+        helper.createDatabase(dbName, 1).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO paired_devices (pairing_id, profile_id, brand, model, name, room, created_at_epoch_ms)
+                VALUES ('pair-v1-to-v7', 'tv-samsung-bn59', 'Samsung', 'BN59', 'Living TV', 'Living Room', 1700000000099)
+                """.trimIndent(),
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            7,
+            true,
+            RemotePlusDatabase.MIGRATION_1_2,
+            RemotePlusDatabase.MIGRATION_2_3,
+            RemotePlusDatabase.MIGRATION_3_4,
+            RemotePlusDatabase.MIGRATION_4_5,
+            RemotePlusDatabase.MIGRATION_5_6,
+            RemotePlusDatabase.MIGRATION_6_7,
+        )
+        migrated.query("SELECT name FROM paired_devices WHERE pairing_id = 'pair-v1-to-v7'").use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals("Living TV", c.getString(0))
+        }
+        migrated.close()
+    }
 }

@@ -25,8 +25,10 @@ import kotlinx.coroutines.withContext
 
 interface LocalModelController {
     val status: StateFlow<LocalModelStatus>
+    val discoveredModels: StateFlow<List<ModelMetadata>> get() = MutableStateFlow(emptyList())
     suspend fun refreshFromStorage()
     suspend fun importModelFromUri(uri: Uri): LocalModelStatus
+    suspend fun selectModel(fileName: String): LocalModelStatus = status.value
     suspend fun removeImportedModel()
     suspend fun startModelDownload() {}
     suspend fun pauseModelDownload() {}
@@ -51,6 +53,8 @@ class SafModelManager(
     private val modelsDir = File(appContext.filesDir, "models").apply { mkdirs() }
     private val mutableStatus = MutableStateFlow<LocalModelStatus>(LocalModelStatus.NotImported)
     override val status: StateFlow<LocalModelStatus> = mutableStatus.asStateFlow()
+    private val mutableDiscoveredModels = MutableStateFlow<List<ModelMetadata>>(emptyList())
+    override val discoveredModels: StateFlow<List<ModelMetadata>> = mutableDiscoveredModels.asStateFlow()
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     init {
@@ -72,7 +76,43 @@ class SafModelManager(
             return@withContext
         }
 
-        // 1. Registered metadata & existing private runtime file
+        // 1. Enumerate all valid local + SAF `.litertlm` models (preserving user choices & Edge Gallery exports)
+        val localFiles = modelsDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".litertlm", ignoreCase = true) && it.length() > MIN_MODEL_BYTES }
+            ?.sortedBy { it.name.lowercase() }
+            .orEmpty()
+        val safDocs = safWorkspaceManager?.listModelsInSaf().orEmpty()
+        val combinedList = buildList {
+            localFiles.forEach { file ->
+                add(
+                    ModelMetadata(
+                        modelId = inferModelId(file.name),
+                        fileName = file.name,
+                        filePath = file.absolutePath,
+                        sizeBytes = file.length(),
+                        sha256Hex = "",
+                        verifiedAtEpochMs = file.lastModified(),
+                    ),
+                )
+            }
+            safDocs.forEach { doc ->
+                if (none { it.fileName.equals(doc.fileName, ignoreCase = true) }) {
+                    add(
+                        ModelMetadata(
+                            modelId = inferModelId(doc.fileName) + " (${doc.sourceLabel})",
+                            fileName = doc.fileName,
+                            filePath = doc.uri.toString(),
+                            sizeBytes = doc.sizeBytes,
+                            sha256Hex = "",
+                            verifiedAtEpochMs = 0L,
+                        ),
+                    )
+                }
+            }
+        }
+        mutableDiscoveredModels.value = combinedList
+
+        // 2. Registered active metadata & existing private runtime file
         val meta = repository.getActiveModelMetadata()
         if (meta != null) {
             val file = File(meta.filePath)
@@ -83,7 +123,7 @@ class SafModelManager(
             repository.clearModelMetadata()
         }
 
-        // 2. Discover pre-existing private bundle (e.g. after metadata clear / migration)
+        // 3. Auto-activate verified private bundle (Gemma 4 or any discovered local `.litertlm`)
         val spec = LocalModelSpec.GEMMA_4_E2B_IT
         val localCanonical = File(modelsDir, spec.fileName)
         if (localCanonical.exists() && localCanonical.isFile && localCanonical.length() == spec.expectedBytes) {
@@ -102,55 +142,28 @@ class SafModelManager(
                 return@withContext
             }
         }
+        val firstLocal = localFiles.firstOrNull()
+        if (firstLocal != null) {
+            val sha = LocalModelDownloader.computeSha256Hex(firstLocal)
+            val discovered = ModelMetadata(
+                modelId = inferModelId(firstLocal.name),
+                fileName = firstLocal.name,
+                filePath = firstLocal.absolutePath,
+                sizeBytes = firstLocal.length(),
+                sha256Hex = sha,
+                verifiedAtEpochMs = System.currentTimeMillis(),
+            )
+            repository.saveModelMetadata(discovered)
+            mutableStatus.value = LocalModelStatus.Ready(discovered)
+            return@withContext
+        }
 
-        // 3. Auto-discover valid bundle in configured SAF `RemotePlus/models/`
-        val safModel = safWorkspaceManager?.findModelInSaf(spec.fileName)
+        // 4. Auto-discover valid bundle in configured SAF `RemotePlus/models/` or external SAF / Edge Gallery folder
+        val safModel = safDocs.firstOrNull { it.fileName.equals(spec.fileName, ignoreCase = true) } ?: safDocs.firstOrNull()
         if (safModel != null && safModel.sizeBytes > MIN_MODEL_BYTES) {
-            val usable = runCatching { StatFs(modelsDir.absolutePath).availableBytes }.getOrDefault(Long.MAX_VALUE)
-            if (usable >= safModel.sizeBytes + REQUIRED_HEADROOM_BYTES) {
-                mutableStatus.value = LocalModelStatus.Importing(0L, safModel.sizeBytes)
-                val dest = File(modelsDir, safModel.fileName)
-                val tmp = File(modelsDir, "${safModel.fileName}.safsync")
-                val synced = runCatching {
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    var copied = 0L
-                    safWorkspaceManager.openModelInputStream(safModel.uri)?.use { input ->
-                        FileOutputStream(tmp).use { out ->
-                            val buf = ByteArray(64 * 1024)
-                            while (true) {
-                                val n = input.read(buf)
-                                if (n <= 0) break
-                                out.write(buf, 0, n)
-                                digest.update(buf, 0, n)
-                                copied += n
-                                if (copied % (2 * 1024 * 1024) == 0L) {
-                                    mutableStatus.value = LocalModelStatus.Importing(copied, safModel.sizeBytes)
-                                }
-                            }
-                            out.flush()
-                        }
-                    } ?: return@runCatching null
-                    val sha = digest.digest().joinToString("") { "%02x".format(it) }
-                    if (safModel.fileName == spec.fileName && (!sha.equals(spec.expectedSha256, ignoreCase = true) || copied != spec.expectedBytes)) {
-                        tmp.delete()
-                        return@runCatching null
-                    }
-                    if (dest.exists()) dest.delete()
-                    tmp.renameTo(dest)
-                    ModelMetadata(
-                        modelId = GEMMA_4_E2B_MODEL_ID,
-                        fileName = safModel.fileName,
-                        filePath = dest.absolutePath,
-                        sizeBytes = dest.length(),
-                        sha256Hex = sha,
-                        verifiedAtEpochMs = System.currentTimeMillis(),
-                    )
-                }.getOrNull()
-                if (synced != null) {
-                    repository.saveModelMetadata(synced)
-                    mutableStatus.value = LocalModelStatus.Ready(synced)
-                    return@withContext
-                }
+            syncSafModelIntoPrivate(safModel)?.let { synced ->
+                mutableStatus.value = LocalModelStatus.Ready(synced)
+                return@withContext
             }
         }
 
@@ -279,7 +292,8 @@ class SafModelManager(
                 return@withContext mutableStatus.value
             }
 
-            modelsDir.listFiles()?.filter { it != tmpFile }?.forEach { it.delete() }
+            // Keep sibling imported `.litertlm` files so user can switch between Gemma 4 / Gemma 3n / Qwen models.
+            if (destFile.exists()) destFile.delete()
             if (!tmpFile.renameTo(destFile)) {
                 tmpFile.copyTo(destFile, overwrite = true)
                 tmpFile.delete()
@@ -287,7 +301,7 @@ class SafModelManager(
 
             val shaHex = digest.digest().joinToString("") { "%02x".format(it) }
             val metadata = ModelMetadata(
-                modelId = GEMMA_4_E2B_MODEL_ID,
+                modelId = inferModelId(sanitizedName),
                 fileName = sanitizedName,
                 filePath = destFile.absolutePath,
                 sizeBytes = totalCopied,
@@ -300,12 +314,89 @@ class SafModelManager(
             }
             ModelDownloadRuntime.activeStatus.value = LocalModelStatus.Ready(metadata)
             mutableStatus.value = LocalModelStatus.Ready(metadata)
+            refreshFromStorage()
             mutableStatus.value
         } catch (ex: Exception) {
             tmpFile.delete()
             mutableStatus.value = LocalModelStatus.Error("SAF import failed: ${ex.message ?: "I/O error"}", canRetry = true)
             mutableStatus.value
         }
+    }
+
+    override suspend fun selectModel(fileName: String): LocalModelStatus = withContext(ioDispatcher) {
+        val localFile = File(modelsDir, fileName)
+        if (localFile.exists() && localFile.isFile && localFile.length() > MIN_MODEL_BYTES) {
+            val sha = LocalModelDownloader.computeSha256Hex(localFile)
+            val meta = ModelMetadata(
+                modelId = inferModelId(localFile.name),
+                fileName = localFile.name,
+                filePath = localFile.absolutePath,
+                sizeBytes = localFile.length(),
+                sha256Hex = sha,
+                verifiedAtEpochMs = System.currentTimeMillis(),
+            )
+            repository.saveModelMetadata(meta)
+            mutableStatus.value = LocalModelStatus.Ready(meta)
+            return@withContext mutableStatus.value
+        }
+        val safDoc = safWorkspaceManager?.listModelsInSaf()?.firstOrNull {
+            it.fileName.equals(fileName, ignoreCase = true)
+        }
+        if (safDoc != null) {
+            val synced = syncSafModelIntoPrivate(safDoc)
+            if (synced != null) {
+                mutableStatus.value = LocalModelStatus.Ready(synced)
+                refreshFromStorage()
+                return@withContext mutableStatus.value
+            }
+        }
+        LocalModelStatus.Error("Model '$fileName' not found in private or SAF storage.")
+    }
+
+    private suspend fun syncSafModelIntoPrivate(safModel: com.remoteplus.core.database.SafModelDocument): ModelMetadata? {
+        val spec = LocalModelSpec.GEMMA_4_E2B_IT
+        val usable = runCatching { StatFs(modelsDir.absolutePath).availableBytes }.getOrDefault(Long.MAX_VALUE)
+        if (usable < safModel.sizeBytes + REQUIRED_HEADROOM_BYTES) return null
+        mutableStatus.value = LocalModelStatus.Importing(0L, safModel.sizeBytes)
+        val dest = File(modelsDir, safModel.fileName)
+        val tmp = File(modelsDir, "${safModel.fileName}.safsync")
+        val synced = runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            var copied = 0L
+            safWorkspaceManager?.openModelInputStream(safModel.uri)?.use { input ->
+                FileOutputStream(tmp).use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        digest.update(buf, 0, n)
+                        copied += n
+                        if (copied % (2 * 1024 * 1024) == 0L) {
+                            mutableStatus.value = LocalModelStatus.Importing(copied, safModel.sizeBytes)
+                        }
+                    }
+                    out.flush()
+                }
+            } ?: return@runCatching null
+            val sha = digest.digest().joinToString("") { "%02x".format(it) }
+            if (safModel.fileName == spec.fileName && (!sha.equals(spec.expectedSha256, ignoreCase = true) || copied != spec.expectedBytes)) {
+                tmp.delete()
+                return@runCatching null
+            }
+            if (dest.exists()) dest.delete()
+            tmp.renameTo(dest)
+            ModelMetadata(
+                modelId = inferModelId(safModel.fileName),
+                fileName = safModel.fileName,
+                filePath = dest.absolutePath,
+                sizeBytes = dest.length(),
+                sha256Hex = sha,
+                verifiedAtEpochMs = System.currentTimeMillis(),
+            )
+        }.getOrNull()
+        if (synced != null) repository.saveModelMetadata(synced)
+        return synced
     }
 
     override suspend fun removeImportedModel() = withContext(ioDispatcher) {
@@ -323,6 +414,16 @@ class SafModelManager(
         const val ESTIMATED_DOWNLOAD_NOTICE = "~2.41 GB · Apache-2.0 / Gemma Terms"
         private const val MIN_MODEL_BYTES = 1_024L
         private const val REQUIRED_HEADROOM_BYTES = 128L * 1024L * 1024L
+
+        internal fun inferModelId(fileName: String): String {
+            val lower = fileName.lowercase()
+            return when {
+                lower.contains("gemma-4") -> GEMMA_4_E2B_MODEL_ID
+                lower.contains("gemma-3n") || lower.contains("gemma3n") -> "google/gemma-3n-litertlm"
+                lower.contains("qwen") -> "qwen/qwen-litertlm"
+                else -> "custom/${fileName.substringBeforeLast('.')}"
+            }
+        }
 
         internal fun validateCandidateMetadata(
             fileName: String,

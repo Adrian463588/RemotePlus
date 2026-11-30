@@ -21,6 +21,7 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:database"))
     implementation(project(":core:remote"))
+    implementation(project(":core:nativebridge"))
     implementation(project(":core:iot"))
     implementation(project(":core:ai"))
     implementation(project(":core:designsystem"))

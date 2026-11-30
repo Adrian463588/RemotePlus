@@ -1,18 +1,22 @@
 package com.remoteplus.feature.assistant
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.remoteplus.core.ai.AiStreamEvent
 import com.remoteplus.core.ai.AiTurnOutcome
 import com.remoteplus.core.ai.AutomationProposalDto
+import com.remoteplus.core.ai.EdgeGalleryIntegration
 import com.remoteplus.core.ai.LiteRtAiEngine
 import com.remoteplus.core.ai.LocalModelController
+import com.remoteplus.core.ai.LocalOpenAiServerAiClient
 import com.remoteplus.core.ai.ToolExecutionResult
 import com.remoteplus.core.database.AiChatRepository
 import com.remoteplus.core.database.AppPreferencesRepository
 import com.remoteplus.core.database.DeviceRepository
 import com.remoteplus.core.database.SmartHomeRepository
+import com.remoteplus.core.database.UserPreferences
 import com.remoteplus.core.iot.automation.AutomationScheduler
 import com.remoteplus.core.model.AiStoredMessage
 import com.remoteplus.core.model.AppLanguage
@@ -20,6 +24,7 @@ import com.remoteplus.core.model.AutomationRuleType
 import com.remoteplus.core.model.DeviceCapability
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.LocalModelStatus
+import com.remoteplus.core.model.ModelMetadata
 import com.remoteplus.core.model.PairedDevice
 import com.remoteplus.core.model.SmartDevice
 import com.remoteplus.core.speech.SpeechSessionController
@@ -49,6 +54,7 @@ data class AssistantChatMessage(
 
 data class AssistantUiState(
     val modelStatus: LocalModelStatus = LocalModelStatus.NotImported,
+    val discoveredModels: List<ModelMetadata> = emptyList(),
     val speechState: SpeechState = SpeechState.Idle,
     val speechLanguage: AppLanguage = AppLanguage.INDONESIAN,
     val inputDraft: String = "",
@@ -60,6 +66,10 @@ data class AssistantUiState(
     val micPermanentlyDenied: Boolean = false,
     val bannerError: String? = null,
     val activeSessionId: Long = 1L,
+    val edgeAiServerEnabled: Boolean = false,
+    val edgeAiServerUrl: String = "http://127.0.0.1:8080/v1",
+    val edgeAiServerModelName: String = "gemma-4-e2b-it",
+    val edgeGalleryInstalled: Boolean = false,
 )
 
 class AssistantViewModel(
@@ -71,19 +81,32 @@ class AssistantViewModel(
     private val deviceRepository: DeviceRepository? = null,
     private val aiChatRepository: AiChatRepository? = null,
     private val preferencesRepository: AppPreferencesRepository? = null,
+    private val localOpenAiClient: LocalOpenAiServerAiClient? = null,
+    private val appContext: Context? = null,
 ) : ViewModel() {
     private val draftAndChat = MutableStateFlow(LocalChatState())
     private val json = Json { ignoreUnknownKeys = true }
     private var activeTurnJob: Job? = null
     private var messageIdSeq = 0L
+    private val edgeGalleryInstalledNow = appContext?.let {
+        runCatching { EdgeGalleryIntegration.inspect(it).isInstalled }.getOrDefault(false)
+    } ?: false
+
+    private val aiConfigFlow = combine(
+        modelManager.status,
+        modelManager.discoveredModels,
+        preferencesRepository?.preferences ?: flowOf(UserPreferences()),
+    ) { status, models, prefs ->
+        Triple(status, models, prefs)
+    }
 
     val uiState: StateFlow<AssistantUiState> = combine(
-        modelManager.status,
+        aiConfigFlow,
         speechController.state,
         draftAndChat,
         deviceRepository?.observeDevices() ?: flowOf(emptyList()),
         smartRepo?.observeIotDevices() ?: flowOf(emptyList()),
-    ) { model, speech, local, irDevices, iotDevices ->
+    ) { (model, discovered, prefs), speech, local, irDevices, iotDevices ->
         val updatedDraft = if (speech is SpeechState.FinalTranscript && local.lastAppliedTranscript != speech.text) {
             speech.text
         } else {
@@ -91,6 +114,7 @@ class AssistantViewModel(
         }
         AssistantUiState(
             modelStatus = model,
+            discoveredModels = discovered,
             speechState = speech,
             speechLanguage = local.speechLanguage,
             inputDraft = updatedDraft,
@@ -102,6 +126,10 @@ class AssistantViewModel(
             micPermanentlyDenied = local.micPermanentlyDenied,
             bannerError = local.bannerError,
             activeSessionId = local.activeSessionId,
+            edgeAiServerEnabled = prefs.edgeAiServerEnabled,
+            edgeAiServerUrl = prefs.edgeAiServerUrl,
+            edgeAiServerModelName = prefs.edgeAiServerModelName,
+            edgeGalleryInstalled = edgeGalleryInstalledNow,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -192,6 +220,25 @@ class AssistantViewModel(
         viewModelScope.launch {
             aiEngine.unloadModel()
             modelManager.removeImportedModel()
+        }
+    }
+
+    fun selectLocalModel(fileName: String) {
+        viewModelScope.launch {
+            aiEngine.unloadModel()
+            val next = modelManager.selectModel(fileName)
+            if (next is LocalModelStatus.Error) {
+                draftAndChat.update { it.copy(bannerError = next.message) }
+            } else {
+                draftAndChat.update { it.copy(bannerError = null) }
+            }
+        }
+    }
+
+    fun attachExternalModelsFolder(treeUri: String) {
+        viewModelScope.launch {
+            preferencesRepository?.setExternalSafModelsUri(treeUri)
+            modelManager.refreshFromStorage()
         }
     }
 
@@ -306,10 +353,12 @@ class AssistantViewModel(
     fun sendPrompt(overridePrompt: String? = null) {
         val text = (overridePrompt ?: draftAndChat.value.inputDraft).trim()
         if (text.isEmpty() || activeTurnJob?.isActive == true) return
+        val curUi = uiState.value
+        val useLocalServer = curUi.edgeAiServerEnabled && localOpenAiClient != null
         val ready = modelManager.status.value as? LocalModelStatus.Ready
-        if (ready == null) {
+        if (!useLocalServer && ready == null) {
             draftAndChat.update {
-                it.copy(bannerError = "Download or import Gemma 4 E2B IT first to chat offline.")
+                it.copy(bannerError = "Download/import a .litertlm model, attach external SAF folder, or enable Local AI Server first.")
             }
             return
         }
@@ -345,8 +394,25 @@ class AssistantViewModel(
             )
 
             try {
+                if (useLocalServer) {
+                    val outcome = localOpenAiClient.ask(
+                        baseUrl = curUi.edgeAiServerUrl,
+                        modelName = curUi.edgeAiServerModelName,
+                        prompt = text,
+                    )
+                    val (finalText, finalTools) = when (outcome) {
+                        is AiTurnOutcome.Reply -> outcome.text to outcome.toolResults
+                        is AiTurnOutcome.TimedOut -> "Local AI Server timed out: ${outcome.stage}" to emptyList()
+                        is AiTurnOutcome.ModelUnavailable -> outcome.reason to emptyList()
+                        is AiTurnOutcome.Failed -> "Local AI Server error: ${outcome.message}" to emptyList()
+                    }
+                    finalizeStreamingBotMessage(botId, sessionId, finalText, finalTools, text)
+                    return@launch
+                }
+
+                val readyModel = ready ?: return@launch
                 if (!aiEngine.isModelLoaded()) {
-                    val initResult = aiEngine.loadModel(ready.metadata)
+                    val initResult = aiEngine.loadModel(readyModel.metadata)
                     if (initResult !is AiTurnOutcome.Reply) {
                         val errMsg = when (initResult) {
                             is AiTurnOutcome.Failed -> initResult.message

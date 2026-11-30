@@ -241,9 +241,16 @@ fun CategorySketch(
             DeviceCategory.SMART_PLUG, DeviceCategory.SMART_STRIP -> "M28 26 L72 26 Q78 26 78 32 L78 72 Q78 78 72 78 L28 78 Q22 78 22 72 L22 32 Q22 26 28 26 Z M39 44 A4 4 0 1 0 47 44 M57 44 A4 4 0 1 0 65 44"
             DeviceCategory.SMART_BULB -> "M50 18 Q30 18 30 38 Q30 50 40 58 L40 70 L60 70 L60 58 Q70 50 70 38 Q70 18 50 18 Z M42 78 L58 78"
             DeviceCategory.SMART_SWITCH, DeviceCategory.SMART_CURTAIN -> "M22 20 L78 20 Q84 20 84 26 L84 74 Q84 80 78 80 L22 80 Q16 80 16 74 L16 26 Q16 20 22 20 Z M50 28 L50 72"
-            DeviceCategory.SENSOR_TEMP, DeviceCategory.SENSOR_MOTION, DeviceCategory.SENSOR_CONTACT -> "M26 26 Q50 14 74 26 L74 70 Q50 84 26 70 Z M44 46 A6 6 0 1 0 56 46 A6 6 0 1 0 44 46"
+            DeviceCategory.SENSOR_TEMP, DeviceCategory.SENSOR_MOTION, DeviceCategory.SENSOR_CONTACT, DeviceCategory.SENSOR_MULTI -> "M26 26 Q50 14 74 26 L74 70 Q50 84 26 70 Z M44 46 A6 6 0 1 0 56 46 A6 6 0 1 0 44 46"
             DeviceCategory.SMART_PUMP -> "M22 44 A24 24 0 1 0 70 44 A24 24 0 1 0 22 44 M46 20 L46 8 L66 8 M70 44 L86 44 L86 64 M20 76 L72 76"
-            DeviceCategory.IOT_GATEWAY -> "M18 30 L82 30 Q88 30 88 36 L88 74 Q88 80 82 80 L18 80 Q12 80 12 74 L12 36 Q12 30 18 30 Z M32 55 A4 4 0 1 0 40 55 A4 4 0 1 0 32 55 M60 55 A4 4 0 1 0 68 55 A4 4 0 1 0 60 55"
+            DeviceCategory.SMART_DOOR_LOCK -> "M30 44 L70 44 Q76 44 76 50 L76 80 Q76 86 70 86 L30 86 Q24 86 24 80 L24 50 Q24 44 30 44 Z M36 44 L36 30 Q36 16 50 16 Q64 16 64 30 L64 44 M46 64 A4 4 0 1 0 54 64 L50 76"
+            DeviceCategory.SMART_GARAGE_DOOR, DeviceCategory.SMART_CIRCUIT_BREAKER -> "M14 24 L86 24 L86 82 L14 82 Z M22 38 L78 38 M22 54 L78 54 M22 70 L78 70"
+            DeviceCategory.SMART_OVEN -> "M18 22 L82 22 L82 82 L18 82 Z M28 42 L72 42 L72 72 L28 72 Z M32 30 A3 3 0 1 0 38 30 M47 30 A3 3 0 1 0 53 30 M62 30 A3 3 0 1 0 68 30"
+            DeviceCategory.SMART_GAS_VALVE, DeviceCategory.EV_CHARGER -> "M26 22 L66 22 Q72 22 72 28 L72 82 L20 82 L20 28 Q20 22 26 22 Z M72 44 L86 44 L86 24 M34 38 L58 38 L58 54 L34 54 Z"
+            DeviceCategory.SMART_THERMOSTAT -> "M24 24 Q50 12 76 24 Q88 50 76 76 Q50 88 24 76 Q12 50 24 24 Z M36 50 A14 14 0 1 0 64 50 A14 14 0 1 0 36 50"
+            DeviceCategory.ROBOT_VACUUM -> "M20 50 A30 30 0 1 0 80 50 A30 30 0 1 0 20 50 M38 50 A12 12 0 1 0 62 50 A12 12 0 1 0 38 50 M50 24 L50 32"
+            DeviceCategory.IOT_GATEWAY, DeviceCategory.SMART_IR_BRIDGE -> "M18 30 L82 30 Q88 30 88 36 L88 74 Q88 80 82 80 L18 80 Q12 80 12 74 L12 36 Q12 30 18 30 Z M32 55 A4 4 0 1 0 40 55 A4 4 0 1 0 32 55 M60 55 A4 4 0 1 0 68 55 A4 4 0 1 0 60 55"
+            else -> "M34 16 L66 16 Q72 16 72 22 L72 82 Q72 88 66 88 L34 88 Q28 88 28 82 L28 22 Q28 16 34 16 Z M42 36 A8 8 0 1 0 58 36 A8 8 0 1 0 42 36 M40 62 L60 62 M40 72 L52 72"
         }
     }
     val accentPathData = remember(category) {
@@ -278,5 +285,61 @@ fun CategorySketch(
             drawCrayonStroke(bodyPath, colors.onSurface, strokeWidth = 2.3f)
             accentPath?.let { drawCrayonStroke(it, colors.primary, strokeWidth = 2.0f) }
         }
+    }
+}
+
+@Composable
+fun CurtainPreviewSketch(
+    openPct: Int,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val pct = openPct.coerceIn(0, 100)
+    Canvas(modifier.size(width = 148.dp, height = 104.dp)) {
+        val w = size.width
+        val h = size.height
+        val pad = w * 0.08f
+        val railY = h * 0.14f
+        val panelTop = railY + 6f
+        val panelH = h * 0.74f
+        val spanW = w - pad * 2f
+
+        // Window glass & crossbars behind drapes
+        drawRect(
+            color = colors.surfaceVariant.copy(alpha = 0.5f),
+            topLeft = Offset(pad, panelTop),
+            size = Size(spanW, panelH),
+        )
+        drawLine(colors.outlineVariant, Offset(w / 2f, panelTop), Offset(w / 2f, panelTop + panelH), strokeWidth = 2f)
+        drawLine(colors.outlineVariant, Offset(pad, panelTop + panelH / 2f), Offset(w - pad, panelTop + panelH / 2f), strokeWidth = 2f)
+
+        // Left & right drapes shrink proportionally as openPct increases (0% = closed, 100% = parked at edges)
+        val closedFraction = (100 - pct) / 100f
+        val drapeW = (spanW * 0.49f * closedFraction).coerceAtLeast(spanW * 0.09f)
+        val drapeFill = colors.secondaryContainer
+        val drapeStroke = colors.onSurface
+
+        // Left drape
+        drawRect(drapeFill, Offset(pad, panelTop), Size(drapeW, panelH))
+        drawRect(drapeStroke, Offset(pad, panelTop), Size(drapeW, panelH), style = Stroke(width = 2.2f))
+        // Right drape
+        drawRect(drapeFill, Offset(w - pad - drapeW, panelTop), Size(drapeW, panelH))
+        drawRect(drapeStroke, Offset(w - pad - drapeW, panelTop), Size(drapeW, panelH), style = Stroke(width = 2.2f))
+
+        // Vertical pleats
+        for (i in 1..2) {
+            val offset = drapeW * (i / 3f)
+            drawLine(drapeStroke.copy(alpha = 0.35f), Offset(pad + offset, panelTop + 4f), Offset(pad + offset, panelTop + panelH - 4f), 1.5f)
+            drawLine(drapeStroke.copy(alpha = 0.35f), Offset(w - pad - drapeW + offset, panelTop + 4f), Offset(w - pad - drapeW + offset, panelTop + panelH - 4f), 1.5f)
+        }
+
+        // Curtain rail rod on top
+        drawLine(
+            color = drapeStroke,
+            start = Offset(pad * 0.5f, railY),
+            end = Offset(w - pad * 0.5f, railY),
+            strokeWidth = 4f,
+            cap = StrokeCap.Round,
+        )
     }
 }

@@ -27,6 +27,7 @@ data class BrandProfileSummary(
 class UniversalDeviceCatalog(
     readAssetBytes: (String) -> ByteArray?,
     decodeProfileBytes: (ByteArray) -> IrProfileDecodeResult = NativeBridge::decodeIrProfile,
+    private val unifiedRepository: UnifiedIrCatalogRepository? = null,
 ) {
     private val delegate = BundledTvCatalog(
         readAssetBytes = readAssetBytes,
@@ -42,14 +43,18 @@ class UniversalDeviceCatalog(
                 null
             }
         },
+        unifiedRepository = UnifiedIrCatalogRepository(UnifiedIrCatalogDatabase(context.applicationContext)),
     )
+
+    fun unifiedCatalogOrNull(): UnifiedIrCatalogRepository? = unifiedRepository?.takeIf { it.isAvailable() }
 
     fun irEntriesForCategory(category: DeviceCategory? = null): List<TvCatalogEntry> =
         if (category == null) ALL_IR_ENTRIES else ALL_IR_ENTRIES.filter { it.category == category }
 
     fun acEntries(): List<NativeAcCatalogEntry> = NATIVE_AC_ENTRIES
 
-    fun findIrEntry(profileId: String): TvCatalogEntry? = delegate.findEntry(profileId)
+    fun findIrEntry(profileId: String): TvCatalogEntry? =
+        delegate.findEntry(profileId) ?: unifiedRepository?.findEntry(profileId)
 
     fun findAcEntry(profileId: String): NativeAcCatalogEntry? =
         NATIVE_AC_ENTRIES.firstOrNull { it.id == profileId }
@@ -68,25 +73,27 @@ class UniversalDeviceCatalog(
     }
 
     fun brandsForCategory(category: DeviceCategory): List<BrandProfileSummary> {
+        val dbRepo = unifiedCatalogOrNull()
+        val counts = linkedMapOf<String, Int>()
         if (category == DeviceCategory.AC) {
-            val counts = linkedMapOf<String, Int>()
             NATIVE_AC_ENTRIES.forEach { entry ->
                 val key = entry.brand.substringBefore('/').trim()
                 counts[key] = (counts[key] ?: 0) + 1
             }
-            ALL_IR_ENTRIES.filter { it.category == DeviceCategory.AC }.forEach { entry ->
+        }
+        if (dbRepo != null) {
+            dbRepo.brandsForCategory(category.name).forEach { b ->
+                counts[b.brand] = (counts[b.brand] ?: 0) + b.profileCount
+            }
+        } else {
+            irEntriesForCategory(category).forEach { entry ->
                 val key = entry.brand.substringBefore('/').trim()
                 counts[key] = (counts[key] ?: 0) + 1
             }
-            return counts.entries
-                .sortedBy { it.key.lowercase() }
-                .map { BrandProfileSummary(brand = it.key, profileCount = it.value) }
         }
-        return irEntriesForCategory(category)
-            .groupBy { it.brand }
-            .entries
-            .sortedBy { it.key.lowercase() }
-            .map { BrandProfileSummary(brand = it.key, profileCount = it.value.size) }
+        return counts.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.lowercase() })
+            .map { BrandProfileSummary(brand = it.key, profileCount = it.value) }
     }
 
     /** Returns ordered sibling profile IDs strictly sharing the same category and brand (never jumping across brands). */
@@ -98,28 +105,45 @@ class UniversalDeviceCatalog(
                 it.brand.equals(acEntry.brand, ignoreCase = true) ||
                     it.brand.substringBefore('/').trim().equals(primaryBrand, ignoreCase = true)
             }.map { it.id }
+            val dbIds = unifiedCatalogOrNull()
+                ?.searchProfilesPage(categoryKey = DeviceCategory.AC.name, brand = primaryBrand, pageSize = 24)
+                ?.items
+                ?.map { it.profileKey }
+                .orEmpty()
             val sameBrandIrAc = ALL_IR_ENTRIES.filter {
                 it.category == DeviceCategory.AC &&
                     it.brand.substringBefore('/').trim().equals(primaryBrand, ignoreCase = true)
             }.map { it.id }
-            val all = (sameBrandAc + sameBrandIrAc).distinct()
+            val all = (sameBrandAc + dbIds + sameBrandIrAc).distinct()
             return listOf(acEntry.id) + all.filterNot { it == acEntry.id }
+        }
+        unifiedCatalogOrNull()?.let { repo ->
+            if (repo.findEntry(profileId) != null) {
+                return repo.candidateProfileIdsFor(profileId)
+            }
         }
         val irEntry = findIrEntry(profileId) ?: return listOf(profileId)
         val primaryBrand = irEntry.brand.substringBefore('/').trim()
+        val dbSiblingIds = unifiedCatalogOrNull()
+            ?.searchProfilesPage(categoryKey = irEntry.category.name, brand = primaryBrand, pageSize = 24)
+            ?.items
+            ?.map { it.profileKey }
+            .orEmpty()
         val sameBrand = ALL_IR_ENTRIES.filter {
             it.category == irEntry.category &&
                 (it.brand.equals(irEntry.brand, ignoreCase = true) ||
                     it.brand.substringBefore('/').trim().equals(primaryBrand, ignoreCase = true))
-        }.map { it.id }.distinct()
-        return listOf(irEntry.id) + sameBrand.filterNot { it == irEntry.id }
+        }.map { it.id }
+        return (listOf(irEntry.id) + (sameBrand + dbSiblingIds)).distinct()
     }
 
     fun searchIrEntries(query: String, category: DeviceCategory? = null, brand: String? = null): List<TvCatalogEntry> {
         val trimmed = query.trim()
         val brandTrimmed = brand?.trim()?.takeIf { it.isNotEmpty() }
-        return irEntriesForCategory(category).filter { entry ->
-            val matchesBrand = brandTrimmed == null || entry.brand.equals(brandTrimmed, ignoreCase = true)
+        val bundledMatches = irEntriesForCategory(category).filter { entry ->
+            val matchesBrand = brandTrimmed == null ||
+                entry.brand.equals(brandTrimmed, ignoreCase = true) ||
+                entry.brand.substringBefore('/').trim().equals(brandTrimmed, ignoreCase = true)
             val matchesQuery = trimmed.isEmpty() ||
                 entry.brand.contains(trimmed, ignoreCase = true) ||
                 entry.model.contains(trimmed, ignoreCase = true) ||
@@ -128,9 +152,31 @@ class UniversalDeviceCatalog(
                 entry.category.labelId.contains(trimmed, ignoreCase = true)
             matchesBrand && matchesQuery
         }
+        val dbRepo = unifiedCatalogOrNull()
+        if (dbRepo != null && (category != null || trimmed.isNotEmpty() || brandTrimmed != null)) {
+            val paged = dbRepo.searchProfilesPage(
+                categoryKey = category?.name,
+                brand = brand,
+                query = query,
+                page = 0,
+                pageSize = 60,
+            )
+            if (paged.items.isNotEmpty()) {
+                val dbMatches = paged.items.mapNotNull { dbRepo.findEntry(it.profileKey) }
+                val seen = bundledMatches.map { "${it.brand.lowercase()}|${it.model.lowercase()}" }.toSet()
+                return bundledMatches + dbMatches.filterNot {
+                    "${it.brand.lowercase()}|${it.model.lowercase()}" in seen
+                }
+            }
+        }
+        return bundledMatches
     }
 
-    fun loadIrProfile(profileId: String): TvProfileLoadResult = delegate.loadProfile(profileId)
+    fun loadIrProfile(profileId: String, toggleActive: Boolean = false): TvProfileLoadResult {
+        val bundled = delegate.loadProfile(profileId)
+        if (bundled !is TvProfileLoadResult.NotFound) return bundled
+        return unifiedCatalogOrNull()?.loadProfile(profileId, toggleActive) ?: TvProfileLoadResult.NotFound
+    }
 
     companion object {
         private const val FLIPPER_IRDB_REPO = "https://github.com/Lucaslhm/Flipper-IRDB"
@@ -138,19 +184,24 @@ class UniversalDeviceCatalog(
 
         val NATIVE_AC_ENTRIES: List<NativeAcCatalogEntry> = listOf(
             NativeAcCatalogEntry("ac-lg-standard-28", "LG", "Split AC Standard (28-bit Checksum)", AcProtocol.LG_28BIT),
-            NativeAcCatalogEntry("ac-lg-inverter-dual", "LG", "Dual Inverter Split AC (28-bit Profile B)", AcProtocol.LG_28BIT),
+            NativeAcCatalogEntry("ac-lg-inverter-dual", "LG", "Dual Inverter Split AC (3200/9900 us)", AcProtocol.LG2_DUAL_28BIT),
             NativeAcCatalogEntry("ac-daikin-arc433", "Daikin", "ARC433 Series Split AC (35-Byte)", AcProtocol.DAIKIN_ARC),
             NativeAcCatalogEntry("ac-daikin-ftxm", "Daikin", "FTXM / Inverter AC (35-Byte Profile B)", AcProtocol.DAIKIN_ARC),
-            NativeAcCatalogEntry("ac-coolix-midea-24", "Midea / Coolix", "Standard AC (24-bit Complementary)", AcProtocol.COOLIX_24BIT),
+            NativeAcCatalogEntry("ac-coolix-midea-24", "Midea / Coolix", "Coolix Complementary AC (24-bit)", AcProtocol.COOLIX_24BIT),
+            NativeAcCatalogEntry("ac-midea-48", "Midea / Comfee", "Inverter Split AC (48-bit)", AcProtocol.MIDEA_48),
             NativeAcCatalogEntry("ac-toshiba-coolix-24", "Toshiba / Beko", "Split AC (24-bit Coolix)", AcProtocol.COOLIX_24BIT),
+            NativeAcCatalogEntry("ac-toshiba-ras", "Toshiba", "RAS / Inverter AC (9/10-Byte)", AcProtocol.TOSHIBA_AC),
             NativeAcCatalogEntry("ac-gree-yaw1f-64", "Gree", "YAW1F Split AC (64-bit Block Checksum)", AcProtocol.GREE_64BIT),
             NativeAcCatalogEntry("ac-gree-universal-64", "Gree / Kelvinator", "Universal 64-bit AC (Profile B)", AcProtocol.GREE_64BIT),
+            NativeAcCatalogEntry("ac-kelvinator-64", "Kelvinator", "Kelvinator Split AC (64-bit Dual Block)", AcProtocol.KELVINATOR_64),
             NativeAcCatalogEntry("ac-panasonic-dke", "Panasonic", "NKE / DKE / JKE AC (27-Byte Kaseikyo)", AcProtocol.PANASONIC_AC),
             NativeAcCatalogEntry("ac-mitsubishi-144", "Mitsubishi", "MSZ / Heavy Split AC (144-bit Repeat)", AcProtocol.MITSUBISHI_144),
             NativeAcCatalogEntry("ac-sharp-a907", "Sharp", "Plasmacluster A907 AC (13-Byte XOR)", AcProtocol.SHARP_AC),
             NativeAcCatalogEntry("ac-samsung-ar09", "Samsung", "Digital Inverter AR-Series (14-Byte)", AcProtocol.SAMSUNG_AC),
             NativeAcCatalogEntry("ac-tcl-tac112", "TCL", "TAC-09 Split AC (112-bit Checksum)", AcProtocol.TCL_112),
             NativeAcCatalogEntry("ac-hisense-tcl112", "Hisense", "Split AC (112-bit Profile)", AcProtocol.TCL_112),
+            NativeAcCatalogEntry("ac-haier-hsu", "Haier / Aqua", "HSU / Aqua Split AC (9-Byte)", AcProtocol.HAIER_AC),
+            NativeAcCatalogEntry("ac-fujitsu-rah", "Fujitsu / OGeneral", "AR-RAH2E Split AC (16-Byte)", AcProtocol.FUJITSU_AC),
         )
 
         val ALL_IR_ENTRIES: List<TvCatalogEntry> = BundledTvCatalog.STARTER_ENTRIES + ExpandedIrCatalog.ENTRIES

@@ -1,0 +1,27 @@
+category_key,label_en,is_core_mi_remote,offline_profiles,distinct_brands
+MI_TV_BOX,Mi TV / Mi Box,True,3,1
+TV,Television,True,1881,680
+AC,Air Conditioner,True,577,209
+SET_TOP_BOX,Set-top Box,True,350,222
+FAN,Electric Fan,True,358,171
+SMART_BOX,Smart Box,True,22,9
+AV_RECEIVER,A/V Receiver,True,1028,247
+DVD_BLURAY,DVD / Blu-ray,True,1165,286
+PROJECTOR,Projector,True,516,158
+CHINESE_SATELLITE_TV,Satellite TV,True,10,8
+CAMERA,Camera,True,55,19
+SOUNDBAR,Soundbar,True,116,52
+HOME_THEATER,Home Theater,True,5,4
+HDMI_SWITCH,HDMI Switch,True,95,40
+LIGHTING,Lighting,True,173,137
+AIR_PURIFIER,Air Purifier,True,20,11
+WATER_HEATER,Heater / Water Heater,True,34,27
+EXT_VACUUM,Robot Vacuum,False,25,15
+EXT_HUMIDIFIER,Humidifier,False,14,9
+EXT_FIREPLACE,Fireplace,False,18,15
+EXT_SPEAKER,Speakers / Audio,False,69,35
+EXT_MONITOR,Monitor / Display,False,39,25
+EXT_VCR,VCR / Legacy Tape,False,26,11
+EXT_GAME_CONSOLE,Game Console,False,8,4
+EXT_CAR_AUDIO,Car Multimedia,False,25,8
+CUSTOM,Other & Misc IR,True,5492,1023

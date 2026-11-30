@@ -285,10 +285,10 @@ class Sprint04ContinuationAndroidTest {
         compose.onNodeWithText("Tuya Wi-Fi / LAN Pairing Guide").performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithText("Manual IP & Key").performClick()
-        compose.onNodeWithText("Local MQTT").performScrollTo().performClick()
+        compose.onNodeWithText("Local MQTT / Zigbee2MQTT").performScrollTo().performClick()
         compose.onNodeWithText("Local MQTT / Tasmota / ESPHome Guide").performScrollTo().assertIsDisplayed()
 
-        compose.onNodeWithText("Local LAN HTTP").performScrollTo().performClick()
+        compose.onNodeWithText("Home Assistant Local").performScrollTo().performClick()
         compose.onNodeWithText("Home Assistant Local LAN Guide").performScrollTo().assertIsDisplayed()
     }
 }

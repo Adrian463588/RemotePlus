@@ -1,0 +1,28 @@
+category_key,label_en,high_risk_interlock,profiles_count,distinct_manufacturers
+SMART_PLUG,Smart Plug,False,533,208
+SMART_BULB,Smart Bulb / LED,False,2042,522
+SMART_SWITCH,Smart Switch / Relay,False,1032,299
+SMART_STRIP,Smart Power Strip,False,193,69
+AC,Smart Air Conditioner,False,227,117
+SMART_THERMOSTAT,Thermostat / Climate,False,225,87
+SMART_CURTAIN,Curtain / Blinds,False,523,199
+FAN,Smart Fan,False,70,33
+AIR_PURIFIER,Air Purifier,False,41,26
+EXT_HUMIDIFIER,Humidifier / Dehumidifier,False,104,69
+ROBOT_VACUUM,Robot Vacuum,False,165,45
+SENSOR_TEMP,Temp & Humidity Sensor,False,195,84
+SENSOR_MOTION,Motion / Presence Sensor,False,250,99
+SENSOR_CONTACT,Door / Contact Sensor,False,57,37
+SENSOR_MULTI,Environmental / Multi Sensor,False,404,145
+CAMERA,Smart Camera / Doorbell,False,128,72
+SMART_IR_BRIDGE,Smart IR / RF Bridge,False,25,10
+IOT_GATEWAY,Smart Gateway / Hub,False,48,13
+SMART_PUMP,Smart Pump,True,75,59
+WATER_HEATER,Water Heater / Boiler,True,60,50
+SMART_DOOR_LOCK,Smart Door Lock,True,448,280
+SMART_GARAGE_DOOR,Garage / Gate Opener,True,21,17
+SMART_OVEN,Smart Oven / Kitchen,True,57,31
+SMART_CIRCUIT_BREAKER,Circuit Breaker / Meter,True,198,89
+SMART_GAS_VALVE,Gas / Water Valve,True,141,83
+EV_CHARGER,EV Charger,True,44,34
+CUSTOM,Other Smart IoT,False,1791,338

@@ -1,6 +1,7 @@
 package com.remoteplus.feature.settings
 
 import android.Manifest
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.remoteplus.core.ai.EdgeGalleryIntegration
 import com.remoteplus.core.designsystem.PermissionUiState
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
@@ -62,8 +64,11 @@ import com.remoteplus.core.designsystem.rememberPermissionController
 import com.remoteplus.core.designsystem.rememberSafeLauncher
 import com.remoteplus.core.model.AppLanguage
 import com.remoteplus.core.model.AppThemePreference
+import com.remoteplus.core.model.IrCapabilities
 import com.remoteplus.core.model.LocalModelStatus
 import com.remoteplus.core.model.WorkspaceStorageMode
+import com.remoteplus.core.model.WorkspaceStorageStatus
+import com.remoteplus.core.nativebridge.NativeBridgeStatus
 import java.text.DateFormat
 import java.util.Date
 
@@ -99,6 +104,20 @@ fun ToolsSettingsRoute(
     ) { uri ->
         if (uri != null) viewModel.importBackupFromUri(context, uri)
     }
+    val launchExternalModelsPicker = rememberSafeLauncher(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+        onLaunchError = viewModel::reportError,
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            viewModel.attachExternalModelsFolder(uri.toString())
+        }
+    }
     val notificationController = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         rememberPermissionController(
             permission = Manifest.permission.POST_NOTIFICATIONS,
@@ -113,6 +132,17 @@ fun ToolsSettingsRoute(
         state = state,
         onOpenManualIrLab = onOpenManualIrLab,
         onPickModel = { launchModelPicker(arrayOf("*/*")) },
+        onSelectLocalModel = viewModel::selectLocalModel,
+        onPickExternalModelsFolder = { launchExternalModelsPicker(null) },
+        onClearExternalModelsFolder = { viewModel.attachExternalModelsFolder(null) },
+        onLaunchEdgeGallery = {
+            val intent = EdgeGalleryIntegration.buildLaunchIntent(context.packageManager)
+            if (intent == null || runCatching { context.startActivity(intent) }.isFailure) {
+                viewModel.reportError("Unable to open Google AI Edge Gallery.")
+            }
+        },
+        onSaveEdgeAiServer = viewModel::saveAndProbeEdgeAiServer,
+        onRefreshDiagnostics = viewModel::refreshDiagnostics,
         onDownloadModel = {
             if (notificationController != null && notificationController.state != PermissionUiState.GRANTED) {
                 notificationController.request()
@@ -166,6 +196,12 @@ fun ToolsSettingsScreen(
     onSelectTheme: (AppThemePreference) -> Unit,
     onOpenAppSettings: () -> Unit,
     onDismissBanner: () -> Unit,
+    onSelectLocalModel: (String) -> Unit = {},
+    onPickExternalModelsFolder: () -> Unit = {},
+    onClearExternalModelsFolder: () -> Unit = {},
+    onLaunchEdgeGallery: () -> Unit = {},
+    onSaveEdgeAiServer: (Boolean, String, String) -> Unit = { _, _, _ -> },
+    onRefreshDiagnostics: () -> Unit = {},
     onSaveTariff: (Double) -> Unit = {},
     onSetPin: (String) -> Unit = {},
     onClearPin: () -> Unit = {},
@@ -368,10 +404,127 @@ fun ToolsSettingsScreen(
                             )
                             SettingsRow(
                                 title = "Select .litertlm via SAF",
-                                subtitle = "Import pre-downloaded Gemma 4 E2B IT (.litertlm) from phone storage",
-                                showDivider = false,
+                                subtitle = "Import Gemma 4 E2B IT / Gemma 3n / Qwen (.litertlm) from phone storage",
+                                showDivider = true,
                                 onClick = onPickModel,
                             )
+                        }
+                    }
+
+                    if (state.discoveredModels.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space8),
+                            verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                        ) {
+                            Text("Available .litertlm Models (${state.discoveredModels.size})", style = typography.labelLarge)
+                            val activeName = (state.modelStatus as? LocalModelStatus.Ready)?.metadata?.fileName
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                            ) {
+                                state.discoveredModels.forEach { mdlMeta ->
+                                    val isSel = activeName == mdlMeta.fileName
+                                    FilterChip(
+                                        selected = isSel,
+                                        onClick = { onSelectLocalModel(mdlMeta.fileName) },
+                                        label = { Text(mdlMeta.fileName) },
+                                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsRow(
+                        title = "External Models Folder (SAF)",
+                        subtitle = state.preferences.externalSafModelsUri
+                            ?: "Optional external .litertlm folder (e.g. shared AI downloads)",
+                        onClick = onPickExternalModelsFolder,
+                    )
+                    if (!state.preferences.externalSafModelsUri.isNullOrBlank()) {
+                        SettingsRow(
+                            title = "Clear External Models Folder",
+                            onClick = onClearExternalModelsFolder,
+                        )
+                    }
+                    state.edgeGalleryStatus?.let { eg ->
+                        if (eg.isInstalled) {
+                            SettingsRow(
+                                title = "Google AI Edge Gallery",
+                                subtitle = "Installed (v${eg.versionName.orEmpty()}). Open to manage or export models.",
+                                onClick = onLaunchEdgeGallery,
+                            )
+                        }
+                    }
+
+                    var serverEnabled by remember(state.preferences.edgeAiServerEnabled) {
+                        mutableStateOf(state.preferences.edgeAiServerEnabled)
+                    }
+                    var serverUrlDraft by remember(state.preferences.edgeAiServerUrl) {
+                        mutableStateOf(state.preferences.edgeAiServerUrl)
+                    }
+                    var serverModelDraft by remember(state.preferences.edgeAiServerModelName) {
+                        mutableStateOf(state.preferences.edgeAiServerModelName)
+                    }
+                    SettingsRow(
+                        title = "Local Edge AI Server (OpenAI HTTP)",
+                        subtitle = "Strict loopback / RFC1918 LAN API (127.0.0.1:8080/v1)",
+                        showDivider = serverEnabled,
+                        trailingContent = {
+                            Switch(
+                                checked = serverEnabled,
+                                onCheckedChange = { checked ->
+                                    serverEnabled = checked
+                                    onSaveEdgeAiServer(checked, serverUrlDraft, serverModelDraft)
+                                },
+                            )
+                        },
+                    )
+                    if (serverEnabled) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space8),
+                            verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                        ) {
+                            OutlinedTextField(
+                                value = serverUrlDraft,
+                                onValueChange = { serverUrlDraft = it },
+                                label = { Text("Local Server URL (127.0.0.1 / 192.168.x.x)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = serverModelDraft,
+                                    onValueChange = { serverModelDraft = it },
+                                    label = { Text("Model ID") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(
+                                    onClick = { onSaveEdgeAiServer(true, serverUrlDraft, serverModelDraft) },
+                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                ) {
+                                    Text("Probe & Save")
+                                }
+                            }
+                            if (state.serverProbeModels.isNotEmpty()) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+                                    state.serverProbeModels.forEach { mId ->
+                                        FilterChip(
+                                            selected = serverModelDraft == mId,
+                                            onClick = {
+                                                serverModelDraft = mId
+                                                onSaveEdgeAiServer(true, serverUrlDraft, mId)
+                                            },
+                                            label = { Text(mId) },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -559,6 +712,28 @@ fun ToolsSettingsScreen(
                     }
                 }
 
+                // 5B. Hardware & Native IR Engine Diagnostics (Relocated from Home)
+                SettingsSectionCard(title = "Hardware & Native Engine Diagnostics") {
+                    val irDesc = when (val ir = state.irCapabilities) {
+                        null -> "Checking ConsumerIrManager…"
+                        is IrCapabilities.Ready -> "Ready · ${ir.carrierRanges.joinToString { "${it.minHz}-${it.maxHz} Hz" }}"
+                        IrCapabilities.NoEmitter -> "No internal IR emitter detected on this device"
+                        is IrCapabilities.Unavailable -> "Unavailable (${ir.reason.name})"
+                    }
+                    val bridgeDesc = when (val br = state.nativeBridgeStatus) {
+                        null -> "Checking libremoteplus_ir_jni.so…"
+                        is NativeBridgeStatus.Ready -> "Rust Native IR Engine Ready · JNI ABI v${br.abiVersion}"
+                        else -> "Bridge issue: ${br::class.simpleName}"
+                    }
+                    SettingsRow(title = "Infrared Blaster", subtitle = irDesc)
+                    SettingsRow(title = "Rust IR & AC Codec Bridge", subtitle = bridgeDesc)
+                    SettingsRow(
+                        title = "Refresh Hardware Diagnostics",
+                        showDivider = false,
+                        onClick = onRefreshDiagnostics,
+                    )
+                }
+
                 // 6. About & Permissions
                 SettingsSectionCard(title = stringResource(R.string.settings_about_title)) {
                     SettingsRow(
@@ -580,18 +755,37 @@ fun ToolsSettingsScreen(
     }
 
     if (showNotices) {
+        val noticesText = buildString {
+            appendLine("RemotePlus: GNU GPL v3.0 or later (Copyright 2026 Adrian Syah Abidin).")
+            appendLine("Bundled Native Rust AC Engine & JNI Bridge (GPL-3.0-or-later).")
+            if (state.irAttributions.isNotEmpty()) {
+                appendLine()
+                appendLine("Unified IR Catalog (${state.irAttributions.sumOf { it.acceptedProfileCount }} profiles):")
+                state.irAttributions.forEach { src ->
+                    appendLine("• ${src.repoName} · ${src.licenseSpdx} · ${src.acceptedProfileCount} profiles (${src.commitSha.take(8)})")
+                }
+            } else {
+                appendLine("Bundled IR catalogs: Lucaslhm/Flipper-IRDB (CC0-1.0), probonopd/irdb (MIT).")
+            }
+            if (state.iotAttributions.isNotEmpty()) {
+                appendLine()
+                appendLine("Unified IoT Catalog (${state.iotAttributions.sumOf { it.acceptedProfileCount }} profiles):")
+                state.iotAttributions.forEach { src ->
+                    appendLine("• ${src.repoName} · ${src.licenseSpdx} · ${src.acceptedProfileCount} profiles (${src.commitSha.take(8)})")
+                }
+            }
+            appendLine()
+            appendLine("Protocol specs referenced: IRremoteESP8266 (LGPL-3.0) · tinytuya protocol reference (MIT).")
+            appendLine("AndroidX (Compose, Room, WorkManager, Biometric), Kotlinx, LiteRT-LM, Rust crates: Apache-2.0 / MIT.")
+            append("Gemma 4 E2B IT / Gemma 3n weights: Gemma Terms of Use.")
+        }
         AlertDialog(
             onDismissRequest = { showNotices = false },
-            title = { Text(stringResource(R.string.settings_notices_btn)) },
+            title = { Text("Open-Source Dataset Attributions & Notices") },
             text = {
-                Text(
-                    "RemotePlus: GNU GPL v3.0 or later (Copyright 2026 Adrian Syah Abidin).\n" +
-                        "Bundled IR catalogs: Lucaslhm/Flipper-IRDB (CC0-1.0).\n" +
-                        "Protocol specs referenced: IRremoteESP8266 (LGPL-3.0) · tinytuya protocol reference (MIT).\n" +
-                        "AndroidX (Compose, Room, WorkManager, Biometric), Kotlinx, LiteRT-LM: Apache-2.0.\n" +
-                        "Rust crates: jni-sys (MIT / Apache-2.0).\n" +
-                        "Gemma 4 E2B IT weights (litert-community/gemma-4-E2B-it-litert-lm): Apache-2.0 / Gemma Terms of Use.",
-                )
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(noticesText, style = typography.bodySmall)
+                }
             },
             confirmButton = {
                 TextButton(

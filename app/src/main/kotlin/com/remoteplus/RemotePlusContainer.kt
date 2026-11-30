@@ -2,6 +2,7 @@ package com.remoteplus
 
 import android.content.Context
 import com.remoteplus.core.ai.LiteRtAiEngine
+import com.remoteplus.core.ai.LocalOpenAiServerAiClient
 import com.remoteplus.core.ai.RemoteToolExecutor
 import com.remoteplus.core.ai.SafModelManager
 import com.remoteplus.core.database.AiChatRepository
@@ -12,8 +13,19 @@ import com.remoteplus.core.database.SmartHomeRepository
 import com.remoteplus.core.database.createAiChatRepository
 import com.remoteplus.core.database.createDeviceRepository
 import com.remoteplus.core.database.createSmartHomeRepository
+import com.remoteplus.core.iot.adapters.EspHomeLanTransport
+import com.remoteplus.core.iot.adapters.GoogleHomeBridgeTransport
 import com.remoteplus.core.iot.adapters.HomeAssistantLocalTransport
+import com.remoteplus.core.iot.adapters.KasaTapoLanTransport
+import com.remoteplus.core.iot.adapters.MatterLocalTransport
 import com.remoteplus.core.iot.adapters.MqttLocalTransport
+import com.remoteplus.core.iot.adapters.ShellyLanTransport
+import com.remoteplus.core.iot.adapters.SonoffDiyLanTransport
+import com.remoteplus.core.iot.adapters.TasmotaOpenBekenTransport
+import com.remoteplus.core.iot.adapters.TuyaCloudBridgeTransport
+import com.remoteplus.core.iot.adapters.XiaomiMiotLanTransport
+import com.remoteplus.core.iot.catalog.UnifiedIotCatalogDatabase
+import com.remoteplus.core.iot.catalog.UnifiedIotCatalogRepository
 import com.remoteplus.core.iot.automation.AutomationEngine
 import com.remoteplus.core.iot.automation.AutomationScheduler
 import com.remoteplus.core.iot.discovery.LanDiscoveryManager
@@ -80,6 +92,10 @@ class RemotePlusContainer(context: Context) {
         UniversalDeviceCatalog(appContext)
     }
 
+    val unifiedIotCatalog: UnifiedIotCatalogRepository by lazy {
+        UnifiedIotCatalogRepository(UnifiedIotCatalogDatabase(appContext))
+    }
+
     val irDispatcher: IrDispatcher by lazy {
         IrDispatcher(
             transport = AndroidIrTransport(appContext),
@@ -104,6 +120,16 @@ class RemotePlusContainer(context: Context) {
         HomeAssistantLocalTransport(credentialStore)
     }
 
+    val shellyTransport: ShellyLanTransport by lazy { ShellyLanTransport(credentialStore) }
+    val tasmotaTransport: TasmotaOpenBekenTransport by lazy { TasmotaOpenBekenTransport(credentialStore) }
+    val espHomeTransport: EspHomeLanTransport by lazy { EspHomeLanTransport() }
+    val kasaTransport: KasaTapoLanTransport by lazy { KasaTapoLanTransport() }
+    val sonoffDiyTransport: SonoffDiyLanTransport by lazy { SonoffDiyLanTransport() }
+    val xiaomiMiotTransport: XiaomiMiotLanTransport by lazy { XiaomiMiotLanTransport(credentialStore) }
+    val matterTransport: MatterLocalTransport by lazy { MatterLocalTransport(appContext) }
+    val googleHomeTransport: GoogleHomeBridgeTransport by lazy { GoogleHomeBridgeTransport() }
+    val tuyaCloudTransport: TuyaCloudBridgeTransport by lazy { TuyaCloudBridgeTransport(credentialStore) }
+
     val universalDispatcher: UniversalDeviceDispatcher by lazy {
         UniversalDeviceDispatcher(
             smartRepo = smartHomeRepository,
@@ -111,7 +137,21 @@ class RemotePlusContainer(context: Context) {
             irCatalog = universalCatalog,
             irDispatcher = irDispatcher,
             energyEngine = energyEngine,
-            transports = listOf(tuyaLanTransport, mqttTransport, homeAssistantTransport),
+            transports = listOf(
+                tuyaLanTransport,
+                mqttTransport,
+                homeAssistantTransport,
+                HomeAssistantLocalTransport(credentialStore, transportType = com.remoteplus.core.model.TransportType.HOME_ASSISTANT),
+                shellyTransport,
+                tasmotaTransport,
+                espHomeTransport,
+                kasaTransport,
+                sonoffDiyTransport,
+                xiaomiMiotTransport,
+                matterTransport,
+                googleHomeTransport,
+                tuyaCloudTransport,
+            ),
         )
     }
 
@@ -150,6 +190,12 @@ class RemotePlusContainer(context: Context) {
             toolExecutor = toolExecutor,
         )
     }
+
+    val localOpenAiClient: LocalOpenAiServerAiClient by lazy {
+        LocalOpenAiServerAiClient(toolExecutor)
+    }
+
+    fun applicationContext(): Context = appContext
 
     fun createSpeechController(scope: CoroutineScope): AndroidSpeechRecognizerAdapter =
         AndroidSpeechRecognizerAdapter(appContext, scope)

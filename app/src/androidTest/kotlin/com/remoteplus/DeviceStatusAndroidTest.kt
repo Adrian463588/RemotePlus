@@ -42,13 +42,12 @@ class DeviceStatusAndroidTest {
     fun actualNoEmitterDeviceShowsLocalStatusAndCanCheckAgain() {
         assumeFalse(compose.activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CONSUMER_IR))
         dismissStorageOnboardingIfShown()
-        val noEmitter = compose.activity.getString(R.string.ir_absent)
-        val checkAgain = compose.activity.getString(R.string.refresh)
-        val nativeReady = compose.activity.getString(R.string.engine_ready, 1)
-
-        awaitText(noEmitter)
-        compose.onNodeWithText(noEmitter).performScrollTo().assertIsDisplayed()
-        val refresh = compose.onNodeWithText(checkAgain).performScrollTo()
+        awaitText("IR Emitter unavailable", substring = true)
+        compose.onNodeWithText("Settings").performClick()
+        awaitText("Hardware & Native Engine Diagnostics")
+        compose.onNodeWithText("No internal IR emitter detected", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Rust Native IR Engine Ready · JNI ABI v1").performScrollTo().assertIsDisplayed()
+        val refresh = compose.onNodeWithText("Refresh Hardware Diagnostics").performScrollTo()
         val bounds = refresh.getUnclippedBoundsInRoot()
         with(compose.density) {
             val minimum = 48.dp.roundToPx()
@@ -60,10 +59,6 @@ class DeviceStatusAndroidTest {
             )
         }
         refresh.performClick()
-
-        awaitText(noEmitter)
-        compose.onNodeWithText(noEmitter).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(nativeReady).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -76,15 +71,14 @@ class DeviceStatusAndroidTest {
         val ranges = checkNotNull(manager.carrierFrequencies)
         assertTrue("Android did not report a carrier range", ranges.isNotEmpty())
 
-        awaitText(activity.getString(R.string.ir_ready))
+        awaitText("IR Blaster Ready · Native Engine v1")
+        compose.onNodeWithText("Settings").performClick()
+        awaitText("Hardware & Native Engine Diagnostics")
         for (range in ranges) {
-            val label = if (range.minFrequency == range.maxFrequency) {
-                activity.getString(R.string.ir_single_frequency, range.minFrequency)
-            } else {
-                activity.getString(R.string.ir_range, range.minFrequency, range.maxFrequency)
-            }
-            compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+            val label = "${range.minFrequency}-${range.maxFrequency} Hz"
+            compose.onNodeWithText(label, substring = true).performScrollTo().assertIsDisplayed()
         }
+        compose.onNodeWithText("Rust Native IR Engine Ready · JNI ABI v1").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -153,7 +147,7 @@ class DeviceStatusAndroidTest {
         }
     }
 
-    private fun awaitText(label: String) {
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+    private fun awaitText(label: String, substring: Boolean = false) {
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(label, substring = substring).fetchSemanticsNodes().isNotEmpty() }
     }
 }

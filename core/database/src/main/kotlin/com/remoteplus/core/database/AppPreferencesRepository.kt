@@ -37,6 +37,10 @@ data class UserPreferences(
     val safAutoSyncEnabled: Boolean = true,
     val lastWorkspaceSyncEpochMs: Long = 0L,
     val selectedAiSessionId: Long = 1L,
+    val externalSafModelsUri: String? = null,
+    val edgeAiServerEnabled: Boolean = false,
+    val edgeAiServerUrl: String = "http://127.0.0.1:8080/v1",
+    val edgeAiServerModelName: String = "gemma-4-e2b-it",
 )
 
 class AppPreferencesRepository internal constructor(
@@ -65,6 +69,10 @@ class AppPreferencesRepository internal constructor(
             safAutoSyncEnabled = prefs[KEY_SAF_AUTO_SYNC] ?: true,
             lastWorkspaceSyncEpochMs = prefs[KEY_LAST_WORKSPACE_SYNC] ?: 0L,
             selectedAiSessionId = prefs[KEY_SELECTED_AI_SESSION_ID] ?: 1L,
+            externalSafModelsUri = prefs[KEY_EXTERNAL_SAF_MODELS_URI]?.takeIf { it.isNotBlank() },
+            edgeAiServerEnabled = prefs[KEY_EDGE_AI_SERVER_ENABLED] ?: false,
+            edgeAiServerUrl = prefs[KEY_EDGE_AI_SERVER_URL]?.takeIf { it.isNotBlank() } ?: "http://127.0.0.1:8080/v1",
+            edgeAiServerModelName = prefs[KEY_EDGE_AI_SERVER_MODEL]?.takeIf { it.isNotBlank() } ?: "gemma-4-e2b-it",
         )
     }
 
@@ -95,6 +103,23 @@ class AppPreferencesRepository internal constructor(
 
     suspend fun setSelectedAiSessionId(sessionId: Long) {
         dataStore.edit { it[KEY_SELECTED_AI_SESSION_ID] = sessionId.coerceAtLeast(1L) }
+    }
+
+    suspend fun setExternalSafModelsUri(treeUri: String?) {
+        dataStore.edit { prefs ->
+            if (treeUri.isNullOrBlank()) prefs.remove(KEY_EXTERNAL_SAF_MODELS_URI)
+            else prefs[KEY_EXTERNAL_SAF_MODELS_URI] = treeUri.trim()
+        }
+    }
+
+    suspend fun setEdgeAiServerConfig(enabled: Boolean, url: String, modelName: String) {
+        val cleanUrl = url.trim().ifEmpty { "http://127.0.0.1:8080/v1" }
+        val cleanModel = modelName.trim().ifEmpty { "gemma-4-e2b-it" }
+        dataStore.edit { prefs ->
+            prefs[KEY_EDGE_AI_SERVER_ENABLED] = enabled
+            prefs[KEY_EDGE_AI_SERVER_URL] = cleanUrl
+            prefs[KEY_EDGE_AI_SERVER_MODEL] = cleanModel
+        }
     }
 
     suspend fun setLanguage(language: AppLanguage) {
@@ -191,6 +216,10 @@ class AppPreferencesRepository internal constructor(
         val KEY_SAF_AUTO_SYNC = booleanPreferencesKey("saf_auto_sync_enabled")
         val KEY_LAST_WORKSPACE_SYNC = longPreferencesKey("last_workspace_sync_epoch_ms")
         val KEY_SELECTED_AI_SESSION_ID = longPreferencesKey("selected_ai_session_id")
+        val KEY_EXTERNAL_SAF_MODELS_URI = stringPreferencesKey("external_saf_models_uri")
+        val KEY_EDGE_AI_SERVER_ENABLED = booleanPreferencesKey("edge_ai_server_enabled")
+        val KEY_EDGE_AI_SERVER_URL = stringPreferencesKey("edge_ai_server_url")
+        val KEY_EDGE_AI_SERVER_MODEL = stringPreferencesKey("edge_ai_server_model")
     }
 
     object TestFactory {

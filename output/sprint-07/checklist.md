@@ -1,0 +1,13 @@
+# Sprint 07 Acceptance & DevSecOps Checklist
+
+| Check Item | Status | Evidence / Rationale |
+| :--- | :---: | :--- |
+| Canonical OpenSpec requirements (`FR-701..FR-712`) | PASS | `npx @fission-ai/openspec validate --all --strict` exited `0` (`11 passed, 0 failed`). |
+| Upstream IoT repository license gating (`GPL-3.0-or-later`) | PASS | `11` compatible sources (`MIT`, `Apache-2.0`, `CC-BY-4.0`, `GPL-3.0-or-later`); incompatible sources (`XiaoMi/ha_xiaomi_home`, `blakadder/templates` EPL-2.0, `connectedhomeip` CSA XML, unlicensed repos) strictly excluded in [LICENSE_REPORT.md](LICENSE_REPORT.md). |
+| Prebuilt Unified IoT SQLite DB (`9,097` profiles / `38,454` entities) | PASS | `unified_iot_catalog.db.gz` (`3,071,911` B -> `20,377,600` B SQLite) verified in unit tests + POCO X7 Pro (`Sprint06And07EndToEndAndroidTest`: `iotTotal >= 9_000`, `SMART_DOOR_LOCK` schema & high-risk interlock verified). |
+| Custom YAML/JSON/ZIP SAF importer & Keystore-only secret storage | PASS | `UnifiedIotCatalogAndImporterTest` + `AndroidKeystoreCredentialStoreAndroidTest` (`1/1` on POCO X7 Pro); secrets never written to Room or SAF backups. |
+| Local Multi-Vendor LAN & Bridge transports (`10+` adapters) | PASS | `MultiVendorLanAndSafetyTest` verifies Shelly/Tasmota/ESPHome/Kasa/Sonoff/Xiaomi/MQTT-Z2M/HA/Tuya LAN loopback dispatch & RFC1918 checks; dishonest vendor emulation blocked (`Tapo KLAP`, uncommissioned `Matter`, `Google Home`, `Tuya Cloud`). |
+| Room `v6 -> v7` & `v1 -> v7` migration safety (`no destructive fallback`) | PASS | `:core:database:connectedDebugAndroidTest` (`DatabaseMigrationTest`: `10/10` passed on POCO X7 Pro). |
+| Capability-driven Clean Crayon IoT UI (`Curtain`, `Bulb Color Wheel`, `Lock`, Dynamic DPs) | PASS | Verified in `:app:connectedDebugAndroidTest` (`Sprint06And07EndToEndAndroidTest`) and live POCO X7 Pro captures ([01-iot-catalog-9097.png](evidence/01-iot-catalog-9097.png), [00-home-saved-iot.png](evidence/00-home-saved-iot.png), [02-smart-curtain-crayon.png](evidence/02-smart-curtain-crayon.png), [03-smart-bulb-colorwheel.png](evidence/03-smart-bulb-colorwheel.png)) with `CRASH_OR_ANR_COUNT=0`. |
+| JVM unit tests, Lint, Debug & Release APKs, 16 KB alignment | PASS | Debug JVM (`41 suites / 126 tests`), Release JVM (`40 suites / 123 tests`), `:app:lintDebug` exit `0`, R8 Release APK (`87,131,805` B), `zipalign -c -P 16` exit `0`, `16384` `PT_LOAD` aligned. |
+| Physical smart home appliance actuation on local subnet (`Plug / Bulb / Curtain / Lock`) | BLOCKED | No physical Tuya/Shelly/Tasmota/Zigbee2MQTT devices powered on the test subnet; HTTP/UDP/TCP protocol framing verified via local `ServerSocket` loopbacks cleanly. |

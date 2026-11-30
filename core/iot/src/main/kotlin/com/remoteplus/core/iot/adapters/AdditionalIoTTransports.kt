@@ -40,16 +40,44 @@ class MqttLocalTransport(
         command: UniversalCommand,
         previousState: SmartDeviceState?,
     ): UniversalDispatchResult = withContext(ioDispatcher) {
-        val topic = when (command.action) {
-            UniversalActionType.POWER_ON, UniversalActionType.POWER_OFF -> "cmnd/${device.externalId}/POWER"
-            else -> return@withContext UniversalDispatchResult(
-                status = UniversalDispatchStatus.UNSUPPORTED,
-                message = "Action ${command.action} unsupported over local MQTT adapter.",
-                targetUniversalId = device.universalId,
-                deviceName = device.name,
-            )
+        val isZ2m = device.gatewayRequired || device.protocolFamily.equals("ZIGBEE2MQTT_BRIDGE", true)
+        val (topic, payload) = if (isZ2m) {
+            val z2mTopic = "zigbee2mqtt/${device.externalId}/set"
+            val z2mPayload = when (command.action) {
+                UniversalActionType.POWER_ON -> """{"state":"ON"}"""
+                UniversalActionType.POWER_OFF -> """{"state":"OFF"}"""
+                UniversalActionType.SET_BRIGHTNESS -> """{"state":"ON","brightness":${(((command.intParam ?: 50) * 254) / 100).coerceIn(1, 254)}}"""
+                UniversalActionType.SET_CURTAIN_POSITION -> """{"position":${(command.intParam ?: 50).coerceIn(0, 100)}}"""
+                UniversalActionType.OPEN_COVER -> """{"state":"OPEN"}"""
+                UniversalActionType.CLOSE_COVER -> """{"state":"CLOSE"}"""
+                UniversalActionType.STOP_COVER -> """{"state":"STOP"}"""
+                else -> return@withContext UniversalDispatchResult(
+                    status = UniversalDispatchStatus.UNSUPPORTED,
+                    message = "Action ${command.action} unsupported over Zigbee2MQTT bridge.",
+                    targetUniversalId = device.universalId,
+                    deviceName = device.name,
+                )
+            }
+            z2mTopic to z2mPayload
+        } else {
+            val t = when (command.action) {
+                UniversalActionType.POWER_ON, UniversalActionType.POWER_OFF -> "cmnd/${device.externalId}/POWER"
+                UniversalActionType.SET_BRIGHTNESS -> "cmnd/${device.externalId}/Dimmer"
+                UniversalActionType.SET_CURTAIN_POSITION -> "cmnd/${device.externalId}/ShutterPosition1"
+                else -> return@withContext UniversalDispatchResult(
+                    status = UniversalDispatchStatus.UNSUPPORTED,
+                    message = "Action ${command.action} unsupported over local MQTT adapter.",
+                    targetUniversalId = device.universalId,
+                    deviceName = device.name,
+                )
+            }
+            val p = when (command.action) {
+                UniversalActionType.POWER_ON -> "ON"
+                UniversalActionType.POWER_OFF -> "OFF"
+                else -> (command.intParam ?: 50).toString()
+            }
+            t to p
         }
-        val payload = if (command.action == UniversalActionType.POWER_ON) "ON" else "OFF"
         return@withContext try {
             val host = LanAddressValidator.requirePrivateLocalIp(device.ipAddress)
             val password = credentialStore.getSecret(device.credentialRef)
@@ -146,30 +174,26 @@ class HomeAssistantLocalTransport(
     private val credentialStore: CredentialStore,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    override val transportType: TransportType = TransportType.LAN_HTTP,
 ) : DeviceTransport {
-
-    override val transportType: TransportType = TransportType.LAN_HTTP
 
     override suspend fun readState(device: SmartDevice, previousState: SmartDeviceState?): Result<SmartDeviceState> =
         withContext(ioDispatcher) {
             try {
-                val host = LanAddressValidator.requirePrivateLocalIp(device.ipAddress)
                 val token = credentialStore.getSecret(device.credentialRef)
                     ?: return@withContext Result.failure(SecurityException("Missing Home Assistant token"))
                 val port = device.port.takeIf { it > 0 } ?: 8123
-                val conn = (URL("http://$host:$port/api/states/${device.externalId}").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = RemoteTimeouts.IOT_CONNECT_MS.toInt()
-                    readTimeout = RemoteTimeouts.IOT_COMMAND_MS.toInt()
-                    setRequestProperty("Authorization", "Bearer $token")
+                val res = LanSocketHttpClient.request(
+                    method = "GET",
+                    host = device.ipAddress,
+                    port = port,
+                    path = "/api/states/${device.externalId}",
+                    headers = mapOf("Authorization" to "Bearer $token"),
+                )
+                if (res.statusCode !in 200..299) {
+                    return@withContext Result.failure(IllegalStateException("Home Assistant HTTP ${res.statusCode}"))
                 }
-                val code = conn.responseCode
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-                if (code !in 200..299) {
-                    return@withContext Result.failure(IllegalStateException("Home Assistant HTTP $code"))
-                }
-                val isOn = body.contains("\"state\":\"on\"", ignoreCase = true)
+                val isOn = res.body.contains("\"state\":\"on\"", ignoreCase = true)
                 Result.success(
                     SmartDeviceState(
                         deviceId = device.id,
@@ -193,6 +217,9 @@ class HomeAssistantLocalTransport(
         val service = when (command.action) {
             UniversalActionType.POWER_ON -> "turn_on"
             UniversalActionType.POWER_OFF -> "turn_off"
+            UniversalActionType.OPEN_COVER -> "open_cover"
+            UniversalActionType.CLOSE_COVER -> "close_cover"
+            UniversalActionType.STOP_COVER -> "stop_cover"
             else -> return@withContext UniversalDispatchResult(
                 status = UniversalDispatchStatus.UNSUPPORTED,
                 message = "Action unsupported on Home Assistant local adapter.",
@@ -210,18 +237,15 @@ class HomeAssistantLocalTransport(
                     deviceName = device.name,
                 )
             val port = device.port.takeIf { it > 0 } ?: 8123
-            val conn = (URL("http://$host:$port/api/services/$domain/$service").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = RemoteTimeouts.IOT_CONNECT_MS.toInt()
-                readTimeout = RemoteTimeouts.IOT_COMMAND_MS.toInt()
-                setRequestProperty("Authorization", "Bearer $token")
-                setRequestProperty("Content-Type", "application/json")
-            }
-            conn.outputStream.use { it.write("""{"entity_id":"${device.externalId}"}""".toByteArray(Charsets.UTF_8)) }
-            val code = conn.responseCode
-            conn.disconnect()
-            if (code in 200..299) {
+            val res = LanSocketHttpClient.request(
+                method = "POST",
+                host = host,
+                port = port,
+                path = "/api/services/$domain/$service",
+                body = """{"entity_id":"${device.externalId}"}""",
+                headers = mapOf("Authorization" to "Bearer $token"),
+            )
+            if (res.statusCode in 200..299) {
                 UniversalDispatchResult(
                     status = UniversalDispatchStatus.CONFIRMED,
                     message = "Home Assistant service $domain/$service succeeded on $host.",
@@ -238,7 +262,7 @@ class HomeAssistantLocalTransport(
             } else {
                 UniversalDispatchResult(
                     status = UniversalDispatchStatus.FAILED,
-                    message = "Home Assistant HTTP $code",
+                    message = "Home Assistant HTTP ${res.statusCode}",
                     targetUniversalId = device.universalId,
                     deviceName = device.name,
                 )

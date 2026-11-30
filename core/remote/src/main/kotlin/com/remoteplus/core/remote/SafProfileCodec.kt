@@ -44,7 +44,7 @@ sealed interface SafImportResult<out T> {
 }
 
 object SafProfileCodec {
-    private const val MAX_SIGNALS = 64
+    private const val MAX_SIGNALS = 256
     private const val MAX_JSON_BYTES = 512 * 1024
     private val json = Json {
         ignoreUnknownKeys = true
