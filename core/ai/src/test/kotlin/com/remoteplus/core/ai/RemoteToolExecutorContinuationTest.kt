@@ -41,6 +41,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -146,8 +148,13 @@ class RemoteToolExecutorContinuationTest {
             clockMs = { now },
         )
 
-        // Schema registry covers all 26 structured tools
-        assertEquals(26, executor.openApiToolProviders().size)
+        // Schema registry covers all 26 structured tools without loading litertlm bytecode on JVM
+        val schemas = executor.registeredToolSchemas()
+        assertEquals(26, schemas.size)
+        assertEquals(
+            26,
+            schemas.mapNotNull { json.decodeFromString<JsonObject>(it)["name"]?.jsonPrimitive?.content }.toSet().size,
+        )
 
         // 1. find_device exact & missing
         val found = executor.executeFindDevice("""{"query":"AC Kamar"}""")

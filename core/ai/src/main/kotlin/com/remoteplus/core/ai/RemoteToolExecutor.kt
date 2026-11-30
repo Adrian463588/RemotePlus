@@ -172,158 +172,49 @@ class RemoteToolExecutor(
         recentMutations[key] = clockMs()
     }
 
-    fun openApiToolProviders(onToolExecuted: (ToolExecutionResult) -> Unit = {}): List<ToolProvider> = listOf(
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = LIST_DEVICES_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { json.encodeToString(executeListDevices(paramsJsonString)) }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = GET_ROOM_DEVICES_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { json.encodeToString(executeGetRoomDevices(paramsJsonString)) }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = GET_CAPABILITIES_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { json.encodeToString(executeGetCapabilities(paramsJsonString)) }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = GET_DEVICE_STATUS_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { json.encodeToString(executeGetDeviceStatus(paramsJsonString)) }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = CONTROL_DEVICE_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking {
-                    executeControlDevice(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) }
-                }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = GET_CURRENT_POWER_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { json.encodeToString(executeGetCurrentPower(paramsJsonString)).also { onToolExecuted(json.decodeFromString(it)) } }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = GET_ENERGY_USAGE_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking {
-                    executeGetEnergyUsage(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) }
-                }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = RUN_SCENE_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking {
-                    executeRunScene(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) }
-                }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = CREATE_SCHEDULE_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking {
-                    executeProposeAutomation(paramsJsonString, isSchedule = true).also(onToolExecuted).let { json.encodeToString(it) }
-                }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = CREATE_AUTOMATION_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking {
-                    executeProposeAutomation(paramsJsonString, isSchedule = false).also(onToolExecuted).let { json.encodeToString(it) }
-                }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = SET_CHILD_LOCK_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking {
-                    executeSetChildLock(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) }
-                }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = GET_SCHEDULES_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking {
-                    executeGetSchedules(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) }
-                }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = SET_RELAY_STATUS_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking {
-                    executeSetRelayStatus(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) }
-                }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = SET_LIGHT_MODE_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking {
-                    executeSetLightMode(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) }
-                }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = CLEAR_ENERGY_DATA_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking {
-                    executeClearEnergyData(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) }
-                }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = FIND_DEVICE_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { executeFindDevice(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) } }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = GET_DEVICE_STATE_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { executeGetDeviceState(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) } }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = SET_DEVICE_POWER_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { executeSetDevicePower(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) } }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = SET_AC_TEMPERATURE_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { executeSetAcTemperature(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) } }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = SET_AC_MODE_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { executeSetAcMode(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) } }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = SET_AC_FAN_SPEED_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { executeSetAcFanSpeed(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) } }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = SET_AC_SWING_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { executeSetAcSwing(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) } }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = SEND_IR_COMMAND_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { executeSendIrCommand(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) } }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = SEARCH_IR_PROFILES_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { executeSearchIrProfiles(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) } }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = SET_SMART_OFF_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { executeSetSmartOff(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) } }
-        }),
-        tool(object : OpenApiTool {
-            override fun getToolDescriptionJsonString(): String = START_PAIRING_SCHEMA
-            override fun execute(paramsJsonString: String): String =
-                runBlocking { executeStartPairing(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) } }
-        }),
+    fun registeredToolSchemas(): List<String> = toolBindings().map { it.schema }
+
+    private fun toolBindings(): List<ToolBinding> = listOf(
+        ToolBinding(LIST_DEVICES_SCHEMA, notifyUi = false, ::executeListDevices),
+        ToolBinding(GET_ROOM_DEVICES_SCHEMA, notifyUi = false, ::executeGetRoomDevices),
+        ToolBinding(GET_CAPABILITIES_SCHEMA, notifyUi = false, ::executeGetCapabilities),
+        ToolBinding(GET_DEVICE_STATUS_SCHEMA, notifyUi = false, ::executeGetDeviceStatus),
+        ToolBinding(CONTROL_DEVICE_SCHEMA, notifyUi = true, ::executeControlDevice),
+        ToolBinding(GET_CURRENT_POWER_SCHEMA, notifyUi = true, ::executeGetCurrentPower),
+        ToolBinding(GET_ENERGY_USAGE_SCHEMA, notifyUi = true, ::executeGetEnergyUsage),
+        ToolBinding(RUN_SCENE_SCHEMA, notifyUi = true, ::executeRunScene),
+        ToolBinding(CREATE_SCHEDULE_SCHEMA, notifyUi = true) { executeProposeAutomation(it, isSchedule = true) },
+        ToolBinding(CREATE_AUTOMATION_SCHEMA, notifyUi = true) { executeProposeAutomation(it, isSchedule = false) },
+        ToolBinding(SET_CHILD_LOCK_SCHEMA, notifyUi = true, ::executeSetChildLock),
+        ToolBinding(GET_SCHEDULES_SCHEMA, notifyUi = true, ::executeGetSchedules),
+        ToolBinding(SET_RELAY_STATUS_SCHEMA, notifyUi = true, ::executeSetRelayStatus),
+        ToolBinding(SET_LIGHT_MODE_SCHEMA, notifyUi = true, ::executeSetLightMode),
+        ToolBinding(CLEAR_ENERGY_DATA_SCHEMA, notifyUi = true, ::executeClearEnergyData),
+        ToolBinding(FIND_DEVICE_SCHEMA, notifyUi = true, ::executeFindDevice),
+        ToolBinding(GET_DEVICE_STATE_SCHEMA, notifyUi = true, ::executeGetDeviceState),
+        ToolBinding(SET_DEVICE_POWER_SCHEMA, notifyUi = true, ::executeSetDevicePower),
+        ToolBinding(SET_AC_TEMPERATURE_SCHEMA, notifyUi = true, ::executeSetAcTemperature),
+        ToolBinding(SET_AC_MODE_SCHEMA, notifyUi = true, ::executeSetAcMode),
+        ToolBinding(SET_AC_FAN_SPEED_SCHEMA, notifyUi = true, ::executeSetAcFanSpeed),
+        ToolBinding(SET_AC_SWING_SCHEMA, notifyUi = true, ::executeSetAcSwing),
+        ToolBinding(SEND_IR_COMMAND_SCHEMA, notifyUi = true, ::executeSendIrCommand),
+        ToolBinding(SEARCH_IR_PROFILES_SCHEMA, notifyUi = true, ::executeSearchIrProfiles),
+        ToolBinding(SET_SMART_OFF_SCHEMA, notifyUi = true, ::executeSetSmartOff),
+        ToolBinding(START_PAIRING_SCHEMA, notifyUi = true, ::executeStartPairing),
     )
+
+    fun openApiToolProviders(onToolExecuted: (ToolExecutionResult) -> Unit = {}): List<ToolProvider> =
+        toolBindings().map { binding ->
+            tool(object : OpenApiTool {
+                override fun getToolDescriptionJsonString(): String = binding.schema
+                override fun execute(paramsJsonString: String): String =
+                    runBlocking {
+                        binding.handler(paramsJsonString)
+                            .also { if (binding.notifyUi) onToolExecuted(it) }
+                            .let { json.encodeToString(it) }
+                    }
+            })
+        }
 
     suspend fun executeListDevices(paramsJson: String): ToolExecutionResult {
         val args = parseObject(paramsJson)
@@ -1584,6 +1475,12 @@ class RemoteToolExecutor(
     } catch (_: Exception) {
         JsonObject(emptyMap())
     }
+
+    private data class ToolBinding(
+        val schema: String,
+        val notifyUi: Boolean,
+        val handler: suspend (String) -> ToolExecutionResult,
+    )
 
     private sealed interface UnifiedResolve {
         data object NotFound : UnifiedResolve
