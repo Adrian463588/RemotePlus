@@ -1,0 +1,13 @@
+[package]
+name = "ir-jni"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+name = "remoteplus_ir"
+crate-type = ["cdylib"]
+
+[dependencies]
+ir-core = { path = "../ir-core" }
+jni-sys = "0.3.1"

@@ -1,0 +1,86 @@
+package com.remoteplus.core.nativebridge
+
+import com.remoteplus.core.model.AcFanSpeed
+import com.remoteplus.core.model.AcMode
+import com.remoteplus.core.model.AcProtocol
+import com.remoteplus.core.model.DesiredAcState
+import com.remoteplus.core.model.ManualProtocol
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ManualAndAcBridgeTest {
+    @Test
+    fun `unpacks space-containing Flipper signal names and rejects surrounding whitespace`() {
+        val label = "Play / Pause"
+        val validPacked = IntArray(4 + label.length + 3).apply {
+            this[0] = 1
+            this[1] = 38_000
+            this[2] = label.length
+            label.forEachIndexed { idx, ch -> this[3 + idx] = ch.code }
+            this[3 + label.length] = 3
+            this[4 + label.length] = 9_000
+            this[5 + label.length] = 4_500
+            this[6 + label.length] = 560
+        }
+        val decoded = decodeIrProfileOutput(validPacked)
+        assertEquals(1, decoded?.size)
+        assertEquals("Play / Pause", decoded?.first()?.name)
+
+        val leadingSpace = " Power"
+        val badPacked = IntArray(4 + leadingSpace.length + 1).apply {
+            this[0] = 1
+            this[1] = 38_000
+            this[2] = leadingSpace.length
+            leadingSpace.forEachIndexed { idx, ch -> this[3 + idx] = ch.code }
+            this[3 + leadingSpace.length] = 1
+            this[4 + leadingSpace.length] = 560
+        }
+        assertEquals(null, decodeIrProfileOutput(badPacked))
+    }
+
+    @Test
+    fun `encodeManualSignalWith validates bridge state and packed timings`() {
+        val result = encodeManualSignalWith(
+            protocol = ManualProtocol.SAMSUNG32,
+            carrierHz = 38_000,
+            address = 0x07,
+            command = 0x02,
+            rawTimingsUs = intArrayOf(),
+            loadLibrary = {},
+            readAbiVersion = { 1 },
+            encodeNative = { proto, carrier, _, _, _ ->
+                assertEquals(ManualProtocol.SAMSUNG32.nativeId, proto)
+                intArrayOf(carrier, 3, 4_480, 4_480, 560)
+            },
+        )
+        assertTrue(result is NativeEncodeResult.Ready)
+        val ready = result as NativeEncodeResult.Ready
+        assertEquals(38_000, ready.frame.carrierHz)
+        assertEquals(listOf(4_480, 4_480, 560), ready.frame.copyTimingsUs().toList())
+    }
+
+    @Test
+    fun `encodeAcStateWith unpacks packet word and timings or rejects invalid outputs`() {
+        val valid = encodeAcStateWith(
+            protocol = AcProtocol.LG_28BIT,
+            state = DesiredAcState(deviceId = 1L, powerOn = true, temperatureC = 24, mode = AcMode.COOL, fanSpeed = AcFanSpeed.MEDIUM),
+            loadLibrary = {},
+            readAbiVersion = { 1 },
+            encodeNative = { _, _, _, _, _, _ ->
+                intArrayOf(38_000, 0x880_092B, 3, 8_500, 4_250, 550)
+            },
+        )
+        assertTrue(valid is NativeEncodeResult.Ready)
+        assertEquals(0x880_092B, (valid as NativeEncodeResult.Ready).packetWord)
+
+        val corrupted = encodeAcStateWith(
+            protocol = AcProtocol.LG_28BIT,
+            state = DesiredAcState(deviceId = 1L),
+            loadLibrary = {},
+            readAbiVersion = { 1 },
+            encodeNative = { _, _, _, _, _, _ -> intArrayOf(38_000, 0) },
+        )
+        assertEquals(NativeEncodeResult.Rejected, corrupted)
+    }
+}
