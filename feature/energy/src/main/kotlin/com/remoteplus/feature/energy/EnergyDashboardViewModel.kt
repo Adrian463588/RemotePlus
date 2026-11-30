@@ -29,6 +29,8 @@ data class EnergyDeviceRow(
 data class EnergyDashboardUiState(
     val isLoading: Boolean = true,
     val selectedPeriod: EnergyPeriod = EnergyPeriod.DAY,
+    val periodOffset: Int = 0,
+    val periodLabel: String = "Today",
     val tariffIdrPerKwh: Double = 1444.70,
     val activeHomeName: String = "My Smart Home",
     val summary: EnergyDashboardSummary = EnergyDashboardSummary(
@@ -53,6 +55,7 @@ class EnergyDashboardViewModel(
     private val dispatcher: UniversalDeviceDispatcher,
 ) : ViewModel() {
     private val selectedPeriod = MutableStateFlow(EnergyPeriod.DAY)
+    private val periodOffset = MutableStateFlow(0)
     private val refreshTick = MutableStateFlow(0L)
     private val isRefreshing = MutableStateFlow(false)
     private val statusBanner = MutableStateFlow<String?>(null)
@@ -72,13 +75,27 @@ class EnergyDashboardViewModel(
         Triple(activeHome?.name ?: "My Smart Home", homeDevices to states, prefs.tariffIdrPerKwh)
     }
 
-    val uiState: StateFlow<EnergyDashboardUiState> = combine(
-        repoInputs,
+    private val controlInputs = combine(
         selectedPeriod,
+        periodOffset,
         refreshTick,
         isRefreshing,
         statusBanner,
-    ) { (homeName, devStatePair, tariff), period, _, refreshing, banner ->
+    ) { period, offset, _, refreshing, banner ->
+        EnergyControlSnapshot(period, offset, refreshing, banner)
+    }
+
+    private data class EnergyControlSnapshot(
+        val period: EnergyPeriod,
+        val offset: Int,
+        val refreshing: Boolean,
+        val banner: String?,
+    )
+
+    val uiState: StateFlow<EnergyDashboardUiState> = combine(
+        repoInputs,
+        controlInputs,
+    ) { (homeName, devStatePair, tariff), ctrl ->
         val (devices, states) = devStatePair
         val stateMap = states.associateBy { it.deviceId }
         val metered = devices.filter { dev ->
@@ -87,24 +104,29 @@ class EnergyDashboardViewModel(
                 stateMap[dev.id]?.activePowerW != null
         }
         val zone = ZoneId.systemDefault()
-        val homeSummary = energyEngine.computeHomeSummary(metered, period, tariff, zone)
+        val period = ctrl.period
+        val offset = ctrl.offset
+        val homeSummary = energyEngine.computeHomeSummary(metered, period, tariff, zone, periodOffset = offset)
+        val periodTitle = energyEngine.formatPeriodLabel(period, periodOffset = offset, zoneId = zone)
         val rows = metered.map { dev ->
             EnergyDeviceRow(
                 device = dev,
                 state = stateMap[dev.id],
-                summary = energyEngine.computeDeviceSummary(dev.id, period, tariff, zone),
+                summary = energyEngine.computeDeviceSummary(dev.id, period, tariff, zone, periodOffset = offset),
             )
         }.sortedByDescending { it.summary.totalKwh }
 
         EnergyDashboardUiState(
             isLoading = false,
             selectedPeriod = period,
+            periodOffset = offset,
+            periodLabel = periodTitle,
             tariffIdrPerKwh = tariff,
             activeHomeName = homeName,
             summary = homeSummary,
             meteredDevices = rows,
-            isRefreshing = refreshing,
-            statusBanner = banner,
+            isRefreshing = ctrl.refreshing,
+            statusBanner = ctrl.banner,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -114,6 +136,17 @@ class EnergyDashboardViewModel(
 
     fun selectPeriod(period: EnergyPeriod) {
         selectedPeriod.value = period
+        periodOffset.value = 0
+    }
+
+    fun previousPeriod() {
+        periodOffset.value = periodOffset.value - 1
+    }
+
+    fun nextPeriod() {
+        if (periodOffset.value < 0) {
+            periodOffset.value = periodOffset.value + 1
+        }
     }
 
     fun refreshAllMeters() {

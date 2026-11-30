@@ -11,8 +11,10 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.remoteplus.core.database.AppPreferencesRepository
 import com.remoteplus.core.database.createDeviceRepository
 import com.remoteplus.core.database.createSmartHomeRepository
+import kotlinx.coroutines.flow.first
 import com.remoteplus.core.iot.adapters.HomeAssistantLocalTransport
 import com.remoteplus.core.iot.adapters.MqttLocalTransport
 import com.remoteplus.core.iot.energy.EnergyEngine
@@ -21,6 +23,7 @@ import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
 import com.remoteplus.core.iot.tuya.TuyaLanTransport
 import com.remoteplus.core.model.AutomationRule
 import com.remoteplus.core.model.AutomationRuleType
+import com.remoteplus.core.model.SolarEvent
 import com.remoteplus.core.remote.AndroidIrTransport
 import com.remoteplus.core.remote.IrDispatcher
 import com.remoteplus.core.remote.UniversalDeviceCatalog
@@ -47,10 +50,20 @@ class AutomationScheduler(context: Context) {
         }
     }
 
-    fun syncSchedules(rules: List<AutomationRule>) {
+    fun syncSchedules(
+        rules: List<AutomationRule>,
+        latitude: Double = -6.2088,
+        longitude: Double = 106.8456,
+    ) {
         val alarmManager = appContext.getSystemService(AlarmManager::class.java)
         for (rule in rules) {
-            if (rule.ruleType != AutomationRuleType.SCHEDULE && rule.ruleType != AutomationRuleType.COUNTDOWN && rule.ruleType != AutomationRuleType.AUTO_OFF) {
+            if (rule.ruleType != AutomationRuleType.SCHEDULE &&
+                rule.ruleType != AutomationRuleType.COUNTDOWN &&
+                rule.ruleType != AutomationRuleType.AUTO_OFF &&
+                rule.ruleType != AutomationRuleType.CIRCULATE &&
+                rule.ruleType != AutomationRuleType.RANDOM &&
+                rule.ruleType != AutomationRuleType.ASTRONOMICAL
+            ) {
                 continue
             }
             val pendingIntent = buildRulePendingIntent(rule.id)
@@ -58,7 +71,7 @@ class AutomationScheduler(context: Context) {
                 alarmManager?.cancel(pendingIntent)
                 continue
             }
-            val nextTriggerMs = computeNextTriggerEpochMs(rule) ?: continue
+            val nextTriggerMs = computeNextTriggerEpochMs(rule, latitude = latitude, longitude = longitude) ?: continue
             if (alarmManager != null) {
                 try {
                     if (canScheduleExactAlarms()) {
@@ -81,19 +94,49 @@ class AutomationScheduler(context: Context) {
         )
     }
 
-    fun computeNextTriggerEpochMs(rule: AutomationRule, nowZdt: ZonedDateTime = ZonedDateTime.now()): Long? {
-        if (rule.ruleType == AutomationRuleType.COUNTDOWN || rule.ruleType == AutomationRuleType.AUTO_OFF) {
+    fun computeNextTriggerEpochMs(
+        rule: AutomationRule,
+        nowZdt: ZonedDateTime = ZonedDateTime.now(),
+        latitude: Double = -6.2088,
+        longitude: Double = 106.8456,
+    ): Long? {
+        if (rule.ruleType == AutomationRuleType.COUNTDOWN) {
             val mins = rule.durationMinutes.coerceAtLeast(1)
             return nowZdt.plusMinutes(mins.toLong()).toInstant().toEpochMilli()
+        }
+        if (rule.ruleType == AutomationRuleType.AUTO_OFF) {
+            val secs = rule.inchingSeconds.coerceAtLeast(2)
+            return nowZdt.plusSeconds(secs.toLong()).toInstant().toEpochMilli()
+        }
+        if (rule.ruleType == AutomationRuleType.CIRCULATE) {
+            val cycleMin = (rule.circulateOnMinutes + rule.circulateOffMinutes).coerceAtLeast(2)
+            return nowZdt.plusMinutes(cycleMin.toLong()).toInstant().toEpochMilli()
         }
         val zone = runCatching { ZoneId.of(rule.timezoneId) }.getOrDefault(ZoneId.systemDefault())
         val base = nowZdt.withZoneSameInstant(zone)
         for (dayOffset in 0..7) {
-            val candidate = base.plusDays(dayOffset.toLong())
-                .withHour(rule.hour.coerceIn(0, 23))
-                .withMinute(rule.minute.coerceIn(0, 59))
-                .withSecond(0)
-                .withNano(0)
+            val targetDate = base.toLocalDate().plusDays(dayOffset.toLong())
+            val candidate = when (rule.ruleType) {
+                AutomationRuleType.ASTRONOMICAL -> {
+                    val ev = rule.solarEvent ?: SolarEvent.SUNSET
+                    val solarTime = SolarCalculator.computeSolarTime(targetDate, latitude, longitude, zone, ev) ?: continue
+                    ZonedDateTime.of(targetDate, solarTime, zone).plusMinutes(rule.solarOffsetMinutes.toLong())
+                }
+                AutomationRuleType.RANDOM -> {
+                    val startMin = rule.hour.coerceIn(0, 23) * 60 + rule.minute.coerceIn(0, 59)
+                    val endMin = rule.endHour.coerceIn(0, 23) * 60 + rule.endMinute.coerceIn(0, 59)
+                    val span = if (endMin >= startMin) (endMin - startMin).coerceAtLeast(1) else ((1440 - startMin) + endMin).coerceAtLeast(1)
+                    val seed = (rule.id * 6364136223846793005L) xor (targetDate.toEpochDay() * 1442695040888963407L)
+                    val jitter = kotlin.random.Random(seed).nextInt(span)
+                    ZonedDateTime.of(targetDate, java.time.LocalTime.of(rule.hour.coerceIn(0, 23), rule.minute.coerceIn(0, 59)), zone)
+                        .plusMinutes(jitter.toLong())
+                }
+                else -> base.plusDays(dayOffset.toLong())
+                    .withHour(rule.hour.coerceIn(0, 23))
+                    .withMinute(rule.minute.coerceIn(0, 59))
+                    .withSecond(0)
+                    .withNano(0)
+            }
             if (!candidate.isAfter(base)) continue
             val bit = 1 shl (candidate.dayOfWeek.value - 1)
             if ((rule.daysOfWeekMask and bit) != 0) {
@@ -158,10 +201,15 @@ class AutomationAlarmReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val repo = createSmartHomeRepository(context)
+                val prefs = runCatching { AppPreferencesRepository(context).preferences.first() }.getOrNull()
                 val rule = repo.getAutomationRule(ruleId) ?: return@launch
                 val engine = BackgroundAutomationRunner.buildEngine(context)
                 engine.evaluateScheduleRule(rule, scheduledAt)
-                AutomationScheduler(context).syncSchedules(repo.listAutomationRules())
+                AutomationScheduler(context).syncSchedules(
+                    rules = repo.listAutomationRules(),
+                    latitude = prefs?.solarLatitude ?: -6.2088,
+                    longitude = prefs?.solarLongitude ?: 106.8456,
+                )
             } finally {
                 pending.finish()
             }
@@ -182,7 +230,12 @@ class BootReconcileReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val repo = createSmartHomeRepository(context)
-                AutomationScheduler(context).syncSchedules(repo.listAutomationRules())
+                val prefs = runCatching { AppPreferencesRepository(context).preferences.first() }.getOrNull()
+                AutomationScheduler(context).syncSchedules(
+                    rules = repo.listAutomationRules(),
+                    latitude = prefs?.solarLatitude ?: -6.2088,
+                    longitude = prefs?.solarLongitude ?: 106.8456,
+                )
             } finally {
                 pending.finish()
             }
@@ -196,7 +249,12 @@ class AutomationReconcileWorker(
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         val repo = createSmartHomeRepository(applicationContext)
-        AutomationScheduler(applicationContext).syncSchedules(repo.listAutomationRules())
+        val prefs = runCatching { AppPreferencesRepository(applicationContext).preferences.first() }.getOrNull()
+        AutomationScheduler(applicationContext).syncSchedules(
+            rules = repo.listAutomationRules(),
+            latitude = prefs?.solarLatitude ?: -6.2088,
+            longitude = prefs?.solarLongitude ?: 106.8456,
+        )
         return Result.success()
     }
 }

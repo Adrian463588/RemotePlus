@@ -20,12 +20,17 @@ class Sprint03EndToEndAndroidTest {
 
     @Test
     fun noStartupMicrophonePermissionAndFiveTabSmartHomeNavigationEndToEnd() {
-        // UX-01: RECORD_AUDIO must never be granted or prompted automatically on cold startup.
+        // UX-01 / PRIV-01: RECORD_AUDIO & CAMERA must never be granted or prompted automatically on cold startup.
         val initialMic = ContextCompat.checkSelfPermission(
             compose.activity,
             android.Manifest.permission.RECORD_AUDIO,
         )
         assertTrue(initialMic == PackageManager.PERMISSION_DENIED)
+        val initialCam = ContextCompat.checkSelfPermission(
+            compose.activity,
+            android.Manifest.permission.CAMERA,
+        )
+        assertTrue(initialCam == PackageManager.PERMISSION_DENIED)
 
         // 1. Navigate to Energy tab & verify local Energy Monitor dashboard
         compose.onNodeWithText("Energy").performClick()
@@ -68,9 +73,10 @@ class Sprint03EndToEndAndroidTest {
         val irLabBack = compose.activity.getString(com.remoteplus.feature.devices.R.string.ir_lab_back)
         compose.onNodeWithText(irLabBack).performScrollTo().performClick()
 
-        // 6. Navigate back to Home -> Add Device -> verify Wi-Fi / LAN & IR + Manual IR Lab CTA
+        // 6. Navigate back to Home -> + Add -> Add Device -> verify Wi-Fi / LAN & IR + Manual IR Lab CTA
         compose.onNodeWithText("Home").performClick()
         compose.onNodeWithText("+ Add").performClick()
+        compose.onNodeWithText("Add Device").performClick()
         compose.onNodeWithText("Wi-Fi / LAN").performClick()
         compose.onNodeWithText("Scan Local Network").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Infrared").performClick()

@@ -2,6 +2,7 @@ package com.remoteplus.core.designsystem
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,6 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -130,6 +136,8 @@ fun EnergyBarChart(
     buckets: List<EnergyBucket>,
     emptyMessage: String,
     modifier: Modifier = Modifier,
+    selectedIndex: Int? = null,
+    onSelectBucket: ((Int) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -151,16 +159,37 @@ fun EnergyBarChart(
                 )
             } else {
                 val displayBuckets = buckets.takeLast(12)
+                val activeIdx = (selectedIndex ?: displayBuckets.lastIndex).coerceIn(0, displayBuckets.lastIndex)
+                val selectedBucket = displayBuckets[activeIdx]
                 val maxKwh = (displayBuckets.maxOfOrNull { it.energyKwh } ?: 0.0).coerceAtLeast(0.001)
                 val barColor = colors.primaryContainer
                 val highlightColor = colors.primary
                 val baseline = colors.outline
+                Text(
+                    text = "${selectedBucket.label} · ${"%.3f".format(selectedBucket.energyKwh)} kWh · Peak ${"%.1f".format(selectedBucket.peakPowerW)} W",
+                    style = typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.primary,
+                )
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(128.dp)
+                        .let { base ->
+                            if (onSelectBucket != null) {
+                                base.pointerInput(displayBuckets) {
+                                    detectTapGestures { offset ->
+                                        val slotW = size.width / displayBuckets.size.toFloat()
+                                        val tapped = (offset.x / slotW).toInt().coerceIn(0, displayBuckets.lastIndex)
+                                        onSelectBucket(tapped)
+                                    }
+                                }
+                            } else {
+                                base
+                            }
+                        }
                         .semantics {
-                            contentDescription = "Energy bar chart across ${displayBuckets.size} periods, peak ${"%.3f".format(maxKwh)} kWh"
+                            contentDescription = "Energy bar chart across ${displayBuckets.size} periods, selected ${selectedBucket.label} ${"%.3f".format(selectedBucket.energyKwh)} kWh"
                         },
                 ) {
                     val slotW = size.width / displayBuckets.size.toFloat()
@@ -172,7 +201,7 @@ fun EnergyBarChart(
                         val barH = (bottomY * 0.88f * ratio).coerceAtLeast(if (b.energyKwh > 0.0) 4f else 1.5f)
                         val x = idx * slotW + (slotW - barW) / 2f
                         drawRoundRect(
-                            color = if (idx == displayBuckets.lastIndex) highlightColor else barColor,
+                            color = if (idx == activeIdx) highlightColor else barColor,
                             topLeft = Offset(x, bottomY - barH),
                             size = Size(barW, barH),
                             cornerRadius = CornerRadius(6f, 6f),
@@ -201,6 +230,67 @@ fun EnergyBarChart(
                         style = typography.labelSmall,
                         color = colors.onSurfaceVariant,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TelemetryTrendChart(
+    points: List<Pair<Long, Double>>,
+    unit: String = "W",
+    emptyMessage: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outline),
+    ) {
+        Column(
+            modifier = Modifier.padding(RemotePlusLayout.space16),
+            verticalArrangement = Arrangement.spacedBy(RemotePlusLayout.space8),
+        ) {
+            if (points.size < 2) {
+                Text(
+                    text = emptyMessage,
+                    style = typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+            } else {
+                val minVal = points.minOf { it.second }
+                val maxVal = points.maxOf { it.second }
+                val span = (maxVal - minVal).coerceAtLeast(1.0)
+                val lineColor = colors.primary
+                val baseline = colors.outline
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Min ${"%.1f".format(minVal)} $unit", style = typography.labelSmall, color = colors.onSurfaceVariant)
+                    Text("Peak ${"%.1f".format(maxVal)} $unit", style = typography.labelSmall, color = colors.primary)
+                }
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp)
+                        .semantics {
+                            contentDescription = "Operation telemetry trend chart across ${points.size} points, min ${"%.1f".format(minVal)} $unit, peak ${"%.1f".format(maxVal)} $unit"
+                        },
+                ) {
+                    val bottomY = size.height - 6f
+                    val topY = 8f
+                    drawLine(baseline, Offset(0f, bottomY), Offset(size.width, bottomY), strokeWidth = 1f)
+                    val path = Path()
+                    val stepX = size.width / (points.size - 1).coerceAtLeast(1).toFloat()
+                    points.forEachIndexed { idx, (_, v) ->
+                        val x = idx * stepX
+                        val norm = ((v - minVal) / span).toFloat().coerceIn(0f, 1f)
+                        val y = bottomY - (bottomY - topY) * norm
+                        if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(path, color = lineColor, style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
             }
         }

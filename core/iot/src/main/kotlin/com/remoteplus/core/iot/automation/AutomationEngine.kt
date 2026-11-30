@@ -2,9 +2,13 @@ package com.remoteplus.core.iot.automation
 
 import com.remoteplus.core.database.SmartHomeRepository
 import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
+import com.remoteplus.core.model.AutomationAction
+import com.remoteplus.core.model.AutomationCondition
+import com.remoteplus.core.model.AutomationConditionType
 import com.remoteplus.core.model.AutomationRule
 import com.remoteplus.core.model.AutomationRuleType
 import com.remoteplus.core.model.CommandSource
+import com.remoteplus.core.model.ConditionLogic
 import com.remoteplus.core.model.ExecutionLog
 import com.remoteplus.core.model.MissedRunPolicy
 import com.remoteplus.core.model.SmartDevice
@@ -13,9 +17,14 @@ import com.remoteplus.core.model.UniversalActionType
 import com.remoteplus.core.model.UniversalCommand
 import com.remoteplus.core.model.UniversalDispatchStatus
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import kotlin.random.Random
+import kotlinx.coroutines.delay
 
 /**
  * Deterministic automation and scene runner.
@@ -30,24 +39,16 @@ class AutomationEngine(
     private val lowPowerStartedAtMs = ConcurrentHashMap<Long, Long>()
     private val ruleLastTriggeredMs = ConcurrentHashMap<Long, Long>()
 
-    suspend fun runScene(sceneId: Long): List<String> {
+    suspend fun runScene(sceneId: Long, recursionDepth: Int = 0): List<String> {
+        if (recursionDepth > MAX_SCENE_DEPTH) {
+            return listOf("Scene recursion guard blocked nested chain (> $MAX_SCENE_DEPTH)")
+        }
         val scene = smartRepo.getScene(sceneId) ?: return listOf("Scene not found")
         val now = clockMs()
         val execId = "scene-${scene.id}-$now-${UUID.randomUUID()}"
         val outcomes = mutableListOf<String>()
         for ((idx, action) in scene.actions.withIndex()) {
-            val res = dispatcher.dispatch(
-                UniversalCommand(
-                    requestId = "$execId-$idx",
-                    targetUniversalId = action.targetUniversalId,
-                    action = action.action,
-                    source = CommandSource.SCENE,
-                    intParam = action.intParam,
-                    strParam = action.strParam,
-                    confirmHighRisk = true,
-                ),
-            )
-            outcomes += "${action.targetDisplayName}: ${res.status.name} (${res.message})"
+            outcomes += executeSingleAction(execId, idx, action, CommandSource.SCENE, now, recursionDepth)
         }
         smartRepo.saveScene(scene.copy(lastTriggeredEpochMs = now))
         smartRepo.recordExecutionLog(
@@ -56,7 +57,7 @@ class AutomationEngine(
                 source = CommandSource.SCENE.name,
                 targetSummary = scene.name,
                 actionSummary = "${scene.actions.size} step(s)",
-                status = if (outcomes.any { it.contains("CONFIRMED") || it.contains("ACKNOWLEDGED") || it.contains("SENT_UNVERIFIED") }) {
+                status = if (outcomes.any { it.contains("CONFIRMED") || it.contains("ACKNOWLEDGED") || it.contains("SENT_UNVERIFIED") || it.contains("EXECUTED") }) {
                     "EXECUTED"
                 } else {
                     "BLOCKED_OR_FAILED"
@@ -104,29 +105,39 @@ class AutomationEngine(
         if (lastRun > 0L && (nowEpochMs - lastRun) < rule.cooldownSeconds * 1000L) {
             return "COOLDOWN_SKIPPED"
         }
+
+        if (rule.conditions.isNotEmpty() && !evaluateConditions(rule, nowEpochMs, zone)) {
+            smartRepo.recordExecutionLog(
+                ExecutionLog(
+                    executionId = executionId,
+                    source = CommandSource.AUTOMATION_SCHEDULE.name,
+                    targetSummary = rule.name,
+                    actionSummary = rule.ruleType.name,
+                    status = "CONDITIONS_NOT_MET",
+                    detail = "Skipped because ${rule.conditionLogic.labelEn} was false.",
+                    timestampEpochMs = nowEpochMs,
+                ),
+            )
+            smartRepo.saveAutomationRule(rule.copy(lastRunEpochMs = nowEpochMs, lastOutcome = "Conditions not met"))
+            return "CONDITIONS_NOT_MET"
+        }
+
         ruleLastTriggeredMs[rule.id] = nowEpochMs
 
         val details = mutableListOf<String>()
         var successCount = 0
         for ((idx, action) in rule.actions.withIndex()) {
-            val res = dispatcher.dispatch(
-                UniversalCommand(
-                    requestId = "$executionId-$idx",
-                    targetUniversalId = action.targetUniversalId,
-                    action = action.action,
-                    source = CommandSource.AUTOMATION_SCHEDULE,
-                    intParam = action.intParam,
-                    strParam = action.strParam,
-                    confirmHighRisk = true,
-                ),
-            )
-            if (res.status == UniversalDispatchStatus.CONFIRMED ||
-                res.status == UniversalDispatchStatus.ACKNOWLEDGED ||
-                res.status == UniversalDispatchStatus.SENT_UNVERIFIED
+            val outcome = executeSingleAction(executionId, idx, action, CommandSource.AUTOMATION_SCHEDULE, nowEpochMs, 0)
+            if (outcome.contains("CONFIRMED") ||
+                outcome.contains("ACKNOWLEDGED") ||
+                outcome.contains("SENT_UNVERIFIED") ||
+                outcome.contains("NOTIFIED") ||
+                outcome.contains("DELAY") ||
+                outcome.contains("SCENE_OK")
             ) {
                 successCount++
             }
-            details += "${action.targetDisplayName}:${res.status.name}"
+            details += outcome
         }
 
         val outcomeSummary = "$successCount/${rule.actions.size} succeeded (${details.joinToString(", ")})"
@@ -232,7 +243,164 @@ class AutomationEngine(
         return triggered
     }
 
+    private suspend fun executeSingleAction(
+        execId: String,
+        idx: Int,
+        action: AutomationAction,
+        source: CommandSource,
+        nowEpochMs: Long,
+        recursionDepth: Int,
+    ): String {
+        return when (action.action) {
+            UniversalActionType.DELAY_SECONDS -> {
+                val secs = (action.intParam ?: 5).coerceIn(1, 60)
+                delay(secs * 1_000L)
+                "DELAY:${secs}s"
+            }
+            UniversalActionType.SEND_LOCAL_NOTIFICATION -> {
+                val note = action.strParam?.takeIf { it.isNotBlank() } ?: action.targetDisplayName
+                smartRepo.recordExecutionLog(
+                    ExecutionLog(
+                        executionId = "$execId-notify-$idx",
+                        source = source.name,
+                        targetSummary = action.targetDisplayName,
+                        actionSummary = "LOCAL_NOTIFICATION",
+                        status = "NOTIFIED",
+                        detail = note,
+                        timestampEpochMs = nowEpochMs,
+                    ),
+                )
+                "NOTIFIED:$note"
+            }
+            UniversalActionType.TRIGGER_SCENE -> {
+                val sid = action.targetUniversalId.removePrefix("scene:").toLongOrNull()
+                    ?: return "${action.targetDisplayName}:INVALID_SCENE"
+                val sub = runScene(sid, recursionDepth + 1)
+                "SCENE_OK(${sub.size})"
+            }
+            else -> {
+                val res = dispatcher.dispatch(
+                    UniversalCommand(
+                        requestId = "$execId-$idx",
+                        targetUniversalId = action.targetUniversalId,
+                        action = action.action,
+                        source = source,
+                        intParam = action.intParam,
+                        strParam = action.strParam,
+                        confirmHighRisk = action.allowWhenLocked || source == CommandSource.SCENE || source == CommandSource.AUTOMATION_SCHEDULE,
+                    ),
+                )
+                "${action.targetDisplayName}:${res.status.name}"
+            }
+        }
+    }
+
+    suspend fun evaluateConditions(
+        rule: AutomationRule,
+        nowEpochMs: Long = clockMs(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (rule.conditions.isEmpty()) return true
+        val results = rule.conditions.map { evaluateSingleCondition(it, nowEpochMs, zone) }
+        return if (rule.conditionLogic == ConditionLogic.ALL_AND) {
+            results.all { it }
+        } else {
+            results.any { it }
+        }
+    }
+
+    private suspend fun evaluateSingleCondition(
+        c: AutomationCondition,
+        nowEpochMs: Long,
+        zone: ZoneId,
+    ): Boolean {
+        return when (c.type) {
+            AutomationConditionType.TIME_WINDOW -> {
+                val zdt = Instant.ofEpochMilli(nowEpochMs).atZone(zone)
+                val nowMin = zdt.hour * 60 + zdt.minute
+                val start = c.timeStartMinutes.coerceIn(0, 1439)
+                val end = c.timeEndMinutes.coerceIn(0, 1439)
+                if (start <= end) {
+                    nowMin in start..end
+                } else {
+                    nowMin >= start || nowMin <= end
+                }
+            }
+            AutomationConditionType.DEVICE_STATE -> {
+                val devId = c.deviceUniversalId.removePrefix("iot:").toLongOrNull() ?: return false
+                val st = smartRepo.getIotDeviceState(devId) ?: return false
+                st.online && st.powerOn == (c.expectedPowerOn ?: true)
+            }
+            AutomationConditionType.POWER_BELOW -> {
+                val devId = c.deviceUniversalId.removePrefix("iot:").toLongOrNull() ?: return false
+                val w = smartRepo.getIotDeviceState(devId)?.activePowerW ?: return false
+                w < (c.thresholdValue ?: Double.MAX_VALUE)
+            }
+            AutomationConditionType.POWER_ABOVE -> {
+                val devId = c.deviceUniversalId.removePrefix("iot:").toLongOrNull() ?: return false
+                val w = smartRepo.getIotDeviceState(devId)?.activePowerW ?: return false
+                w > (c.thresholdValue ?: 0.0)
+            }
+            AutomationConditionType.TEMP_ABOVE -> {
+                val devId = c.deviceUniversalId.removePrefix("iot:").toLongOrNull() ?: return false
+                val temp = smartRepo.getIotDeviceState(devId)?.temperatureC ?: return false
+                temp > (c.thresholdValue ?: 0.0)
+            }
+            AutomationConditionType.TEMP_BELOW -> {
+                val devId = c.deviceUniversalId.removePrefix("iot:").toLongOrNull() ?: return false
+                val temp = smartRepo.getIotDeviceState(devId)?.temperatureC ?: return false
+                temp < (c.thresholdValue ?: 100.0)
+            }
+        }
+    }
+
     private companion object {
         const val MAX_ON_SCHEDULE_LAG_MS = 15 * 60_000L
+        const val MAX_SCENE_DEPTH = 2
+
+        fun deterministicSeededMinutes(ruleId: Long, dayEpoch: Long, spanMin: Int): Int {
+            val seed = (ruleId * 6364136223846793005L) xor (dayEpoch * 1442695040888963407L)
+            return Random(seed).nextInt(spanMin.coerceAtLeast(1))
+        }
+    }
+
+    fun computeRandomScheduledTime(rule: AutomationRule, date: LocalDate, zone: ZoneId): ZonedDateTime {
+        val startMin = (rule.hour.coerceIn(0, 23) * 60) + rule.minute.coerceIn(0, 59)
+        val endMinRaw = (rule.endHour.coerceIn(0, 23) * 60) + rule.endMinute.coerceIn(0, 59)
+        val span = if (endMinRaw >= startMin) (endMinRaw - startMin).coerceAtLeast(1) else ((1440 - startMin) + endMinRaw).coerceAtLeast(1)
+        val jitterOffset = deterministicSeededMinutes(rule.id, date.toEpochDay(), span)
+        val chosenMin = (startMin + jitterOffset) % 1440
+        val dayDelta = if (startMin + jitterOffset >= 1440) 1L else 0L
+        return ZonedDateTime.of(
+            date.plusDays(dayDelta),
+            java.time.LocalTime.of(chosenMin / 60, chosenMin % 60),
+            zone,
+        )
+    }
+
+    fun detectRuleConflicts(candidate: AutomationRule, existing: List<AutomationRule>): List<String> {
+        val warnings = mutableListOf<String>()
+        for (other in existing) {
+            if (other.id == candidate.id && other.id > 0L) continue
+            if (!other.enabled) continue
+            if ((candidate.daysOfWeekMask and other.daysOfWeekMask) == 0) continue
+            if (candidate.ruleType == AutomationRuleType.SCHEDULE && other.ruleType == AutomationRuleType.SCHEDULE) {
+                val cMin = candidate.hour * 60 + candidate.minute
+                val oMin = other.hour * 60 + other.minute
+                if (abs(cMin - oMin) <= 2) {
+                    for (ca in candidate.actions) {
+                        for (oa in other.actions) {
+                            if (ca.targetUniversalId == oa.targetUniversalId &&
+                                ((ca.action == UniversalActionType.POWER_ON && oa.action == UniversalActionType.POWER_OFF) ||
+                                    (ca.action == UniversalActionType.POWER_OFF && oa.action == UniversalActionType.POWER_ON))
+                            ) {
+                                warnings += "Conflicts with '${other.name}' (${"%02d:%02d".format(other.hour, other.minute)}) on ${ca.targetDisplayName}."
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return warnings
     }
 }

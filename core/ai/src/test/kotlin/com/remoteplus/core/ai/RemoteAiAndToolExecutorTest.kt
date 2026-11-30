@@ -8,6 +8,7 @@ import com.remoteplus.core.iot.transport.DeviceTransport
 import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
 import com.remoteplus.core.model.AcProtocol
 import com.remoteplus.core.model.AutomationRule
+import com.remoteplus.core.model.AutomationRuleType
 import com.remoteplus.core.model.CarrierRange
 import com.remoteplus.core.model.CommandReceipt
 import com.remoteplus.core.model.CustomProfile
@@ -27,6 +28,8 @@ import com.remoteplus.core.model.SmartDevice
 import com.remoteplus.core.model.SmartDeviceState
 import com.remoteplus.core.model.StateConfirmationSource
 import com.remoteplus.core.model.TransportType
+import com.remoteplus.core.model.TuyaDpsProfile
+import com.remoteplus.core.model.UniversalActionType
 import com.remoteplus.core.model.UniversalCommand
 import com.remoteplus.core.model.UniversalDispatchResult
 import com.remoteplus.core.model.UniversalDispatchStatus
@@ -467,5 +470,92 @@ class RemoteAiAndToolExecutorTest {
         val heaterConfirmed = executor.executeControlDevice("""{"device_name":"Bath Heater","action":"temp_up","confirm_risk":true}""")
         assertEquals("DISPATCHED", heaterConfirmed.status)
         assertEquals(2, transport.transmitted.size)
+    }
+
+    @Test
+    fun `smart pump high risk gate new tuya tools and verified energy clear work end to end`() = runTest {
+        val devRepo = InMemoryAiRepo(emptyList())
+        val irTransport = FakeTransport()
+        val now = 1_735_000_000_000L
+        val pump = SmartDevice(
+            id = 201L,
+            externalId = "tuya-pump-201",
+            name = "Pompa Taman",
+            room = "Garden",
+            brand = "Tuya",
+            model = "Pump-20A",
+            category = DeviceCategory.SMART_PUMP,
+            transportType = TransportType.TUYA_LAN,
+            dpsProfile = TuyaDpsProfile.TUYA_PUMP_PLUG,
+            capabilities = TuyaDpsProfile.TUYA_PUMP_PLUG.capabilities,
+            isHighRiskLoad = true,
+        )
+        val stateMap = linkedMapOf(
+            pump.id to SmartDeviceState(pump.id, online = true, powerOn = false, confirmationSource = StateConfirmationSource.READBACK_CONFIRMED, lastSeenEpochMs = now),
+        )
+        val samples = mutableListOf(
+            EnergySample(deviceId = pump.id, sourceKey = "p1", timestampEpochMs = now - 600_000L, powerW = 450.0, voltageV = 220.0, currentMa = 2000.0, cumulativeKwh = 1.0, isMeasuredCumulative = true),
+        )
+        val rules = listOf(
+            AutomationRule(id = 1L, name = "Garden Pump Off", ruleType = AutomationRuleType.AUTO_OFF, hour = 7, minute = 0, inchingSeconds = 120),
+        )
+        val fakeSmartRepo = object : SmartHomeRepository {
+            override fun observeIotDevices(): Flow<List<SmartDevice>> = flowOf(listOf(pump))
+            override suspend fun getIotDevice(id: Long): SmartDevice? = if (id == pump.id) pump else null
+            override suspend fun getIotDeviceState(deviceId: Long): SmartDeviceState? = stateMap[deviceId]
+            override suspend fun saveIotDeviceState(state: SmartDeviceState) { stateMap[state.deviceId] = state }
+            override suspend fun listAutomationRules(): List<AutomationRule> = rules
+            override suspend fun clearEnergyForDevice(deviceId: Long) { samples.removeAll { it.deviceId == deviceId } }
+            override suspend fun countEnergySamples(deviceId: Long): Int = samples.count { it.deviceId == deviceId }
+            override suspend fun recordExecutionLog(log: ExecutionLog): Boolean = true
+        }
+        val mockTransport = object : DeviceTransport {
+            override val transportType: TransportType = TransportType.TUYA_LAN
+            override suspend fun readState(device: SmartDevice, previousState: SmartDeviceState?): Result<SmartDeviceState> = Result.success(stateMap[device.id]!!)
+            override suspend fun execute(device: SmartDevice, command: UniversalCommand, previousState: SmartDeviceState?): UniversalDispatchResult =
+                UniversalDispatchResult(UniversalDispatchStatus.CONFIRMED, "OK", device.universalId, device.name, stateMap[device.id]!!.copy(powerOn = command.action == UniversalActionType.POWER_ON))
+        }
+        val energyEngine = EnergyEngine(fakeSmartRepo, clockMs = { now })
+        val uniDispatcher = UniversalDeviceDispatcher(
+            smartRepo = fakeSmartRepo,
+            deviceRepo = devRepo,
+            irCatalog = UniversalDeviceCatalog(readAssetBytes = { null }),
+            irDispatcher = IrDispatcher(irTransport),
+            energyEngine = energyEngine,
+            transports = listOf(mockTransport),
+            clockMs = { now },
+        )
+        val executor = RemoteToolExecutor(
+            repository = devRepo,
+            catalog = UniversalDeviceCatalog(readAssetBytes = { null }),
+            dispatcher = IrDispatcher(irTransport),
+            smartRepo = fakeSmartRepo,
+            universalDispatcher = uniDispatcher,
+            energyEngine = energyEngine,
+            clockMs = { now },
+        )
+
+        val pumpWarn = executor.executeControlDevice("""{"device_name":"Pompa Taman","power_on":true}""")
+        assertEquals("CONFIRMATION_REQUIRED", pumpWarn.status)
+
+        val pumpOk = executor.executeControlDevice("""{"device_name":"Pompa Taman","power_on":true,"confirm_risk":true}""")
+        assertEquals("DISPATCHED", pumpOk.status)
+
+        val schedList = executor.executeGetSchedules("""{}""")
+        assertEquals("OK", schedList.status)
+        assertTrue(schedList.message.contains("Garden Pump Off"))
+
+        val relaySet = executor.executeSetRelayStatus("""{"device_name":"Pompa Taman","relay_mode":"OFF"}""")
+        assertEquals("DISPATCHED", relaySet.status)
+
+        val ledSet = executor.executeSetLightMode("""{"device_name":"Pompa Taman","light_mode":"ALWAYS_OFF"}""")
+        assertEquals("DISPATCHED", ledSet.status)
+
+        val clearWarn = executor.executeClearEnergyData("""{"device_name":"Pompa Taman"}""")
+        assertEquals("CONFIRMATION_REQUIRED", clearWarn.status)
+
+        val clearOk = executor.executeClearEnergyData("""{"device_name":"Pompa Taman","confirm_clear":true}""")
+        assertEquals("DISPATCHED", clearOk.status)
+        assertTrue(clearOk.message.contains("remaining rows: 0"))
     }
 }

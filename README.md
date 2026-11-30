@@ -21,15 +21,16 @@ RemotePlus pairs a memory-safe Rust core (`native/ir-core` + `native/ir-jni`) wi
    - Reports `ConsumerIrManager.hasIrEmitter()`, exact disjoint carrier intervals in Hz, and explicitly discloses `Optical wavelength: Not measured or configurable via Android APIs`.
    - Includes Easy Mode, Advanced Mode (disjoint-validated carrier slider + protocol encoder + live `µs` waveform canvas + SAF JSON import/export), and honest `UsbManager` IR-receiver gating.
 3. **Local Smart Home IoT Control (`Tuya LAN v3.1–v3.5`, `MQTT`, `Home Assistant LAN`)**
-   - Bounded LAN discovery (`Tuya UDP 6666/6667`, `NSD/mDNS`, `SSDP`) and RFC1918/loopback validation (`LanAddressValidator`) blocking public internet hosts.
+   - Tuya-style Smart Home dashboard with `Favorites | All | Unassigned` tabs, a 5-item `+ Add` dropdown (`Add Device`, `Create Automation`, `Create Tap-to-Run`, `Add Card`, `Scan QR Code`), customizable dashboard cards (`Add Card`), honest offline `Indoor Environment` telemetry (shows `No local sensor paired` without fabricating weather), `Ask Local AI` shortcut bar, device availability badges (`Online`, `Offline`, `Connecting...`, `Unavailable`), favorites, and high-risk confirmation for `SMART_PUMP` / pump loads.
+   - Bounded LAN discovery (`Tuya UDP 6666/6667`, `NSD/mDNS`, `SSDP`), on-demand Camera2 + `zxing-core` offline QR provisioning (`remoteplus://pair?...` and JSON with honest `MT:` Matter rejection), and RFC1918/loopback validation (`LanAddressValidator`) blocking public internet hosts.
    - `TuyaLocal` (`3.1`, `3.3`, `3.4` session HMAC-SHA256, `3.5` 6699 AES-GCM) and SAF JSON credential import, with all `localKey` / broker secrets / bearer tokens encrypted at rest in **Android Keystore AES-256-GCM** (`CredentialStore`) and never stored in Room SQLite.
    - Multi-home / Room organization and **Device Groups** for simultaneous multi-bulb/multi-device control and scheduling.
-4. **Energy Monitoring & Cost Estimation (`:feature:energy`)**
-   - Displays live Watt (`W`), Voltage (`V`), Current (`mA`), and Cumulative `kWh` (non-metering plugs show `—`; never fabricated).
-   - Computes hardware cumulative deltas or gap-aware trapezoidal Watt integration across **Day / Week / Month / Year** bar charts, user-configured IDR/kWh tariff estimates, submeter non-double-counting, and timezone-aware SAF CSV export.
-5. **Automation Engine & Defense-in-Depth Child Lock (`:feature:automation`)**
-   - **Tap-to-Run Scenes** and persistent **Automation Rules** (`Schedule M–S`, `Countdown`, `Auto-Off`, `Circulate`, `Overcharge Cutoff <3W/40m`, `Power Overload Guard`) via `AlarmManager` + 15-min `WorkManager` reconciliation + `BOOT_COMPLETED` recovery and `SKIP_STALE_ON` guard.
-   - **Child Lock Security:** Distinct **Physical Button Lock** (Tuya DP 41), **App Child Lock** (`BiometricPrompt` + salted SHA-256 PIN across UI, Scenes, and AI), and **Anti Rapid-Tap** per-plug cooldown.
+4. **4-Tab Smart Plug Control & Energy Monitoring (`:feature:energy`)**
+   - Organizes smart plugs into 4 tabs: `Power`, 6-mode `Timer` (`Countdown`, `Schedule`, `Circulate`, `Random`, `Inching` DP 44, `Astronomical` offline NOAA sunrise/sunset with persisted coordinates), 2-subtab `Electricity` (`Statistics` with `< Prev / Next >` historical navigation + interactive bar chart tooltips + `Today`/`Month` kWh, and `Operation Monitoring` with 24h `TelemetryTrendChart`, PF, Min/Avg/Max W, active minutes, and DP 26 fault status), and 5-section `Settings` (`Safety & Locks`, `Relay Restore`, `LED Mode`, `Overcharge/Overload Guard`, and confirmed `Clear Power Data`).
+   - Displays live Watt (`W`), Voltage (`V`), Current (`mA`), and Cumulative `kWh` (non-metering plugs show `—`; never fabricated), submeter non-double-counting, and timezone-aware SAF CSV export.
+5. **Automation Engine, Templates & Defense-in-Depth Child Lock (`:feature:automation`)**
+   - **Tap-to-Run Scenes**, **Recommended Local Templates** (`Evening Living Room Lights`, `Sunset Porch`, `Overcharge Cutoff`, `Safe Water Pump Timer`), and a structured `1. IF Trigger -> 2. Conditions (ALL AND / ANY OR) -> 3. THEN Actions` builder supporting `DELAY_SECONDS`, `TRIGGER_SCENE`, `SEND_LOCAL_NOTIFICATION`, and live conflict advisories via `AlarmManager` + 15-min `WorkManager` reconciliation + `BOOT_COMPLETED` recovery.
+   - **Child Lock Security:** Distinct **Physical Button Lock** (Tuya DP 41, disclosing hardware firmware 4-press/power-cycle override behavior), **App Child Lock** (`BiometricPrompt` + salted SHA-256 PIN across UI, Scenes, and AI), and **Anti Rapid-Tap** per-plug cooldown.
 6. **Local Agentic AI (`Gemma 4 E2B IT`) & Bilingual Push-to-Talk (`ID / EN`)**
    - Uses `com.google.ai.edge.litertlm:litertlm-android` (`0.13.1`) with SAF `.litertlm` model import (no weights bundled in repo/APK).
    - Allowlisted `RemoteToolExecutor` supports all 9 AC protocols, IR key normalization, Water Heater safety confirmation, Smart Plugs, Room Groups, live wattage, energy usage queries, scenes, and schedule proposals requiring explicit user confirmation in UI.
@@ -49,20 +50,24 @@ Captured on physical **POCO X7 Pro (`2412DPC0AG`, Android 16, `arm64-v8a`)**:
 
 | Saved Remotes 2-Col Grid | Category Remote (`LG TV`) | Manual IR Lab (18 Categories) | Smart Home Dashboard |
 | :---: | :---: | :---: | :---: |
-| ![Home Grid](output/sprint-03/revision-02/evidence/05-home-saved-remotes-grid.png) | ![LG TV](output/sprint-03/revision-02/evidence/06-category-remote-tv.png) | ![Manual IR Lab](output/sprint-03/revision-02/evidence/07-manual-ir-lab.png) | ![Home](output/sprint-03/revision-01/evidence/01-home-dashboard.png) |
+| ![Home Grid](output/sprint-03/revision-02/evidence/05-home-saved-remotes-grid.png) | ![LG TV](output/sprint-03/revision-02/evidence/06-category-remote-tv.png) | ![Manual IR Lab](output/sprint-03/revision-02/evidence/07-manual-ir-lab.png) | ![Home](output/sprint-03/revision-03/evidence/screenshots/01-home-tuya-dashboard.png) |
+
+| Home `+ Add` Menu | Offline Scan QR | Smart Plug `Timer` (Solar) | Plug `Operation Monitoring` |
+| :---: | :---: | :---: | :---: |
+| ![Add Menu](output/sprint-03/revision-03/evidence/screenshots/02-home-add-dropdown.png) | ![Scan QR](output/sprint-03/revision-03/evidence/screenshots/03-scan-qr-offline.png) | ![Plug Timer](output/sprint-03/revision-03/evidence/screenshots/04-smart-plug-4tab-timer.png) | ![Plug Stats](output/sprint-03/revision-03/evidence/screenshots/05-smart-plug-electricity.png) |
 
 ---
 
-## Architecture & Room v4 Schema
+## Architecture & Room v5 Schema
 
 ```mermaid
 flowchart TD
     UI["Jetpack Compose 5-Tab UI (Home / Energy / Smart / AI / Settings)"] --> VM["ViewModels & StateFlow"]
     VM --> AI["core:ai (LiteRtAiEngine + RemoteToolExecutor)"]
     VM --> STT["core:speech (ID / EN Push-to-Talk)"]
-    VM --> IOT["core:iot (UniversalDeviceDispatcher, Tuya LAN 3.1-3.5, EnergyEngine, AutomationScheduler, Keystore Vault)"]
+    VM --> IOT["core:iot (UniversalDeviceDispatcher, Tuya LAN 3.1-3.5, SolarCalculator, EnergyEngine, AutomationScheduler, Keystore Vault)"]
     VM --> IR["core:remote (IrDispatcher + 48 Flipper-IRDB + 14 AC Catalog)"]
-    VM --> DB["core:database (Room v4 + DataStore Preferences)"]
+    VM --> DB["core:database (Room v5 + DataStore Preferences)"]
     AI --> IOT
     AI --> IR
     IOT --> IR
@@ -71,7 +76,7 @@ flowchart TD
     BRIDGE --> RUST["native/ir-jni + ir-core (9 AC Encoders, Kaseikyo/SIRC/JVC, Tuya CRC32/Frame Validator, Energy Integrator)"]
 ```
 
-Room `v4` (`MIGRATION_3_4` in `core/database/schemas/.../4.json`) extends `v3` by persisting full AC desired state columns (`horizontal_swing`, `airflow_direction`, `timer_minutes`, `sleep_mode`, `turbo_mode`, `eco_mode`, `quiet_mode`, `display_led_on`, `last_commanded_summary`) on `desired_states` alongside all Smart Home / Energy / Automation tables.
+Room `v5` (`MIGRATION_4_5` in `core/database/schemas/.../5.json`) extends `v4` (`desired_states` AC columns and Smart Home tables) with `fault_code` telemetry and extended automation rule columns (`end_hour`, `end_minute`, `solar_event`, `solar_offset_minutes`, `circulate_on_minutes`, `circulate_off_minutes`, `inching_seconds`, `condition_logic`, `conditions_json`, `trigger_device_id`, `trigger_metric`, `trigger_threshold`), alongside DataStore dashboard card visibility and offline solar coordinates.
 
 ---
 
@@ -105,6 +110,12 @@ $env:ANDROID_SERIAL="QSWSEMRKNFZ9LJRC"
 
 ## Documentation, Security & Verification Reports
 
+- **Sprint 03 Rev 03 (Tuya Smart Life Feature Parity & IoT Regression):**
+  - [output/sprint-03/revision-03/summary.md](output/sprint-03/revision-03/summary.md)
+  - [output/sprint-03/revision-03/checklist.md](output/sprint-03/revision-03/checklist.md)
+  - [output/sprint-03/revision-03/test-results.md](output/sprint-03/revision-03/test-results.md)
+  - [output/sprint-03/revision-03/tuya-parity-matrix.md](output/sprint-03/revision-03/tuya-parity-matrix.md)
+  - [output/sprint-03/revision-03/screen-coverage.md](output/sprint-03/revision-03/screen-coverage.md)
 - **Sprint 03 Rev 02 (Mi Remote IR Parity):**
   - [output/sprint-03/revision-02/summary.md](output/sprint-03/revision-02/summary.md)
   - [output/sprint-03/revision-02/checklist.md](output/sprint-03/revision-02/checklist.md)
@@ -121,8 +132,8 @@ $env:ANDROID_SERIAL="QSWSEMRKNFZ9LJRC"
 
 ## Current Verification Status
 
-- **Offline Rust (`18` `ir-core` + `2` `ir-jni` = `20`), JVM Unit Tests (`82` debug + `82` release), OpenSpec (`5/5`), Room `v1->v4` (`5/5`), Keystore AES-GCM (`1/1`), POCO X7 Pro Consumer IR & Mi Remote 18-Category UI (`13` passed, `1` non-IR skipped), and R8 Release (`889 ms` cold launch / `0` crashes / `16 KB` ELF aligned):** `PASS`
-- **External Physical Appliance IR Reception & Physical Tuya Smart Plug / Bulb LAN Actuation:** `BLOCKED` pending physical external receivers and Tuya LAN hardware endpoints in testbench.
+- **Offline Rust (`18` `ir-core` + `2` `ir-jni` = `20`), JVM Unit Tests (`91` debug + `91` release, `0` failed), OpenSpec (`6/6`), Room `v1->v5` (`7/7`), Keystore AES-GCM (`1/1`), POCO X7 Pro `:app` UI & Parity Tests (`13` passed, `1` non-IR check skipped on IR device, `0` failed), and R8 Release (`55,642,364` B, `711 ms` cold launch, `0` crashes, `16 KB` ELF aligned):** `PASS`
+- **External Physical Appliance IR Reception & Live Physical Tuya Smart Plug / Bulb LAN Actuation (`0` Tuya port-6668 endpoints found in 21 subnet ARP entries):** `BLOCKED` pending physical external receivers and Tuya LAN hardware endpoints on subnet (codec/loopback tests `PASS`).
 - **On-Device `.litertlm` Token Generation:** `BLOCKED` until external model bundle is imported on physical phone.
 - **Play Store / Signed Public Release Distribution:** Excluded from scope; release APK verification performed with temporary debug keystore deleted after smoke test.
 

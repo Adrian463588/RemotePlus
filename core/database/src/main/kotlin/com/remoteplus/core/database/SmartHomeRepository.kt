@@ -66,6 +66,7 @@ interface SmartHomeRepository {
     suspend fun listEnergySamplesSince(fromMs: Long): List<EnergySample> = emptyList()
     suspend fun recordEnergySample(sample: EnergySample): Boolean = false
     suspend fun clearEnergyForDevice(deviceId: Long) {}
+    suspend fun countEnergySamples(deviceId: Long): Int = 0
 
     fun observeEnergyAggregates(deviceId: Long, period: EnergyPeriod): Flow<List<EnergyAggregate>> = flowOf(emptyList())
     suspend fun saveEnergyAggregates(aggregates: List<EnergyAggregate>) {}
@@ -194,6 +195,11 @@ class RoomSmartHomeRepository(
             }
         }
     }
+
+    override suspend fun countEnergySamples(deviceId: Long): Int =
+        withTimeoutOrNull(RemoteTimeouts.DATABASE_OPERATION_MS) {
+            withContext(ioDispatcher) { energySampleDao.countForDevice(deviceId) }
+        } ?: 0
 
     override fun observeEnergyAggregates(deviceId: Long, period: EnergyPeriod): Flow<List<EnergyAggregate>> =
         energyAggregateDao.observeForDevice(deviceId, period.name).map { it.map(EnergyAggregateEntity::toDomain) }

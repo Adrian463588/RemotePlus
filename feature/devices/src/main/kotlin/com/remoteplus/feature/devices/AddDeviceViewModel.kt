@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.remoteplus.core.database.SmartHomeRepository
 import com.remoteplus.core.iot.adapters.LanAddressValidator
 import com.remoteplus.core.iot.discovery.LanDiscoveryManager
+import com.remoteplus.core.iot.discovery.QrParseResult
+import com.remoteplus.core.iot.discovery.QrProvisioningParser
 import com.remoteplus.core.iot.security.CredentialStore
 import com.remoteplus.core.iot.security.SafCredentialImportCodec
 import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
@@ -45,6 +47,7 @@ enum class CatalogLoadError {
 enum class AddDeviceMode(val labelEn: String) {
     INFRARED("Infrared"),
     LAN_DISCOVERY("Wi-Fi / LAN"),
+    SCAN_QR("Scan QR"),
     MANUAL_IOT("Manual IP & Key"),
     IMPORT_KEYS("Import Keys (SAF)"),
 }
@@ -60,6 +63,7 @@ data class ManualIoTDraft(
     val protocolVersion: TuyaProtocolVersion = TuyaProtocolVersion.V3_4,
     val dpsProfile: TuyaDpsProfile = TuyaDpsProfile.TUYA_PLUG_METERING_V1,
     val secretKey: String = "",
+    val isHighRiskLoad: Boolean = false,
 )
 
 data class AddDeviceUiState(
@@ -88,9 +92,10 @@ class AddDeviceViewModel(
     private val credentialStore: CredentialStore? = null,
     private val lanDiscovery: LanDiscoveryManager? = null,
     private val universalDispatcher: UniversalDeviceDispatcher? = null,
+    initialMode: AddDeviceMode = AddDeviceMode.INFRARED,
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(
-        computeEntriesState(query = "", category = null),
+        computeEntriesState(query = "", category = null).copy(mode = initialMode),
     )
     val uiState = mutableUiState.asStateFlow()
 
@@ -278,6 +283,53 @@ class AddDeviceViewModel(
         }
     }
 
+    fun applyQrPayload(raw: String) {
+        when (val result = QrProvisioningParser.parse(raw)) {
+            is QrParseResult.ValidLanDevice -> {
+                val p = result.payload
+                val ver = TuyaProtocolVersion.entries.firstOrNull { it.wireTag == p.protocolVersion }
+                    ?: TuyaProtocolVersion.V3_4
+                val highRisk = p.category == DeviceCategory.SMART_PUMP
+                mutableUiState.update {
+                    it.copy(
+                        mode = AddDeviceMode.MANUAL_IOT,
+                        manualDraft = ManualIoTDraft(
+                            name = p.name,
+                            room = "Living Room",
+                            category = p.category,
+                            transportType = p.transportType,
+                            ipAddress = p.ipAddress,
+                            port = p.port.toString(),
+                            externalId = p.deviceId,
+                            protocolVersion = ver,
+                            dpsProfile = p.dpsProfile,
+                            secretKey = p.localSecret,
+                            isHighRiskLoad = highRisk,
+                        ),
+                        smartStatusBanner = "QR decoded for '${p.name}' (${p.ipAddress}). Review fields and save locally.",
+                        isSmartStatusPositive = true,
+                    )
+                }
+            }
+            is QrParseResult.UnsupportedMatter -> {
+                mutableUiState.update {
+                    it.copy(
+                        smartStatusBanner = result.reason,
+                        isSmartStatusPositive = false,
+                    )
+                }
+            }
+            is QrParseResult.Invalid -> {
+                mutableUiState.update {
+                    it.copy(
+                        smartStatusBanner = result.error,
+                        isSmartStatusPositive = false,
+                    )
+                }
+            }
+        }
+    }
+
     fun updateManualDraft(transform: (ManualIoTDraft) -> ManualIoTDraft) {
         mutableUiState.update { it.copy(manualDraft = transform(it.manualDraft)) }
     }
@@ -348,6 +400,7 @@ class AddDeviceViewModel(
                     port = portNum,
                     credentialRef = if (draft.secretKey.isNotBlank()) ref else "",
                     capabilities = caps,
+                    isHighRiskLoad = draft.isHighRiskLoad || draft.category == DeviceCategory.SMART_PUMP,
                     createdAtEpochMs = System.currentTimeMillis(),
                 ),
             )
@@ -400,6 +453,7 @@ class AddDeviceViewModel(
                                 port = 6668,
                                 credentialRef = ref,
                                 capabilities = prof.capabilities,
+                                isHighRiskLoad = cat == DeviceCategory.SMART_PUMP,
                                 createdAtEpochMs = System.currentTimeMillis(),
                             ),
                         )

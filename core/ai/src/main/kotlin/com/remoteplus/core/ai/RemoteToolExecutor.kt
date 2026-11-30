@@ -27,8 +27,11 @@ import com.remoteplus.core.model.DeviceGroup
 import com.remoteplus.core.model.EnergyPeriod
 import com.remoteplus.core.model.ExecutionOwner
 import com.remoteplus.core.model.IrFrame
+import com.remoteplus.core.model.LedIndicatorMode
 import com.remoteplus.core.model.PairedDevice
+import com.remoteplus.core.model.RelayRestoreMode
 import com.remoteplus.core.model.SmartDevice
+import com.remoteplus.core.model.SolarEvent
 import com.remoteplus.core.model.TvAction
 import com.remoteplus.core.model.UniversalActionType
 import com.remoteplus.core.model.UniversalCommand
@@ -65,6 +68,13 @@ data class AutomationProposalDto(
     val durationMinutes: Int = 0,
     val thresholdWatts: Double? = null,
     val belowWattsDurationMinutes: Int = 40,
+    val endHour: Int = 23,
+    val endMinute: Int = 0,
+    val solarEvent: String? = null,
+    val solarOffsetMinutes: Int = 0,
+    val circulateOnMinutes: Int = 15,
+    val circulateOffMinutes: Int = 15,
+    val inchingSeconds: Int = 60,
 ) {
     fun toRule(homeId: Long = 1L): AutomationRule {
         val parsedType = AutomationRuleType.entries.firstOrNull { it.name == ruleType } ?: AutomationRuleType.SCHEDULE
@@ -89,6 +99,13 @@ data class AutomationProposalDto(
                     action = parsedAction,
                 ),
             ),
+            endHour = endHour.coerceIn(0, 23),
+            endMinute = endMinute.coerceIn(0, 59),
+            solarEvent = SolarEvent.entries.firstOrNull { it.name == solarEvent },
+            solarOffsetMinutes = solarOffsetMinutes.coerceIn(-180, 180),
+            circulateOnMinutes = circulateOnMinutes.coerceIn(1, 1440),
+            circulateOffMinutes = circulateOffMinutes.coerceIn(1, 1440),
+            inchingSeconds = inchingSeconds.coerceIn(2, 3600),
         )
     }
 }
@@ -190,6 +207,34 @@ class RemoteToolExecutor(
             override fun execute(paramsJsonString: String): String =
                 runBlocking {
                     executeSetChildLock(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) }
+                }
+        }),
+        tool(object : OpenApiTool {
+            override fun getToolDescriptionJsonString(): String = GET_SCHEDULES_SCHEMA
+            override fun execute(paramsJsonString: String): String =
+                runBlocking {
+                    executeGetSchedules(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) }
+                }
+        }),
+        tool(object : OpenApiTool {
+            override fun getToolDescriptionJsonString(): String = SET_RELAY_STATUS_SCHEMA
+            override fun execute(paramsJsonString: String): String =
+                runBlocking {
+                    executeSetRelayStatus(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) }
+                }
+        }),
+        tool(object : OpenApiTool {
+            override fun getToolDescriptionJsonString(): String = SET_LIGHT_MODE_SCHEMA
+            override fun execute(paramsJsonString: String): String =
+                runBlocking {
+                    executeSetLightMode(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) }
+                }
+        }),
+        tool(object : OpenApiTool {
+            override fun getToolDescriptionJsonString(): String = CLEAR_ENERGY_DATA_SCHEMA
+            override fun execute(paramsJsonString: String): String =
+                runBlocking {
+                    executeClearEnergyData(paramsJsonString).also(onToolExecuted).let { json.encodeToString(it) }
                 }
         }),
     )
@@ -379,6 +424,19 @@ class RemoteToolExecutor(
             brightness != null -> UniversalActionType.SET_BRIGHTNESS
             else -> return ToolExecutionResult("INVALID_PARAMETERS", "Specify power_on/power_off or brightness_pct.", device.id, device.name)
         }
+        val confirmRisk = args["confirm_risk"]?.jsonPrimitive?.booleanOrNull == true
+        if (!device.appChildLock && !device.physicalChildLock &&
+            (device.category == DeviceCategory.SMART_PUMP || device.isHighRiskLoad) &&
+            mappedAction == UniversalActionType.POWER_ON &&
+            !confirmRisk
+        ) {
+            return ToolExecutionResult(
+                status = "CONFIRMATION_REQUIRED",
+                message = "'${device.name}' is a high-risk pump/load. Confirm confirm_risk=true before turning it ON.",
+                deviceId = device.id,
+                deviceName = device.name,
+            )
+        }
         val res = uniDisp.dispatch(
             UniversalCommand(
                 requestId = "ai-${UUID.randomUUID()}",
@@ -387,7 +445,7 @@ class RemoteToolExecutor(
                 source = CommandSource.AI_ASSISTANT,
                 intParam = brightness,
                 authenticatedUnlock = false, // AI NEVER auto-unlocks App Child Lock!
-                confirmHighRisk = args["confirm_risk"]?.jsonPrimitive?.booleanOrNull == true,
+                confirmHighRisk = confirmRisk,
             ),
         )
         return mapUniversalResult(device.id, device.name, res)
@@ -548,9 +606,15 @@ class RemoteToolExecutor(
             } ?: UniversalActionType.POWER_OFF.name
         val name = args["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
             ?: "${targetName} ${if (actionStr == "POWER_ON") "ON" else "OFF"} ${"%02d:%02d".format(hour, minute)}"
+        val scheduleTypeArg = args["schedule_type"]?.jsonPrimitive?.content?.trim()?.uppercase()
+        val durationMin = args["duration_minutes"]?.jsonPrimitive?.intOrNull ?: 0
         val ruleType = if (isSchedule) {
-            val dur = args["duration_minutes"]?.jsonPrimitive?.intOrNull ?: 0
-            if (dur > 0) AutomationRuleType.COUNTDOWN.name else AutomationRuleType.SCHEDULE.name
+            when {
+                scheduleTypeArg != null && AutomationRuleType.entries.any { it.name == scheduleTypeArg } -> scheduleTypeArg
+                args["solar_event"] != null -> AutomationRuleType.ASTRONOMICAL.name
+                durationMin > 0 -> AutomationRuleType.COUNTDOWN.name
+                else -> AutomationRuleType.SCHEDULE.name
+            }
         } else {
             AutomationRuleType.OVERCHARGE_CUTOFF.name
         }
@@ -562,9 +626,16 @@ class RemoteToolExecutor(
             action = actionStr,
             hour = hour,
             minute = minute,
-            durationMinutes = args["duration_minutes"]?.jsonPrimitive?.intOrNull ?: 0,
+            durationMinutes = durationMin,
             thresholdWatts = args["threshold_watts"]?.jsonPrimitive?.doubleOrNull,
             belowWattsDurationMinutes = args["below_minutes"]?.jsonPrimitive?.intOrNull ?: 40,
+            endHour = (args["end_hour"]?.jsonPrimitive?.intOrNull ?: 23).coerceIn(0, 23),
+            endMinute = (args["end_minute"]?.jsonPrimitive?.intOrNull ?: 0).coerceIn(0, 59),
+            solarEvent = args["solar_event"]?.jsonPrimitive?.content?.trim()?.uppercase(),
+            solarOffsetMinutes = (args["solar_offset_minutes"]?.jsonPrimitive?.intOrNull ?: 0).coerceIn(-180, 180),
+            circulateOnMinutes = (args["circulate_on_minutes"]?.jsonPrimitive?.intOrNull ?: 15).coerceIn(1, 1440),
+            circulateOffMinutes = (args["circulate_off_minutes"]?.jsonPrimitive?.intOrNull ?: 15).coerceIn(1, 1440),
+            inchingSeconds = (args["inching_seconds"]?.jsonPrimitive?.intOrNull ?: 60).coerceIn(2, 3600),
         )
         return ToolExecutionResult(
             status = "CONFIRMATION_REQUIRED",
@@ -602,6 +673,120 @@ class RemoteToolExecutor(
             deviceId = dev.id,
             deviceName = dev.name,
             receiptStatus = "LOCKED_ENABLED",
+        )
+    }
+
+    suspend fun executeGetSchedules(paramsJson: String): ToolExecutionResult {
+        val args = parseObject(paramsJson)
+        val filterName = args["device_name"]?.jsonPrimitive?.content?.trim()?.lowercase().orEmpty()
+        val rules = smartRepo?.listAutomationRules().orEmpty().filter { r ->
+            filterName.isEmpty() ||
+                r.name.lowercase().contains(filterName) ||
+                r.actions.any { it.targetDisplayName.lowercase().contains(filterName) }
+        }
+        if (rules.isEmpty()) {
+            return ToolExecutionResult("EMPTY", "No saved timers or automation rules match.")
+        }
+        val list = rules.map { r ->
+            "${r.name} [${r.ruleType.labelEn}, ${if (r.enabled) "ON" else "PAUSED"}, ${"%02d:%02d".format(r.hour, r.minute)}]"
+        }
+        return ToolExecutionResult("OK", list.joinToString("; "), candidateNames = list)
+    }
+
+    suspend fun executeSetRelayStatus(paramsJson: String): ToolExecutionResult {
+        val args = parseObject(paramsJson)
+        val unified = resolveUnifiedTarget(
+            rawDeviceId = args["device_id"]?.jsonPrimitive?.content,
+            deviceName = args["device_name"]?.jsonPrimitive?.content,
+            room = args["room"]?.jsonPrimitive?.content,
+            categoryHint = args["category"]?.jsonPrimitive?.content,
+        )
+        val dev = (unified as? UnifiedResolve.IotTarget)?.device
+            ?: return ToolExecutionResult("DEVICE_NOT_FOUND", "Target smart device not found.")
+        val rawMode = args["relay_mode"]?.jsonPrimitive?.content?.trim()?.uppercase() ?: "RESTORE_LAST"
+        val mode = RelayRestoreMode.entries.firstOrNull { it.name == rawMode }
+            ?: return ToolExecutionResult("INVALID_PARAMETERS", "Specify relay_mode: OFF, ON, or RESTORE_LAST.")
+        val uniDisp = universalDispatcher
+            ?: return ToolExecutionResult("ENGINE_UNAVAILABLE", "Smart Home dispatcher unavailable.")
+        val res = uniDisp.dispatch(
+            UniversalCommand(
+                requestId = "ai-relay-${UUID.randomUUID()}",
+                targetUniversalId = dev.universalId,
+                action = UniversalActionType.SET_RELAY_RESTORE,
+                source = CommandSource.AI_ASSISTANT,
+                strParam = mode.name,
+                authenticatedUnlock = false,
+            ),
+        )
+        if (res.status == UniversalDispatchStatus.CONFIRMED || res.status == UniversalDispatchStatus.ACKNOWLEDGED) {
+            smartRepo?.saveIotDevice(dev.copy(relayRestoreMode = mode))
+        }
+        return mapUniversalResult(dev.id, dev.name, res)
+    }
+
+    suspend fun executeSetLightMode(paramsJson: String): ToolExecutionResult {
+        val args = parseObject(paramsJson)
+        val unified = resolveUnifiedTarget(
+            rawDeviceId = args["device_id"]?.jsonPrimitive?.content,
+            deviceName = args["device_name"]?.jsonPrimitive?.content,
+            room = args["room"]?.jsonPrimitive?.content,
+            categoryHint = args["category"]?.jsonPrimitive?.content,
+        )
+        val dev = (unified as? UnifiedResolve.IotTarget)?.device
+            ?: return ToolExecutionResult("DEVICE_NOT_FOUND", "Target smart device not found.")
+        val rawMode = args["light_mode"]?.jsonPrimitive?.content?.trim()?.uppercase() ?: "INDICATE_ON_OFF"
+        val mode = LedIndicatorMode.entries.firstOrNull { it.name == rawMode }
+            ?: return ToolExecutionResult("INVALID_PARAMETERS", "Specify light_mode: INDICATE_ON_OFF, INDICATE_LOCATION, or ALWAYS_OFF.")
+        val uniDisp = universalDispatcher
+            ?: return ToolExecutionResult("ENGINE_UNAVAILABLE", "Smart Home dispatcher unavailable.")
+        val res = uniDisp.dispatch(
+            UniversalCommand(
+                requestId = "ai-led-${UUID.randomUUID()}",
+                targetUniversalId = dev.universalId,
+                action = UniversalActionType.SET_LED_MODE,
+                source = CommandSource.AI_ASSISTANT,
+                strParam = mode.name,
+                authenticatedUnlock = false,
+            ),
+        )
+        if (res.status == UniversalDispatchStatus.CONFIRMED || res.status == UniversalDispatchStatus.ACKNOWLEDGED) {
+            smartRepo?.saveIotDevice(dev.copy(ledMode = mode))
+        }
+        return mapUniversalResult(dev.id, dev.name, res)
+    }
+
+    suspend fun executeClearEnergyData(paramsJson: String): ToolExecutionResult {
+        val args = parseObject(paramsJson)
+        val confirm = args["confirm_clear"]?.jsonPrimitive?.booleanOrNull == true
+        val unified = resolveUnifiedTarget(
+            rawDeviceId = args["device_id"]?.jsonPrimitive?.content,
+            deviceName = args["device_name"]?.jsonPrimitive?.content,
+            room = args["room"]?.jsonPrimitive?.content,
+            categoryHint = args["category"]?.jsonPrimitive?.content,
+        )
+        val dev = (unified as? UnifiedResolve.IotTarget)?.device
+            ?: return ToolExecutionResult("DEVICE_NOT_FOUND", "Target smart device not found.")
+        if (!confirm) {
+            return ToolExecutionResult(
+                status = "CONFIRMATION_REQUIRED",
+                message = "Confirm confirm_clear=true to delete local Room energy history for '${dev.name}'. Hardware flash counters cannot be reset unless supported by plug firmware.",
+                deviceId = dev.id,
+                deviceName = dev.name,
+            )
+        }
+        val engine = energyEngine ?: return ToolExecutionResult("ENGINE_UNAVAILABLE", "Energy engine unavailable.")
+        val remaining = engine.clearLocalEnergyAndVerify(dev.id)
+        val hwNote = if (DeviceCapability.ENERGY_CLEAR_HARDWARE in dev.capabilities) {
+            "Hardware clear supported."
+        } else {
+            "Onboard plug flash counter stays untouched (not exposed via local DP)."
+        }
+        return ToolExecutionResult(
+            status = "DISPATCHED",
+            message = "Deleted local energy samples for '${dev.name}' (verified remaining rows: $remaining). $hwNote",
+            deviceId = dev.id,
+            deviceName = dev.name,
+            receiptStatus = "CLEARED_LOCAL",
         )
     }
 
@@ -982,12 +1167,24 @@ class RemoteToolExecutor(
             """{"name":"run_scene","description":"Execute a saved Tap-to-Run scene by name.","parameters":{"type":"object","properties":{"scene_name":{"type":"string"}},"required":["scene_name"]}}"""
 
         const val CREATE_SCHEDULE_SCHEMA =
-            """{"name":"create_schedule","description":"Propose a daily schedule or countdown (requires user confirmation in UI before activating).","parameters":{"type":"object","properties":{"device_name":{"type":"string"},"room":{"type":"string"},"action":{"type":"string"},"hour":{"type":"integer"},"minute":{"type":"integer"},"duration_minutes":{"type":"integer"},"name":{"type":"string"}}}}"""
+            """{"name":"create_schedule","description":"Propose a Schedule, Countdown, Circulate, Random, Auto-Off/Inching, or Astronomical timer (requires user confirmation in UI before activating).","parameters":{"type":"object","properties":{"device_name":{"type":"string"},"room":{"type":"string"},"action":{"type":"string"},"schedule_type":{"type":"string"},"hour":{"type":"integer"},"minute":{"type":"integer"},"end_hour":{"type":"integer"},"end_minute":{"type":"integer"},"solar_event":{"type":"string"},"solar_offset_minutes":{"type":"integer"},"circulate_on_minutes":{"type":"integer"},"circulate_off_minutes":{"type":"integer"},"inching_seconds":{"type":"integer"},"duration_minutes":{"type":"integer"},"name":{"type":"string"}}}}"""
 
         const val CREATE_AUTOMATION_SCHEMA =
             """{"name":"create_automation","description":"Propose an energy/overcharge automation rule (requires user confirmation in UI).","parameters":{"type":"object","properties":{"device_name":{"type":"string"},"threshold_watts":{"type":"number"},"below_minutes":{"type":"integer"},"name":{"type":"string"}}}}"""
 
         const val SET_CHILD_LOCK_SCHEMA =
             """{"name":"set_child_lock","description":"Enable App Child Lock on a smart device (unlocking always requires PIN/Biometric in UI).","parameters":{"type":"object","properties":{"device_name":{"type":"string"},"locked":{"type":"boolean"}}}}"""
+
+        const val GET_SCHEDULES_SCHEMA =
+            """{"name":"get_schedules","description":"List saved timers, schedules, and automation rules.","parameters":{"type":"object","properties":{"device_name":{"type":"string"}}}}"""
+
+        const val SET_RELAY_STATUS_SCHEMA =
+            """{"name":"set_relay_status","description":"Configure plug Relay Restore on power outage (OFF, ON, RESTORE_LAST).","parameters":{"type":"object","properties":{"device_name":{"type":"string"},"relay_mode":{"type":"string"}}}}"""
+
+        const val SET_LIGHT_MODE_SCHEMA =
+            """{"name":"set_light_mode","description":"Configure plug LED indicator mode (INDICATE_ON_OFF, INDICATE_LOCATION, ALWAYS_OFF).","parameters":{"type":"object","properties":{"device_name":{"type":"string"},"light_mode":{"type":"string"}}}}"""
+
+        const val CLEAR_ENERGY_DATA_SCHEMA =
+            """{"name":"clear_energy_data","description":"Delete local energy history in Room for a smart plug (requires confirm_clear=true).","parameters":{"type":"object","properties":{"device_name":{"type":"string"},"confirm_clear":{"type":"boolean"}}}}"""
     }
 }

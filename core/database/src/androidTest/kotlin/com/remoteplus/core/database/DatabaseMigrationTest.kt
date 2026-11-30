@@ -140,4 +140,71 @@ class DatabaseMigrationTest {
         }
         migrated.close()
     }
+
+    @Test
+    fun migrate4To5AddsTuyaAutomationAndFaultColumns() {
+        val dbName = "migration-test-4-to-5.db"
+        helper.createDatabase(dbName, 4).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO iot_device_states (device_id, online, physical_child_lock, active_countdown_sec, confirmation_source, last_seen_epoch_ms)
+                VALUES (42, 1, 0, 0, 'READBACK_CONFIRMED', 1700000000010)
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO automation_rules (home_id, name, rule_type, enabled, hour, minute, days_of_week_mask, duration_minutes, below_watts_duration_minutes, timezone_id, missed_run_policy, execution_owner, cooldown_seconds, actions_json, last_run_epoch_ms, last_outcome)
+                VALUES (1, 'Evening Lights', 'SCHEDULE', 1, 18, 0, 127, 0, 40, 'Asia/Jakarta', 'SKIP_STALE_ON', 'ANDROID_ALARM', 60, '[]', 0, 'Never run')
+                """.trimIndent(),
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(dbName, 5, true, RemotePlusDatabase.MIGRATION_4_5)
+        migrated.query("SELECT fault_code FROM iot_device_states WHERE device_id = 42").use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals(0, c.getInt(0))
+        }
+        migrated.query(
+            "SELECT end_hour, end_minute, solar_offset_minutes, circulate_on_minutes, circulate_off_minutes, inching_seconds, condition_logic, conditions_json FROM automation_rules WHERE name = 'Evening Lights'",
+        ).use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals(23, c.getInt(0))
+            assertEquals(0, c.getInt(1))
+            assertEquals(0, c.getInt(2))
+            assertEquals(15, c.getInt(3))
+            assertEquals(15, c.getInt(4))
+            assertEquals(60, c.getInt(5))
+            assertEquals("ALL_AND", c.getString(6))
+            assertEquals("[]", c.getString(7))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migrate1To5EndToEndPreservesRecords() {
+        val dbName = "migration-test-1-to-5.db"
+        helper.createDatabase(dbName, 1).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO paired_devices (pairing_id, profile_id, brand, model, name, room, created_at_epoch_ms)
+                VALUES ('pair-v1-to-v5', 'tv-sanyo-ds32224', 'Sanyo', 'DS32224', 'Studio TV', 'Studio', 1700000000020)
+                """.trimIndent(),
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            5,
+            true,
+            RemotePlusDatabase.MIGRATION_1_2,
+            RemotePlusDatabase.MIGRATION_2_3,
+            RemotePlusDatabase.MIGRATION_3_4,
+            RemotePlusDatabase.MIGRATION_4_5,
+        )
+        migrated.query("SELECT name FROM paired_devices WHERE pairing_id = 'pair-v1-to-v5'").use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals("Studio TV", c.getString(0))
+        }
+        migrated.close()
+    }
 }

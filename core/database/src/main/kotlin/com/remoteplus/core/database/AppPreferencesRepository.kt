@@ -26,6 +26,11 @@ data class UserPreferences(
     val appLockPinConfigured: Boolean = false,
     val biometricLockEnabled: Boolean = false,
     val activeHomeId: Long = 1L,
+    val showEnergyCard: Boolean = true,
+    val showIndoorEnvCard: Boolean = true,
+    val showQuickScenesCard: Boolean = true,
+    val solarLatitude: Double = -6.2088,
+    val solarLongitude: Double = 106.8456,
 )
 
 class AppPreferencesRepository internal constructor(
@@ -43,6 +48,11 @@ class AppPreferencesRepository internal constructor(
             appLockPinConfigured = !prefs[KEY_PIN_HASH].isNullOrEmpty() && !prefs[KEY_PIN_SALT].isNullOrEmpty(),
             biometricLockEnabled = prefs[KEY_BIOMETRIC_LOCK] ?: false,
             activeHomeId = prefs[KEY_ACTIVE_HOME_ID] ?: 1L,
+            showEnergyCard = prefs[KEY_SHOW_ENERGY_CARD] ?: true,
+            showIndoorEnvCard = prefs[KEY_SHOW_INDOOR_ENV_CARD] ?: true,
+            showQuickScenesCard = prefs[KEY_SHOW_QUICK_SCENES_CARD] ?: true,
+            solarLatitude = (prefs[KEY_SOLAR_LATITUDE] ?: -6.2088).coerceIn(-89.9, 89.9),
+            solarLongitude = (prefs[KEY_SOLAR_LONGITUDE] ?: 106.8456).coerceIn(-180.0, 180.0),
         )
     }
 
@@ -66,6 +76,26 @@ class AppPreferencesRepository internal constructor(
 
     suspend fun setBiometricLockEnabled(enabled: Boolean) {
         dataStore.edit { it[KEY_BIOMETRIC_LOCK] = enabled }
+    }
+
+    suspend fun setDashboardCards(
+        showEnergyCard: Boolean,
+        showIndoorEnvCard: Boolean,
+        showQuickScenesCard: Boolean,
+    ) {
+        dataStore.edit {
+            it[KEY_SHOW_ENERGY_CARD] = showEnergyCard
+            it[KEY_SHOW_INDOOR_ENV_CARD] = showIndoorEnvCard
+            it[KEY_SHOW_QUICK_SCENES_CARD] = showQuickScenesCard
+        }
+    }
+
+    suspend fun setSolarCoordinates(latitude: Double, longitude: Double) {
+        if (!latitude.isFinite() || !longitude.isFinite()) return
+        dataStore.edit {
+            it[KEY_SOLAR_LATITUDE] = latitude.coerceIn(-89.9, 89.9)
+            it[KEY_SOLAR_LONGITUDE] = longitude.coerceIn(-180.0, 180.0)
+        }
     }
 
     suspend fun setAppLockPin(rawPin: String): Boolean {
@@ -109,6 +139,11 @@ class AppPreferencesRepository internal constructor(
         val KEY_PIN_SALT = stringPreferencesKey("app_lock_pin_salt")
         val KEY_BIOMETRIC_LOCK = booleanPreferencesKey("biometric_lock_enabled")
         val KEY_ACTIVE_HOME_ID = longPreferencesKey("active_home_id")
+        val KEY_SHOW_ENERGY_CARD = booleanPreferencesKey("show_energy_card")
+        val KEY_SHOW_INDOOR_ENV_CARD = booleanPreferencesKey("show_indoor_env_card")
+        val KEY_SHOW_QUICK_SCENES_CARD = booleanPreferencesKey("show_quick_scenes_card")
+        val KEY_SOLAR_LATITUDE = doublePreferencesKey("solar_latitude")
+        val KEY_SOLAR_LONGITUDE = doublePreferencesKey("solar_longitude")
     }
 
     object TestFactory {
