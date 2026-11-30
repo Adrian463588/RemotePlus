@@ -1,0 +1,427 @@
+package com.remoteplus.core.model
+
+data class Home(
+    val id: Long = 0L,
+    val name: String,
+    val timezoneId: String = "Asia/Jakarta",
+    val isDefault: Boolean = false,
+    val createdAtEpochMs: Long = 0L,
+)
+
+data class HomeRoom(
+    val id: Long = 0L,
+    val homeId: Long,
+    val name: String,
+    val sortOrder: Int = 0,
+)
+
+data class DeviceGroup(
+    val id: Long = 0L,
+    val homeId: Long,
+    val name: String,
+    val roomName: String,
+    val category: DeviceCategory = DeviceCategory.SMART_BULB,
+    /** Stable universal device IDs: "ir:<longId>" or "iot:<longId>" */
+    val memberDeviceIds: List<String> = emptyList(),
+)
+
+enum class TransportType(val label: String) {
+    IR("Infrared"),
+    TUYA_LAN("Tuya LAN"),
+    LAN_HTTP("Local LAN HTTP"),
+    MQTT("Local MQTT"),
+    SMART_TV_LAN("Smart TV LAN"),
+    MATTER("Matter Local"),
+    BLE("Bluetooth LE"),
+    RF_GATEWAY("RF Gateway"),
+}
+
+enum class DeviceCapability {
+    POWER,
+    BRIGHTNESS,
+    COLOR_TEMP,
+    RGB_COLOR,
+    ENERGY_POWER_W,
+    ENERGY_VOLTAGE_V,
+    ENERGY_CURRENT_MA,
+    ENERGY_CUMULATIVE_KWH,
+    ENERGY_POWER_FACTOR,
+    PHYSICAL_CHILD_LOCK,
+    RELAY_RESTORE,
+    LED_MODE,
+    OVERCHARGE_PROTECTION,
+    OVERLOAD_PROTECTION,
+    NATIVE_COUNTDOWN,
+    NATIVE_SCHEDULE,
+    AC_FULL_STATE,
+    TEMP_HUMIDITY_SENSOR,
+    MOTION_SENSOR,
+    CONTACT_SENSOR,
+    TV_CONTROL,
+    FAN_SPEED,
+}
+
+enum class TuyaProtocolVersion(val wireTag: String, val label: String) {
+    V3_1("3.1", "Tuya LAN 3.1 (AES-ECB + MD5)"),
+    V3_3("3.3", "Tuya LAN 3.3 (AES-ECB + CRC32)"),
+    V3_4("3.4", "Tuya LAN 3.4 (Session HMAC-SHA256)"),
+    V3_5("3.5", "Tuya LAN 3.5 (AES-GCM 6699)"),
+}
+
+enum class TuyaDpsProfile(val label: String, val capabilities: Set<DeviceCapability>) {
+    TUYA_PLUG_METERING_V1(
+        label = "Tuya Smart Plug (Metering + Lock)",
+        capabilities = setOf(
+            DeviceCapability.POWER,
+            DeviceCapability.ENERGY_POWER_W,
+            DeviceCapability.ENERGY_VOLTAGE_V,
+            DeviceCapability.ENERGY_CURRENT_MA,
+            DeviceCapability.ENERGY_CUMULATIVE_KWH,
+            DeviceCapability.PHYSICAL_CHILD_LOCK,
+            DeviceCapability.RELAY_RESTORE,
+            DeviceCapability.LED_MODE,
+            DeviceCapability.OVERCHARGE_PROTECTION,
+            DeviceCapability.OVERLOAD_PROTECTION,
+            DeviceCapability.NATIVE_COUNTDOWN,
+        ),
+    ),
+    TUYA_PLUG_BASIC(
+        label = "Tuya Smart Plug (Relay Only)",
+        capabilities = setOf(
+            DeviceCapability.POWER,
+            DeviceCapability.PHYSICAL_CHILD_LOCK,
+            DeviceCapability.RELAY_RESTORE,
+            DeviceCapability.NATIVE_COUNTDOWN,
+        ),
+    ),
+    TUYA_BULB_RGBCW(
+        label = "Tuya Smart Bulb (RGBCW)",
+        capabilities = setOf(
+            DeviceCapability.POWER,
+            DeviceCapability.BRIGHTNESS,
+            DeviceCapability.COLOR_TEMP,
+            DeviceCapability.RGB_COLOR,
+        ),
+    ),
+    TUYA_SWITCH_MULTIGANG(
+        label = "Tuya Smart Switch",
+        capabilities = setOf(
+            DeviceCapability.POWER,
+            DeviceCapability.PHYSICAL_CHILD_LOCK,
+            DeviceCapability.RELAY_RESTORE,
+        ),
+    ),
+    TUYA_AC_WIFI(
+        label = "Tuya Smart AC (Wi-Fi)",
+        capabilities = setOf(
+            DeviceCapability.POWER,
+            DeviceCapability.AC_FULL_STATE,
+            DeviceCapability.FAN_SPEED,
+        ),
+    ),
+    MQTT_SWITCH_OR_PLUG(
+        label = "Local MQTT / ESPHome / Tasmota",
+        capabilities = setOf(
+            DeviceCapability.POWER,
+            DeviceCapability.ENERGY_POWER_W,
+            DeviceCapability.ENERGY_VOLTAGE_V,
+            DeviceCapability.ENERGY_CURRENT_MA,
+            DeviceCapability.ENERGY_CUMULATIVE_KWH,
+        ),
+    ),
+    HOME_ASSISTANT_ENTITY(
+        label = "Home Assistant Local Entity",
+        capabilities = setOf(
+            DeviceCapability.POWER,
+            DeviceCapability.BRIGHTNESS,
+            DeviceCapability.COLOR_TEMP,
+        ),
+    ),
+    GENERIC_P1_UNVERIFIED(
+        label = "Ecosystem Adapter (Unverified / Optional)",
+        capabilities = setOf(DeviceCapability.POWER),
+    ),
+}
+
+enum class RelayRestoreMode(val wireValue: String, val labelEn: String, val labelId: String) {
+    OFF("0", "Power Off after outage", "Mati setelah listrik padam"),
+    ON("1", "Power On after outage", "Nyala setelah listrik padam"),
+    RESTORE_LAST("2", "Remember last status", "Ingat status terakhir"),
+}
+
+enum class LedIndicatorMode(val wireValue: String, val labelEn: String, val labelId: String) {
+    INDICATE_ON_OFF("relay", "Indicate switch on/off", "Tandai status nyala/mati"),
+    INDICATE_LOCATION("pos", "Indicate location when OFF", "Lampu lokasi saat mati"),
+    ALWAYS_OFF("none", "Always OFF", "Selalu mati"),
+}
+
+enum class StateConfirmationSource {
+    READBACK_CONFIRMED,
+    ACKNOWLEDGED,
+    SENT_UNVERIFIED,
+    STALE,
+    OFFLINE,
+}
+
+data class SmartDevice(
+    val id: Long = 0L,
+    val homeId: Long = 1L,
+    val externalId: String,
+    val name: String,
+    val room: String,
+    val brand: String,
+    val model: String,
+    val category: DeviceCategory,
+    val transportType: TransportType,
+    val protocolVersion: String = TuyaProtocolVersion.V3_3.wireTag,
+    val dpsProfile: TuyaDpsProfile = TuyaDpsProfile.TUYA_PLUG_METERING_V1,
+    val ipAddress: String = "",
+    val port: Int = 6668,
+    /** Keystore alias reference only — never store plaintext secrets in Room! */
+    val credentialRef: String = "",
+    val capabilities: Set<DeviceCapability> = emptySet(),
+    val isFavorite: Boolean = false,
+    val appChildLock: Boolean = false,
+    val physicalChildLock: Boolean = false,
+    val bypassAllowedInScenes: Boolean = false,
+    val cooldownMs: Long = RemoteTimeouts.RELAY_COOLDOWN_DEFAULT_MS,
+    val overloadThresholdWatts: Double? = null,
+    val overchargeCutoffWatts: Double? = 3.0,
+    val overchargeCutoffMinutes: Int? = 40,
+    val relayRestoreMode: RelayRestoreMode = RelayRestoreMode.RESTORE_LAST,
+    val ledMode: LedIndicatorMode = LedIndicatorMode.INDICATE_ON_OFF,
+    val isSubmeter: Boolean = false,
+    val isHighRiskLoad: Boolean = false,
+    val createdAtEpochMs: Long = 0L,
+) {
+    val universalId: String get() = "iot:$id"
+}
+
+data class SmartDeviceState(
+    val deviceId: Long,
+    val online: Boolean = false,
+    val powerOn: Boolean? = null,
+    val brightnessPct: Int? = null,
+    val colorTempKelvin: Int? = null,
+    val rgbHex: String? = null,
+    val activePowerW: Double? = null,
+    val voltageV: Double? = null,
+    val currentMa: Double? = null,
+    val cumulativeKwh: Double? = null,
+    val powerFactor: Double? = null,
+    val temperatureC: Double? = null,
+    val humidityPct: Double? = null,
+    val motionDetected: Boolean? = null,
+    val contactOpen: Boolean? = null,
+    val physicalChildLock: Boolean = false,
+    val activeCountdownSec: Int = 0,
+    val confirmationSource: StateConfirmationSource = StateConfirmationSource.OFFLINE,
+    val lastSeenEpochMs: Long = 0L,
+    val lastError: String? = null,
+) {
+    fun isStale(nowMs: Long, staleThresholdMs: Long = RemoteTimeouts.TELEMETRY_STALE_MS): Boolean =
+        lastSeenEpochMs <= 0L || (nowMs - lastSeenEpochMs) > staleThresholdMs
+}
+
+data class EnergySample(
+    val id: Long = 0L,
+    val deviceId: Long,
+    val sourceKey: String,
+    val timestampEpochMs: Long,
+    val powerW: Double?,
+    val voltageV: Double?,
+    val currentMa: Double?,
+    val cumulativeKwh: Double?,
+    val isMeasuredCumulative: Boolean,
+)
+
+enum class EnergyPeriod(val labelEn: String, val labelId: String) {
+    DAY("Day", "Hari"),
+    WEEK("Week", "Minggu"),
+    MONTH("Month", "Bulan"),
+    YEAR("Year", "Tahun"),
+}
+
+data class EnergyBucket(
+    val periodKey: String,
+    val label: String,
+    val energyKwh: Double,
+    val peakPowerW: Double,
+    val activeSeconds: Long,
+    val isEstimated: Boolean,
+    val incompleteCoverage: Boolean,
+)
+
+data class EnergyAggregate(
+    val deviceId: Long,
+    val periodType: EnergyPeriod,
+    val periodKey: String,
+    val timezoneId: String,
+    val totalKwh: Double,
+    val peakWatts: Double,
+    val activeSeconds: Long,
+    val isEstimated: Boolean,
+    val incompleteCoverage: Boolean,
+    val sampleCount: Int,
+)
+
+data class EnergyDashboardSummary(
+    val totalKwh: Double,
+    val estimatedCostIdr: Double,
+    val currentLoadWatts: Double,
+    val peakWatts: Double,
+    val activeHours: Double,
+    val isEstimated: Boolean,
+    val incompleteCoverage: Boolean,
+    val buckets: List<EnergyBucket>,
+)
+
+enum class AutomationRuleType(val labelEn: String, val labelId: String) {
+    SCHEDULE("Schedule", "Jadwal"),
+    COUNTDOWN("Countdown", "Hitung Mundur"),
+    AUTO_OFF("Auto-Off (Inching)", "Mati Otomatis"),
+    CIRCULATE("Circulate", "Sirkulasi"),
+    POWER_THRESHOLD("Power Overload Alert", "Batas Daya"),
+    OVERCHARGE_CUTOFF("Overcharge Cutoff", "Proteksi Overcharge"),
+    ENERGY_LIMIT("Energy Target", "Batas Energi"),
+    SENSOR_TRIGGER("Sensor Trigger", "Pemicu Sensor"),
+    AWAY_MODE("Away Mode", "Mode Pergi"),
+}
+
+enum class MissedRunPolicy {
+    SKIP_STALE_ON,
+    RUN_IF_WITHIN_15M,
+}
+
+enum class ExecutionOwner(val labelEn: String, val labelId: String) {
+    DEVICE_NATIVE("Device-Native", "Bawaan Perangkat"),
+    LOCAL_GATEWAY("Local Gateway", "Gateway Lokal"),
+    ANDROID_ALARM("Android AlarmManager", "Alarm Android"),
+    ANDROID_WORKMANAGER("Android WorkManager (Best Effort)", "WorkManager Android"),
+}
+
+enum class UniversalActionType {
+    POWER_ON,
+    POWER_OFF,
+    TOGGLE_POWER,
+    SET_BRIGHTNESS,
+    SET_COLOR_TEMP,
+    SET_RGB,
+    SET_PHYSICAL_CHILD_LOCK,
+    SET_RELAY_RESTORE,
+    SET_LED_MODE,
+    SET_COUNTDOWN,
+    AC_CONTROL,
+    IR_SIGNAL,
+}
+
+data class AutomationAction(
+    /** "iot:<id>", "ir:<id>", or "group:<id>" */
+    val targetUniversalId: String,
+    val targetDisplayName: String,
+    val action: UniversalActionType,
+    val intParam: Int? = null,
+    val strParam: String? = null,
+    val allowWhenLocked: Boolean = false,
+)
+
+data class AutomationRule(
+    val id: Long = 0L,
+    val homeId: Long = 1L,
+    val name: String,
+    val ruleType: AutomationRuleType,
+    val enabled: Boolean = true,
+    val hour: Int = 18,
+    val minute: Int = 0,
+    /** Bitmask Mon=1..Sun=64 (127 = every day) */
+    val daysOfWeekMask: Int = 127,
+    val durationMinutes: Int = 0,
+    val thresholdWatts: Double? = null,
+    val belowWattsDurationMinutes: Int = 40,
+    val timezoneId: String = "Asia/Jakarta",
+    val missedRunPolicy: MissedRunPolicy = MissedRunPolicy.SKIP_STALE_ON,
+    val executionOwner: ExecutionOwner = ExecutionOwner.ANDROID_ALARM,
+    val cooldownSeconds: Int = 60,
+    val actions: List<AutomationAction> = emptyList(),
+    val lastRunEpochMs: Long = 0L,
+    val lastOutcome: String = "Never run",
+)
+
+data class Scene(
+    val id: Long = 0L,
+    val homeId: Long = 1L,
+    val name: String,
+    val iconTag: String = "scene",
+    val actions: List<AutomationAction> = emptyList(),
+    val lastTriggeredEpochMs: Long = 0L,
+)
+
+data class ExecutionLog(
+    val id: Long = 0L,
+    val executionId: String,
+    val source: String,
+    val targetSummary: String,
+    val actionSummary: String,
+    val status: String,
+    val detail: String,
+    val timestampEpochMs: Long,
+)
+
+enum class CommandSource {
+    MANUAL_UI,
+    AI_ASSISTANT,
+    AUTOMATION_SCHEDULE,
+    SCENE,
+    WIDGET,
+}
+
+data class UniversalCommand(
+    val requestId: String,
+    /** "iot:<id>", "ir:<id>", or "group:<id>" */
+    val targetUniversalId: String,
+    val action: UniversalActionType,
+    val source: CommandSource,
+    val intParam: Int? = null,
+    val boolParam: Boolean? = null,
+    val strParam: String? = null,
+    val acState: DesiredAcState? = null,
+    val irFrame: IrFrame? = null,
+    val confirmHighRisk: Boolean = false,
+    val authenticatedUnlock: Boolean = false,
+    val deadlineMs: Long = RemoteTimeouts.IOT_COMMAND_MS,
+)
+
+enum class UniversalDispatchStatus {
+    CONFIRMED,
+    ACKNOWLEDGED,
+    SENT_UNVERIFIED,
+    UNSUPPORTED,
+    LOCKED,
+    RATE_LIMITED,
+    DUPLICATE,
+    OFFLINE,
+    TIMEOUT,
+    UNKNOWN_OUTCOME,
+    FAILED,
+}
+
+data class UniversalDispatchResult(
+    val status: UniversalDispatchStatus,
+    val message: String,
+    val targetUniversalId: String,
+    val deviceName: String = "",
+    val confirmedState: SmartDeviceState? = null,
+    val childOutcomes: List<UniversalDispatchResult> = emptyList(),
+)
+
+data class DiscoveredLanDevice(
+    val discoveryKey: String,
+    val externalId: String,
+    val name: String,
+    val ipAddress: String,
+    val port: Int,
+    val transportType: TransportType,
+    val protocolVersion: String = TuyaProtocolVersion.V3_3.wireTag,
+    val productKey: String = "",
+    val discoveredAtEpochMs: Long = 0L,
+)

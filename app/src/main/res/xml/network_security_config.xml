@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Deny internet cleartext HTTP by default across all builds. Local LAN IoT sockets use explicit RFC1918 checks. -->
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

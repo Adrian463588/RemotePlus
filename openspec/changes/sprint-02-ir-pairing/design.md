@@ -1,0 +1,8 @@
+## Decisions
+
+- Rust owns protocol bytes, typed Flipper v1 parsing and strict frame validation. JNI exchanges a bounded byte array and packed integer records. Kotlin revalidates structure and Android carrier support at its trust boundaries. Supported input is NEC, NECext and valid Flipper raw records.
+- The Android dispatcher owns a bounded serialized queue with a three-second wait limit. Accepted requests have logical IDs. Cancellation while queued has no side effect. If the Android transmit call has started, the serialized lane remains occupied until it returns. No automatically repeated command or power toggle.
+- The catalog loads two pinned exact-model community TV profiles. It is bundled and immutable. Partial download, malformed profile or absent native runtime cannot create a default signal. Room stores only paired-device metadata and the stable catalog ID.
+- Pairing starts with one power toggle and identifies a successful Android submission as `SENT_UNVERIFIED`. The user has ten seconds after a receipt to report physical response. A timeout, denial or negative answer never enables saving. An interactive Room save has a five-second wait with an idempotent ID for safe retry.
+- Keep navigation to Devices, Add, Pair and saved remote. Build a shared TV action grid from the commands available on the matching profile. No filler categories or destinations. Tests on emulator certify JNI and unsupported-hardware recovery. A physical gate requires an IR phone and a matching owned TV.
+- Use the existing paper palette and type scale. Distinguish confirmed user observations, failure and the app's unverified transmission status in text.

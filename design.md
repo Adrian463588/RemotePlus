@@ -1,0 +1,55 @@
+# RemotePlus — Design system & UX v1
+
+## Direction
+Modern minimalist Hand-Drawn & Crayon Sketch UI: calm paper canvas, subtle imperfect illustrated outlines, restrained color, generous whitespace. References provided by user show category grids, AC state display, speed/mode/swing controls, and saved remotes; retain these interaction patterns, not their dated visuals. Sketch is decorative, controls retain crisp geometry and predictable hitboxes. No stock gradients, faux glass, excessive rounded cards or textured text.
+
+## Tokens
+Light: paper #FAF7EF, surface #FFFFFF, ink #252A28, secondary #505A53, sage #DCE9DA, action #285C46, blue #D9E9F5, accent ochre #F3D79D, error #9C352C, outline #777B71. Dark: canvas #1C211F, surface #272E29, ink #F4F0E7, accent #A9D4B7. Validate contrast in implemented combinations; never rely on color alone. Typography: system sans (Roboto) body, optional locally bundled licensed hand-drawn font for small decorative heading only. 4dp baseline, 8/12/16/24/32 spacing, 16dp card corners, 24dp primary panels; 48dp minimum touch. Sketch icons use deterministic vector paths with mild wobble, one low-opacity texture asset if performance allows, no per-frame random jitter. Haptics optional, animations 120–220ms, respect reduced motion.
+
+## Navigation
+Bottom bar: Devices, Add, Assistant, Settings. Remote is contextual screen opened from Devices; back restores list. Search, room filter and favorites at top. No login. Empty state shows Add device. Hardware status visible without blocking model/chat management.
+
+## Screen wireframes (illustrative)
+```text
+HOME                      ADD DEVICE
+RemotePlus     IR ready   Add a device         ×
+Good morning              Search type or brand
+[ Search devices      ]   [TV] [AC] [Fan]
+All | Bedroom | Living    [STB] [Projector] [Audio]
+[ AC   Bedroom     (⏻)]   [More categories...]
+[ TV   Living      (⏻)]   Choose brand → model
+[ + Add device        ]   Test signal → Did it work?
+Devices Add AI Settings   Save room and nickname
+
+AC REMOTE                 ASSISTANT
+‹ Bedroom AC   ···       Local assistant   ● Ready
+   [sketch AC]            You: Nyalakan AC kamar
+ Desired: 24°C            AI: [Bedroom AC • Power ON]
+ [ − ]   24°   [ + ]      Signal sent · not verified
+ [ Power ] [ Cool ]       You: Set to 22 degrees
+ [ Fan ] [ Swing ]        AI: [22°C · Signal sent]
+ [ Timer ] [ Sleep ]      [ Type command ... ] [Mic]
+ Last signal: sent        ID / EN · Offline
+```
+TV remote: top power/source, central D-pad/OK, back/home/menu, volume/channel rockers, mute, optional number pad. Fan speed steps, swing and timer only when supported. AC display always labelled desired/last commanded, not sensor temperature. Power toggle icon does not imply state. Show disabled capability explanation, not inaccessible dead buttons.
+
+## AI UI states
+Model absent: explain offline setup with Download model (opens verified HF URL) and Select folder/file. Import: bytes/progress, cancel. Ready: prompt chips in ID/EN; mic push-to-talk shows recording indicator, transcript and cancel; final unambiguous low-risk command can auto-send after final recognition, optional preview setting. Ambiguous commands show device choices; high-risk explicit confirmation; receipt card shows exact target/action and sent-unverified. Errors offer retry only as explicit new user action. No fake assistant typing or simulated success. Model settings show model version, size, storage path label, remove/reimport, runtime capability and STT language. Chat works as typed fallback when STT unavailable; manual remote remains available when model absent.
+
+## Accessibility and localization
+TalkBack labels for icons and temperature controls, focus order, state descriptions, font scale 200%, landscape/compact width, no color-only statuses, contrast checks. Indonesian and English string resources, locale-independent storage of Celsius with optional display conversion. No hardcoded UI strings. Compose previews for light/dark, loading, empty, unsupported, error and large font. Screenshot tests for key screens and actual device usability. Sketch illustration assets original or licensed, not copied from reference app screenshots.
+
+## Design acceptance
+- [ ] Consistent tokens and reusable buttons/cards
+- [ ] All actions reachable with TalkBack and large font
+- [ ] Clear signal sent vs physical state distinction
+- [ ] Unsupported hardware/model and permission errors visible
+- [ ] No clipped text, false affordances or decorative overload
+- [ ] Preview and real-device screenshots saved in current sprint output
+
+---
+
+## Sprint 03 Revision 01 — 5-Tab Smart Home Navigation & FigCraft Wireframes
+- Extended bottom `NavigationBar` cleanly to **5 primary tabs**: `Home` (Homes, Today's Energy card, Rooms & Device Groups, Quick Scenes, unified IoT + IR grid, IR Hardware status), `Energy` (`EnergyDashboard` Day/Week/Month/Year chart + IDR tariff + CSV), `Smart` (Tap-to-Run Scenes + Repeat/Countdown/Overcharge/Overload Automation Rules + Execution Logs), `AI` (Local Gemma 4 E2B IT + 11 tools + proposal approval), and `Settings` (Manual IR Lab shortcut, IDR Tariff, Child Lock PIN/Biometric, Model Manager, Backup, Language/Theme, `GPL-3.0-or-later` Notices).
+- Added hand-drawn vector components in `:core:designsystem`: `PlugSketch`, `BulbSketch`, `EnergyHomeSketch`, `SceneSketch`, and `EnergyBarChart`.
+- Prototyped in `design/sprint-03-smart-home.figcraft` (`design/exports/sprint-03-smart-home-overview.png`) and verified with live physical **POCO X7 Pro** captures under `output/sprint-03/revision-01/evidence/`.

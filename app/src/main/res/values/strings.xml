@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">RemotePlus</string>
+    <string name="devices_heading">Devices</string>
+    <string name="devices_intro">Check your phone’s infrared capabilities.</string>
+    <string name="ir_hardware">Infrared hardware</string>
+    <string name="ir_checking">Checking infrared…</string>
+    <string name="ir_checking_help">Reading this phone’s Android hardware.</string>
+    <string name="ir_ready">IR emitter detected</string>
+    <string name="ir_ranges">Carrier ranges reported by Android</string>
+    <string name="ir_range">%1$,d–%2$,d Hz</string>
+    <string name="ir_single_frequency">%1$,d Hz</string>
+    <string name="ir_absent">No built-in IR emitter</string>
+    <string name="ir_absent_help">This phone cannot send infrared with built-in hardware.</string>
+    <string name="ir_error">Could not check infrared</string>
+    <string name="ir_error_service">Android’s infrared service could not be read.</string>
+    <string name="ir_error_ranges">Android reports an emitter but its carrier ranges are unavailable.</string>
+    <string name="ir_error_access">Android denied access to infrared capabilities.</string>
+    <string name="ir_error_platform">Android reported an infrared hardware error.</string>
+    <string name="refresh">Check again</string>
+    <string name="refreshing">Checking…</string>
+    <string name="empty_title">No saved devices</string>
+    <string name="empty_help">Device setup will be available when the local IR catalog is ready.</string>
+    <string name="engine_heading">Local engine</string>
+    <string name="engine_checking">Checking Rust bridge…</string>
+    <string name="engine_ready">Rust bridge ready · ABI %1$d</string>
+    <string name="engine_library_error">Rust library could not be loaded.</string>
+    <string name="engine_symbol_error">Rust bridge method could not be found.</string>
+    <string name="engine_abi_error">Rust bridge ABI %1$d is incompatible.</string>
+    <string name="engine_access_error">Android denied access to the Rust library.</string>
+    <string name="ir_timeout">IR check timed out</string>
+    <string name="ir_timeout_detail">Android did not return the infrared status in time.</string>
+    <string name="previous_check_pending">You can check again after the previous check finishes.</string>
+    <string name="refresh_wait">Please wait</string>
+    <string name="engine_timeout">The Rust bridge check timed out.</string>
+</resources>

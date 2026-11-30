@@ -1,0 +1,109 @@
+name: RemotePlus GitHub Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.4.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-github:
+    name: Build, Verify & Publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Rust & Android targets
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - name: Install cargo-ndk & Android NDK 28
+        run: |
+          cargo install cargo-ndk --locked
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "ndk;28.0.13004108"
+
+      - name: Validate Gradle Wrapper
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - name: Build R8-shrunk Release APK
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Align, Sign (if configured), Checksum & Package
+        id: pkg
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+          RAW_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          BUILD_TOOLS=$(ls -d "${ANDROID_HOME}"/build-tools/* | sort -V | tail -n 1)
+          "${BUILD_TOOLS}/zipalign" -p -f 4 "${RAW_APK}" aligned.apk
+          "${BUILD_TOOLS}/zipalign" -c -P 16 4 aligned.apk
+
+          mkdir -p release-assets
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD}" ] && [ -n "${ANDROID_KEY_ALIAS}" ] && [ -n "${ANDROID_KEY_PASSWORD}" ]; then
+            KEYSTORE_TMP="$(mktemp /tmp/rp-ks.XXXXXX.jks)"
+            echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "${KEYSTORE_TMP}"
+            OUT_APK="release-assets/RemotePlus-${TAG}-release-signed.apk"
+            "${BUILD_TOOLS}/apksigner" sign \
+              --ks "${KEYSTORE_TMP}" \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --ks-key-alias "${ANDROID_KEY_ALIAS}" \
+              --key-pass env:ANDROID_KEY_PASSWORD \
+              --out "${OUT_APK}" \
+              aligned.apk
+            rm -f "${KEYSTORE_TMP}"
+            "${BUILD_TOOLS}/apksigner" verify --print-certs "${OUT_APK}"
+            echo "signed=true" >> "${GITHUB_OUTPUT}"
+          else
+            OUT_APK="release-assets/RemotePlus-${TAG}-release-unsigned.apk"
+            cp aligned.apk "${OUT_APK}"
+            echo "signed=false" >> "${GITHUB_OUTPUT}"
+          fi
+          (cd release-assets && sha256sum "$(basename "${OUT_APK}")" > SHA256SUMS.txt)
+
+      - name: Cleanup temporary keystore if any
+        if: always()
+        run: rm -f /tmp/rp-ks.*.jks aligned.apk
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pkg.outputs.tag }}
+          SIGNED: ${{ steps.pkg.outputs.signed }}
+        run: |
+          if [ "${SIGNED}" = "true" ]; then
+            NOTES="Signed R8 release APK for RemotePlus ${TAG} (minSdk 26, ABIs arm64-v8a / x86_64, 16 KB page-aligned, GPL-3.0-or-later). No AI model weights bundled."
+            gh release create "${TAG}" release-assets/* --title "RemotePlus ${TAG}" --notes "${NOTES}"
+          else
+            NOTES="Pre-release unsigned R8 APK for RemotePlus ${TAG} (configure repository signing secrets for signed stable releases). Do not present unsigned builds as production stable."
+            gh release create "${TAG}" release-assets/* --prerelease --title "RemotePlus ${TAG} (Unsigned Pre-Release)" --notes "${NOTES}"
+          fi

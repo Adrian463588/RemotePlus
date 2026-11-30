@@ -1,0 +1,101 @@
+package com.remoteplus.core.database
+
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class DatabaseMigrationTest {
+    @get:Rule
+    val helper: MigrationTestHelper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        RemotePlusDatabase::class.java,
+    )
+
+    @Test
+    fun migrate1To2PreservesExistingPairedDevicesAndCreatesV2Tables() {
+        val dbName = "migration-test-1-to-2.db"
+        helper.createDatabase(dbName, 1).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO paired_devices (pairing_id, profile_id, brand, model, name, room, created_at_epoch_ms)
+                VALUES ('pair-1', 'tv-sanyo-ds32224', 'Sanyo', 'DS32224', 'Living TV', 'Living Room', 1700000000000)
+                """.trimIndent(),
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(dbName, 2, true, RemotePlusDatabase.MIGRATION_1_2)
+        migrated.query("SELECT pairing_id, name, category, is_favorite, protocol_label FROM paired_devices").use { cursor ->
+            assertEquals(true, cursor.moveToFirst())
+            assertEquals("pair-1", cursor.getString(0))
+            assertEquals("Living TV", cursor.getString(1))
+            assertEquals("TV", cursor.getString(2))
+            assertEquals(0, cursor.getInt(3))
+            assertEquals("NEC", cursor.getString(4))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migrate2To3PreservesExistingDevicesAndSeedsDefaultHome() {
+        val dbName = "migration-test-2-to-3.db"
+        helper.createDatabase(dbName, 2).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO paired_devices (pairing_id, profile_id, brand, model, name, room, created_at_epoch_ms, category, is_favorite, protocol_label)
+                VALUES ('pair-ac-1', 'ac-lg-standard-28', 'LG', 'Standard Split', 'Bedroom AC', 'Bedroom', 1700000000001, 'AC', 1, 'LG28')
+                """.trimIndent(),
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(dbName, 3, true, RemotePlusDatabase.MIGRATION_2_3)
+        migrated.query("SELECT pairing_id, name, category, is_favorite FROM paired_devices").use { cursor ->
+            assertEquals(true, cursor.moveToFirst())
+            assertEquals("pair-ac-1", cursor.getString(0))
+            assertEquals("Bedroom AC", cursor.getString(1))
+            assertEquals("AC", cursor.getString(2))
+            assertEquals(1, cursor.getInt(3))
+        }
+        migrated.query("SELECT id, name, timezone_id, is_default FROM homes WHERE id = 1").use { cursor ->
+            assertEquals(true, cursor.moveToFirst())
+            assertEquals("My Smart Home", cursor.getString(1))
+            assertEquals("Asia/Jakarta", cursor.getString(2))
+            assertEquals(1, cursor.getInt(3))
+        }
+        migrated.close()
+    }
+
+    @Test
+    fun migrate1To3EndToEndPreservesRecords() {
+        val dbName = "migration-test-1-to-3.db"
+        helper.createDatabase(dbName, 1).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO paired_devices (pairing_id, profile_id, brand, model, name, room, created_at_epoch_ms)
+                VALUES ('pair-legacy', 'tv-sanyo-ds32224', 'Sanyo', 'DS32224', 'Den TV', 'Den', 1700000000002)
+                """.trimIndent(),
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            3,
+            true,
+            RemotePlusDatabase.MIGRATION_1_2,
+            RemotePlusDatabase.MIGRATION_2_3,
+        )
+        migrated.query("SELECT name FROM paired_devices WHERE pairing_id = 'pair-legacy'").use { cursor ->
+            assertEquals(true, cursor.moveToFirst())
+            assertEquals("Den TV", cursor.getString(0))
+        }
+        migrated.query("SELECT count(*) FROM iot_devices").use { cursor ->
+            assertEquals(true, cursor.moveToFirst())
+            assertEquals(0, cursor.getInt(0))
+        }
+        migrated.close()
+    }
+}

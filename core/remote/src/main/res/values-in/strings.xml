@@ -1,0 +1,20 @@
+<resources>
+    <string name="receipt_sent_unverified_title">Sinyal terkirim (belum terverifikasi)</string>
+    <string name="receipt_sent_unverified_detail">Android mengirim frame inframerah. Status perangkat fisik tidak terverifikasi.</string>
+    <string name="receipt_no_emitter_title">Tidak ada pemancar IR bawaan</string>
+    <string name="receipt_no_emitter_detail">Ponsel ini tidak memiliki pemancar inframerah untuk mengirim sinyal.</string>
+    <string name="receipt_capabilities_unavailable_title">Perangkat keras IR tidak tersedia</string>
+    <string name="receipt_capabilities_unavailable_detail">Android tidak dapat membaca kemampuan pemancar inframerah.</string>
+    <string name="receipt_access_denied_title">Izin inframerah ditolak</string>
+    <string name="receipt_access_denied_detail">Android menolak izin untuk memakai pemancar inframerah.</string>
+    <string name="receipt_unsupported_carrier_title">Frekuensi pembawa tidak didukung</string>
+    <string name="receipt_unsupported_carrier_detail">Pemancar IR ponsel ini tidak mendukung frekuensi pembawa profil.</string>
+    <string name="receipt_outcome_unknown_title">Hasil transmisi tidak diketahui</string>
+    <string name="receipt_outcome_unknown_detail">Panggilan IR Android terganggu. Tidak ada pengiriman ulang otomatis.</string>
+    <string name="receipt_duplicate_title">Permintaan duplikat diabaikan</string>
+    <string name="receipt_duplicate_detail">ID permintaan ini sudah diterima; sinyal tidak dikirim ulang.</string>
+    <string name="receipt_busy_title">Pemancar sedang sibuk</string>
+    <string name="receipt_busy_detail">Antrean inframerah penuh. Tunggu sebentar sebelum menekan lagi.</string>
+    <string name="receipt_queue_timeout_title">Waktu tunggu antrean IR habis</string>
+    <string name="receipt_queue_timeout_detail">Permintaan menunggu lebih dari 3 detik di antrean dan tidak dikirim.</string>
+</resources>

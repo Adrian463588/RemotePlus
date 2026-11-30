@@ -1,0 +1,20 @@
+<resources>
+    <string name="assistant_title">Asisten Lokal</string>
+    <string name="assistant_subtitle">Gemma 4 E2B IT Offline · Tanpa telemetri cloud</string>
+    <string name="assistant_select_model">Pilih file .litertlm</string>
+    <string name="assistant_open_hf">Buka di Hugging Face</string>
+    <string name="assistant_hf_disclosure">Model rekomendasi: Gemma 4 E2B IT (~1,5–2,5 GB, Gemma Terms of Use). Diimpor lokal melalui pemilih file Android.</string>
+    <string name="assistant_model_absent_title">Model AI lokal belum diimpor</string>
+    <string name="assistant_model_ready">Model terverifikasi · %1$s</string>
+    <string name="assistant_prompt_hint">Ketik perintah (ID / EN)…</string>
+    <string name="assistant_send">Kirim</string>
+    <string name="assistant_speak">Bicara</string>
+    <string name="assistant_stop">Berhenti</string>
+    <string name="assistant_mic_rationale">Izin mikrofon hanya diminta untuk perintah suara. Anda tetap dapat mengetik perintah kapan saja.</string>
+    <string name="assistant_open_settings">Buka Pengaturan Aplikasi</string>
+    <string name="assistant_unverified_footer">Pengiriman IR tidak memverifikasi status fisik perangkat.</string>
+    <string name="assistant_empty_chat">Coba minta menyalakan AC, mengatur suhu 24°C, mute TV, atau daftar perangkat tersimpan.</string>
+    <string name="assistant_chip_1">Set bedroom AC to 24°C Cool</string>
+    <string name="assistant_chip_2">Nyalakan AC kamar dan atur ke 24 derajat</string>
+    <string name="assistant_chip_3">Daftar semua perangkat tersimpan</string>
+</resources>

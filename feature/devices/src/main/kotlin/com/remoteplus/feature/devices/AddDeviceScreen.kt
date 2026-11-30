@@ -1,0 +1,668 @@
+package com.remoteplus.feature.devices
+
+import android.content.res.Configuration
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.remoteplus.core.designsystem.ReceiptBanner
+import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
+import com.remoteplus.core.designsystem.RemotePlusTheme
+import com.remoteplus.core.model.DeviceCategory
+import com.remoteplus.core.model.DiscoveredLanDevice
+import com.remoteplus.core.model.TransportType
+import com.remoteplus.core.model.TvCatalogEntry
+import com.remoteplus.core.model.TuyaDpsProfile
+import com.remoteplus.core.model.TuyaProtocolVersion
+import com.remoteplus.core.remote.BundledTvCatalog
+import com.remoteplus.core.remote.NativeAcCatalogEntry
+
+@Composable
+fun AddDeviceRoute(
+    viewModel: AddDeviceViewModel,
+    onBack: () -> Unit,
+    onProfileReady: (String) -> Unit,
+    onOpenManualIrLab: () -> Unit = {},
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val jsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val raw = runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        }.getOrNull()
+        if (raw != null) viewModel.importCredentialsJson(raw)
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.readyProfile.collect { profileId ->
+            onProfileReady(profileId)
+        }
+    }
+    LaunchedEffect(viewModel) {
+        viewModel.smartDeviceSaved.collect {
+            onBack()
+        }
+    }
+    AddDeviceScreen(
+        state = state,
+        onBack = onBack,
+        onSearchQueryChange = viewModel::onSearchQueryChange,
+        onSelectProfile = viewModel::selectProfile,
+        onDismissError = viewModel::dismissError,
+        onSelectCategory = viewModel::onSelectCategory,
+        onSelectAcProfile = viewModel::selectAcProfile,
+        onOpenManualIrLab = onOpenManualIrLab,
+        onSelectMode = viewModel::setMode,
+        onStartLanScan = viewModel::startLanDiscovery,
+        onPickDiscovered = viewModel::configureDiscoveredDevice,
+        onUpdateManualDraft = viewModel::updateManualDraft,
+        onSaveManualSmart = viewModel::saveManualSmartDevice,
+        onPickImportJson = { jsonPicker.launch(arrayOf("application/json", "text/*")) },
+        onDismissBanner = viewModel::dismissBanner,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AddDeviceScreen(
+    state: AddDeviceUiState,
+    onBack: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSelectProfile: (String) -> Unit,
+    onDismissError: () -> Unit,
+    onSelectCategory: (DeviceCategory?) -> Unit = {},
+    onSelectAcProfile: (String) -> Unit = {},
+    onOpenManualIrLab: () -> Unit = {},
+    onSelectMode: (AddDeviceMode) -> Unit = {},
+    onStartLanScan: () -> Unit = {},
+    onPickDiscovered: (DiscoveredLanDevice) -> Unit = {},
+    onUpdateManualDraft: ((ManualIoTDraft) -> ManualIoTDraft) -> Unit = {},
+    onSaveManualSmart: (Boolean) -> Unit = {},
+    onPickImportJson: () -> Unit = {},
+    onDismissBanner: () -> Unit = {},
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+
+    Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(insets),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = Layout.maxContentWidth)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(Layout.space24),
+                verticalArrangement = Arrangement.spacedBy(Layout.space16),
+            ) {
+                TextButton(
+                    onClick = onBack,
+                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                ) {
+                    Text(stringResource(R.string.add_back))
+                }
+                Text(
+                    text = stringResource(R.string.add_title),
+                    style = typography.headlineLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() },
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                ) {
+                    AddDeviceMode.entries.forEach { m ->
+                        FilterChip(
+                            selected = state.mode == m,
+                            onClick = { onSelectMode(m) },
+                            label = { Text(m.labelEn) },
+                        )
+                    }
+                }
+
+                state.smartStatusBanner?.let { banner ->
+                    ReceiptBanner(
+                        title = "Smart Home Setup",
+                        detail = banner,
+                        isPositive = state.isSmartStatusPositive,
+                    )
+                    TextButton(
+                        onClick = onDismissBanner,
+                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                    ) {
+                        Text("Dismiss")
+                    }
+                }
+
+                when (state.mode) {
+                    AddDeviceMode.INFRARED -> {
+                        OutlinedTextField(
+                            value = state.searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            label = { Text(stringResource(R.string.add_search_hint)) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (state.showCategoryFilters) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                            ) {
+                                FilterChip(
+                                    selected = state.selectedCategory == null,
+                                    onClick = { onSelectCategory(null) },
+                                    label = { Text(stringResource(R.string.devices_filter_all)) },
+                                )
+                                DeviceCategory.entries.filter { it.supportsIrCatalog }.forEach { category ->
+                                    FilterChip(
+                                        selected = state.selectedCategory == category,
+                                        onClick = { onSelectCategory(category) },
+                                        label = { Text(category.labelEn) },
+                                    )
+                                }
+                            }
+                        } else {
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = colors.primaryContainer,
+                                contentColor = colors.onPrimaryContainer,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.add_category_tv),
+                                    style = typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
+                                )
+                            }
+                        }
+
+                        state.error?.let { error ->
+                            val detailRes = when (error) {
+                                CatalogLoadError.VALIDATION_FAILED -> R.string.add_error_validation
+                                CatalogLoadError.BRIDGE_UNAVAILABLE -> R.string.add_error_bridge
+                                CatalogLoadError.NOT_FOUND -> R.string.add_error_not_found
+                                CatalogLoadError.TIMED_OUT -> R.string.add_error_timeout
+                            }
+                            ReceiptBanner(
+                                title = stringResource(R.string.add_title),
+                                detail = stringResource(detailRes),
+                                isPositive = false,
+                            )
+                            TextButton(
+                                onClick = onDismissError,
+                                modifier = Modifier.heightIn(min = Layout.minTouch),
+                            ) {
+                                Text(stringResource(R.string.devices_remove_cancel))
+                            }
+                        }
+
+                        if (state.entries.isEmpty() && state.acEntries.isEmpty()) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.medium,
+                                color = colors.surface,
+                                border = BorderStroke(1.dp, colors.outline),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(Layout.space16),
+                                    verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.add_empty_title),
+                                        style = typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.add_empty_body),
+                                        style = typography.bodyMedium,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    OutlinedButton(
+                                        onClick = { onSearchQueryChange("") },
+                                        modifier = Modifier.heightIn(min = Layout.minTouch),
+                                    ) {
+                                        Text(stringResource(R.string.add_clear_search))
+                                    }
+                                }
+                            }
+                        } else {
+                            state.acEntries.forEach { acEntry ->
+                                AcCatalogCard(
+                                    entry = acEntry,
+                                    enabled = state.loadingProfileId == null,
+                                    onClick = { onSelectAcProfile(acEntry.id) },
+                                )
+                            }
+                            state.entries.forEach { entry ->
+                                CatalogProfileCard(
+                                    entry = entry,
+                                    isLoading = state.loadingProfileId == entry.id,
+                                    enabled = state.loadingProfileId == null,
+                                    onClick = { onSelectProfile(entry.id) },
+                                )
+                            }
+                        }
+
+                        if (state.showCategoryFilters) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.large,
+                                color = colors.tertiaryContainer,
+                                contentColor = colors.onTertiaryContainer,
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(Layout.space16),
+                                    verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.add_manual_lab_title),
+                                        style = typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.add_manual_lab_body),
+                                        style = typography.bodyMedium,
+                                    )
+                                    Button(
+                                        onClick = onOpenManualIrLab,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
+                                    ) {
+                                        Text(stringResource(R.string.add_manual_lab_cta))
+                                    }
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = stringResource(R.string.add_footnote),
+                            style = typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
+
+                    AddDeviceMode.LAN_DISCOVERY -> {
+                        Text(
+                            text = "Local Wi-Fi Discovery (No Cloud)",
+                            style = typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Scans local subnet via Tuya UDP (6666/6667), mDNS/NSD, and SSDP. Public internet routing is blocked.",
+                            style = typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        if (state.isScanningLan) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        Button(
+                            onClick = onStartLanScan,
+                            enabled = !state.isScanningLan,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
+                        ) {
+                            Text(if (state.isScanningLan) "Scanning local Wi-Fi…" else "Scan Local Network")
+                        }
+                        if (state.discoveredDevices.isEmpty() && !state.isScanningLan) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.medium,
+                                color = colors.surface,
+                                border = BorderStroke(1.dp, colors.outline),
+                            ) {
+                                Text(
+                                    text = "No local devices discovered yet. Ensure phone is on the same Wi-Fi LAN or use Manual IP & Key.",
+                                    style = typography.bodyMedium,
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier.padding(Layout.space16),
+                                )
+                            }
+                        } else {
+                            state.discoveredDevices.forEach { dev ->
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = colors.surface,
+                                    border = BorderStroke(1.dp, colors.outline),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(Layout.space16),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(dev.name, style = typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = "${dev.ipAddress}:${dev.port} · ${dev.transportType.label} (${dev.protocolVersion})",
+                                                style = typography.bodySmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                        Button(
+                                            onClick = { onPickDiscovered(dev) },
+                                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                        ) {
+                                            Text("Configure")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium,
+                            color = colors.surfaceVariant,
+                            border = BorderStroke(1.dp, colors.outline),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(Layout.space16),
+                                verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                            ) {
+                                Text("Ecosystem Compatibility Disclosure", style = typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "• Supported locally: Tuya LAN (v3.1–v3.5), Local MQTT broker, Home Assistant LAN HTTP.\n• Unsupported without dedicated local bridge/SDK: Cloud-only Tuya devices, BLE mesh sensors, uncommissioned Matter/Thread fabrics.",
+                                    style = typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    AddDeviceMode.MANUAL_IOT -> {
+                        val d = state.manualDraft
+                        Text("Manual Smart Device Setup", style = typography.titleLarge, fontWeight = FontWeight.Bold)
+                        OutlinedTextField(
+                            value = d.name,
+                            onValueChange = { v -> onUpdateManualDraft { it.copy(name = v) } },
+                            label = { Text("Device Name (e.g. Pompa Air)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = d.room,
+                            onValueChange = { v -> onUpdateManualDraft { it.copy(room = v) } },
+                            label = { Text("Room") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text("Category", style = typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.space8), verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
+                            listOf(
+                                DeviceCategory.SMART_PLUG,
+                                DeviceCategory.SMART_BULB,
+                                DeviceCategory.SMART_SWITCH,
+                                DeviceCategory.SMART_STRIP,
+                                DeviceCategory.LIGHTING,
+                                DeviceCategory.SENSOR_TEMP,
+                            ).forEach { cat ->
+                                FilterChip(
+                                    selected = d.category == cat,
+                                    onClick = {
+                                        onUpdateManualDraft {
+                                            it.copy(
+                                                category = cat,
+                                                dpsProfile = if (cat == DeviceCategory.SMART_BULB || cat == DeviceCategory.LIGHTING) {
+                                                    TuyaDpsProfile.TUYA_BULB_RGBCW
+                                                } else {
+                                                    TuyaDpsProfile.TUYA_PLUG_METERING_V1
+                                                },
+                                            )
+                                        }
+                                    },
+                                    label = { Text(cat.labelEn) },
+                                )
+                            }
+                        }
+                        Text("Transport", style = typography.labelLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.space8), verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
+                            listOf(TransportType.TUYA_LAN, TransportType.MQTT, TransportType.LAN_HTTP).forEach { tp ->
+                                FilterChip(
+                                    selected = d.transportType == tp,
+                                    onClick = {
+                                        val defPort = when (tp) {
+                                            TransportType.MQTT -> "1883"
+                                            TransportType.LAN_HTTP -> "8123"
+                                            else -> "6668"
+                                        }
+                                        onUpdateManualDraft { it.copy(transportType = tp, port = defPort) }
+                                    },
+                                    label = { Text(tp.label) },
+                                )
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+                            OutlinedTextField(
+                                value = d.ipAddress,
+                                onValueChange = { v -> onUpdateManualDraft { it.copy(ipAddress = v) } },
+                                label = { Text("LAN IP (e.g. 192.168.1.50)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(2f),
+                            )
+                            OutlinedTextField(
+                                value = d.port,
+                                onValueChange = { v -> onUpdateManualDraft { it.copy(port = v.filter { c -> c.isDigit() }) } },
+                                label = { Text("Port") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        OutlinedTextField(
+                            value = d.externalId,
+                            onValueChange = { v -> onUpdateManualDraft { it.copy(externalId = v) } },
+                            label = { Text("Device ID / Entity ID") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (d.transportType == TransportType.TUYA_LAN) {
+                            Text("Tuya Protocol Version", style = typography.labelLarge)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+                                TuyaProtocolVersion.entries.forEach { ver ->
+                                    FilterChip(
+                                        selected = d.protocolVersion == ver,
+                                        onClick = { onUpdateManualDraft { it.copy(protocolVersion = ver) } },
+                                        label = { Text(ver.wireTag) },
+                                    )
+                                }
+                            }
+                            Text("DPS Profile", style = typography.labelLarge)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+                                listOf(
+                                    TuyaDpsProfile.TUYA_PLUG_METERING_V1,
+                                    TuyaDpsProfile.TUYA_PLUG_BASIC,
+                                    TuyaDpsProfile.TUYA_BULB_RGBCW,
+                                ).forEach { prof ->
+                                    FilterChip(
+                                        selected = d.dpsProfile == prof,
+                                        onClick = { onUpdateManualDraft { it.copy(dpsProfile = prof) } },
+                                        label = { Text(prof.label) },
+                                    )
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = d.secretKey,
+                            onValueChange = { v -> onUpdateManualDraft { it.copy(secretKey = v) } },
+                            label = { Text("Authorized Local Key / Token (Keystore Encrypted)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+                            Button(
+                                onClick = { onSaveManualSmart(true) },
+                                modifier = Modifier.weight(1f).heightIn(min = Layout.minTouch),
+                            ) {
+                                Text("Test & Save")
+                            }
+                            OutlinedButton(
+                                onClick = { onSaveManualSmart(false) },
+                                modifier = Modifier.weight(1f).heightIn(min = Layout.minTouch),
+                            ) {
+                                Text("Save Locally")
+                            }
+                        }
+                    }
+
+                    AddDeviceMode.IMPORT_KEYS -> {
+                        Text("Import Authorized Local Credentials (SAF)", style = typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Select a local JSON file containing deviceId, localKey, ip, version, name, and category. Keys are encrypted via Android Keystore and never written in plaintext to SQLite or backups.",
+                            style = typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Button(
+                            onClick = onPickImportJson,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
+                        ) {
+                            Text("Select JSON Credential File (SAF)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogProfileCard(
+    entry: TvCatalogEntry,
+    isLoading: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = Layout.minTouch),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.outline),
+    ) {
+        Column(
+            modifier = Modifier.padding(Layout.space16),
+            verticalArrangement = Arrangement.spacedBy(Layout.space4),
+        ) {
+            Text(
+                text = "${entry.brand} · ${entry.model}",
+                style = typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = stringResource(
+                    R.string.add_profile_meta,
+                    entry.protocolLabel,
+                    "Flipper-IRDB",
+                    entry.provenance.licenseSpdx,
+                ),
+                style = typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+            if (isLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(stringResource(R.string.add_profile_loading), style = typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AcCatalogCard(
+    entry: NativeAcCatalogEntry,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = Layout.minTouch),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer,
+        border = BorderStroke(1.dp, colors.outline),
+    ) {
+        Column(
+            modifier = Modifier.padding(Layout.space16),
+            verticalArrangement = Arrangement.spacedBy(Layout.space4),
+        ) {
+            Text(
+                text = "${entry.brand} · ${entry.model}",
+                style = typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "AC Full-State · ${entry.protocol.label} (${entry.protocol.minTempC}–${entry.protocol.maxTempC}°C)",
+                style = typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Preview
+@Preview(name = "Dark Empty", uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun AddDevicePreview() {
+    RemotePlusTheme {
+        AddDeviceScreen(
+            state = AddDeviceUiState(entries = BundledTvCatalog.STARTER_ENTRIES),
+            onBack = {},
+            onSearchQueryChange = {},
+            onSelectProfile = {},
+            onDismissError = {},
+        )
+    }
+}

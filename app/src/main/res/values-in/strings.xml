@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">RemotePlus</string>
+    <string name="devices_heading">Perangkat</string>
+    <string name="devices_intro">Periksa kemampuan inframerah ponsel Anda.</string>
+    <string name="ir_hardware">Perangkat keras IR</string>
+    <string name="ir_checking">Memeriksa inframerah…</string>
+    <string name="ir_checking_help">Membaca status perangkat keras Android.</string>
+    <string name="ir_ready">Pemancar IR terdeteksi</string>
+    <string name="ir_ranges">Rentang frekuensi pembawa dari Android</string>
+    <string name="ir_range">%1$,d–%2$,d Hz</string>
+    <string name="ir_single_frequency">%1$,d Hz</string>
+    <string name="ir_absent">Tidak ada pemancar IR bawaan</string>
+    <string name="ir_absent_help">Ponsel ini tidak dapat mengirim inframerah lewat perangkat keras bawaan.</string>
+    <string name="ir_error">Inframerah gagal diperiksa</string>
+    <string name="ir_error_service">Layanan inframerah Android gagal dibaca.</string>
+    <string name="ir_error_ranges">Android mendeteksi pemancar, tetapi rentang frekuensinya tidak tersedia.</string>
+    <string name="ir_error_access">Android menolak akses ke kemampuan inframerah.</string>
+    <string name="ir_error_platform">Android melaporkan masalah pada perangkat keras inframerah.</string>
+    <string name="refresh">Periksa lagi</string>
+    <string name="refreshing">Memeriksa…</string>
+    <string name="empty_title">Belum ada perangkat tersimpan</string>
+    <string name="empty_help">Penyiapan perangkat tersedia setelah katalog IR lokal siap.</string>
+    <string name="engine_heading">Mesin lokal</string>
+    <string name="engine_checking">Memeriksa penghubung Rust…</string>
+    <string name="engine_ready">Penghubung Rust siap · ABI %1$d</string>
+    <string name="engine_library_error">Pustaka Rust gagal dimuat.</string>
+    <string name="engine_symbol_error">Metode penghubung Rust tidak ditemukan.</string>
+    <string name="engine_abi_error">ABI %1$d penghubung Rust tidak kompatibel.</string>
+    <string name="engine_access_error">Android menolak akses ke pustaka Rust.</string>
+    <string name="ir_timeout">Waktu pemeriksaan IR habis</string>
+    <string name="ir_timeout_detail">Android belum memberikan status inframerah.</string>
+    <string name="previous_check_pending">Anda bisa memeriksa lagi setelah pemeriksaan sebelumnya selesai.</string>
+    <string name="refresh_wait">Tunggu sebentar</string>
+    <string name="engine_timeout">Waktu pemeriksaan penghubung Rust habis.</string>
+</resources>

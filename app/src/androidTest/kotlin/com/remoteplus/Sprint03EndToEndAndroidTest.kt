@@ -1,0 +1,87 @@
+package com.remoteplus
+
+import android.content.pm.PackageManager
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.core.content.ContextCompat
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class Sprint03EndToEndAndroidTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun noStartupMicrophonePermissionAndFiveTabSmartHomeNavigationEndToEnd() {
+        // UX-01: RECORD_AUDIO must never be granted or prompted automatically on cold startup.
+        val initialMic = ContextCompat.checkSelfPermission(
+            compose.activity,
+            android.Manifest.permission.RECORD_AUDIO,
+        )
+        assertTrue(initialMic == PackageManager.PERMISSION_DENIED)
+
+        // 1. Navigate to Energy tab & verify local Energy Monitor dashboard
+        compose.onNodeWithText("Energy").performClick()
+        compose.onNodeWithText("Energy Monitor").assertIsDisplayed()
+        compose.onNodeWithText("Refresh Meters").performScrollTo().assertIsDisplayed()
+
+        // 2. Navigate to Smart tab & verify Automation + Tap-to-Run hub
+        compose.onNodeWithText("Smart").performClick()
+        compose.onNodeWithText("Smart Automation").assertIsDisplayed()
+        compose.onNodeWithText("+ Automation").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("+ Tap-to-Run").performScrollTo().assertIsDisplayed()
+
+        // 3. Navigate to AI tab & verify model-absent offline disclosure without bundled weights
+        compose.onNodeWithText("AI").performClick()
+        compose.onNodeWithText("Local Assistant").assertIsDisplayed()
+        compose.onNodeWithText("Local AI model not imported yet").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Select .litertlm file").performScrollTo().assertIsDisplayed()
+
+        // 4. Navigate to Settings tab & verify Tariff, Child Lock PIN, GPL notices & Manual IR Lab launch
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Tools & Settings").assertIsDisplayed()
+        compose.onNodeWithText("Smart Home & Energy Tariff").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Child Lock Security").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Third-Party Notices").performScrollTo().performClick()
+        compose.onNodeWithText("Close").assertIsDisplayed()
+        compose.onNodeWithText("Close").performClick()
+
+        // 5. Launch Manual IR Lab from Settings -> inspect honest wavelength + USB gate + Samsung32
+        compose.onNodeWithText("Open Manual IR Lab").performScrollTo().performClick()
+        compose.onNodeWithText("Manual IR Lab").assertIsDisplayed()
+        compose.onNodeWithText("Optical wavelength: Not measured or configurable via Android APIs.")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithText("Advanced Mode").performScrollTo().performClick()
+        compose.onNodeWithText("Encoded Waveform Preview").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Samsung32").performScrollTo().performClick()
+        compose.onNodeWithText("Unsupported on current hardware — no verified USB IR capture adapter attached.")
+            .performScrollTo()
+            .assertIsDisplayed()
+        val irLabBack = compose.activity.getString(com.remoteplus.feature.devices.R.string.ir_lab_back)
+        compose.onNodeWithText(irLabBack).performScrollTo().performClick()
+
+        // 6. Navigate back to Home -> Add Device -> verify Wi-Fi / LAN & IR + Manual IR Lab CTA
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("+ Add").performClick()
+        compose.onNodeWithText("Wi-Fi / LAN").performClick()
+        compose.onNodeWithText("Scan Local Network").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Infrared").performClick()
+        compose.onNodeWithText("Open Manual IR Lab").performScrollTo().assertIsDisplayed()
+        val addBack = compose.activity.getString(com.remoteplus.feature.devices.R.string.add_back)
+        compose.onNodeWithText(addBack).performScrollTo().performClick()
+
+        // 7. Open Smart Automation -> New Automation Editor & verify multi-device / group rule screen
+        compose.onNodeWithText("Smart").performClick()
+        compose.onNodeWithText("+ Automation").performScrollTo().performClick()
+        compose.onNodeWithText("New Automation").assertIsDisplayed()
+        compose.onNodeWithText("Save Automation Rule").performScrollTo().assertIsDisplayed()
+    }
+}

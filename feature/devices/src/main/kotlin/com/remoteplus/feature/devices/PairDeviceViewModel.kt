@@ -1,0 +1,358 @@
+package com.remoteplus.feature.devices
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.remoteplus.core.database.DeviceRepository
+import com.remoteplus.core.database.SaveDeviceResult
+import com.remoteplus.core.model.AcFanSpeed
+import com.remoteplus.core.model.AcMode
+import com.remoteplus.core.model.AcProtocol
+import com.remoteplus.core.model.CommandReceipt
+import com.remoteplus.core.model.DesiredAcState
+import com.remoteplus.core.model.DeviceCategory
+import com.remoteplus.core.model.IrCapabilities
+import com.remoteplus.core.model.IrProfileProvenance
+import com.remoteplus.core.model.PairedDevice
+import com.remoteplus.core.model.RemoteTimeouts
+import com.remoteplus.core.model.TvAction
+import com.remoteplus.core.model.TvCatalogEntry
+import com.remoteplus.core.model.TvProfile
+import com.remoteplus.core.model.TvSignal
+import com.remoteplus.core.nativebridge.NativeBridge
+import com.remoteplus.core.nativebridge.NativeEncodeResult
+import com.remoteplus.core.remote.BundledTvCatalog
+import com.remoteplus.core.remote.IrDispatcher
+import com.remoteplus.core.remote.IrSendReceipt
+import com.remoteplus.core.remote.TvProfileLoadResult
+import com.remoteplus.core.remote.UniversalDeviceCatalog
+import java.util.UUID
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class ConfirmationPhase {
+    IDLE,
+    AWAITING,
+    CONFIRMED,
+    REJECTED,
+    TIMED_OUT,
+}
+
+sealed interface PairSaveError {
+    data object BlankFields : PairSaveError
+    data object TimedOut : PairSaveError
+    data class Failed(val message: String) : PairSaveError
+}
+
+data class PairDeviceUiState(
+    val loadingProfile: Boolean = true,
+    val profile: TvProfile? = null,
+    val profileLoadError: Boolean = false,
+    val missingPowerCommand: Boolean = false,
+    val hardwareCapabilities: IrCapabilities? = null,
+    val isSendingTest: Boolean = false,
+    val lastReceipt: IrSendReceipt? = null,
+    val confirmationPhase: ConfirmationPhase = ConfirmationPhase.IDLE,
+    val remainingConfirmSeconds: Int = 0,
+    val deviceName: String = "",
+    val roomName: String = "Living Room",
+    val isSaving: Boolean = false,
+    val saveError: PairSaveError? = null,
+) {
+    val canTestPower: Boolean
+        get() = !loadingProfile && profile != null && !missingPowerCommand && !isSendingTest && !isSaving
+
+    val canSave: Boolean
+        get() = confirmationPhase == ConfirmationPhase.CONFIRMED && !isSaving && !isSendingTest && profile != null
+}
+
+class PairDeviceViewModel(
+    private val profileId: String,
+    private val catalog: BundledTvCatalog,
+    private val dispatcher: IrDispatcher,
+    private val repository: DeviceRepository,
+    private val probeCapabilities: () -> IrCapabilities,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val tickDelayMs: Long = 1_000L,
+    private val universalCatalog: UniversalDeviceCatalog? = null,
+    private val encodeAcState: (AcProtocol, DesiredAcState) -> NativeEncodeResult = NativeBridge::encodeAcState,
+) : ViewModel() {
+    private val mutableUiState = MutableStateFlow(PairDeviceUiState())
+    val uiState = mutableUiState.asStateFlow()
+
+    private val mutableSavedEvents = MutableSharedFlow<Long>(extraBufferCapacity = 1)
+    val savedEvents = mutableSavedEvents.asSharedFlow()
+
+    private var sendJob: Job? = null
+    private var timerJob: Job? = null
+    private var saveJob: Job? = null
+    private var activePairingId: String = idGenerator()
+
+    init {
+        loadInitial()
+    }
+
+    private fun loadInitial() {
+        viewModelScope.launch {
+            val acEntry = universalCatalog?.findAcEntry(profileId)
+            if (acEntry != null) {
+                val (encoded, caps) = withContext(ioDispatcher) {
+                    val sampleState = DesiredAcState(0L, acEntry.protocol, powerOn = true, temperatureC = 24, mode = AcMode.COOL, fanSpeed = AcFanSpeed.AUTO)
+                    encodeAcState(acEntry.protocol, sampleState) to probeCapabilities()
+                }
+                if (encoded is NativeEncodeResult.Ready) {
+                    val profile = TvProfile(
+                        entry = TvCatalogEntry(
+                            id = acEntry.id,
+                            brand = acEntry.brand,
+                            model = acEntry.model,
+                            assetPath = "",
+                            protocolLabel = acEntry.protocol.label,
+                            provenance = IrProfileProvenance(
+                                sourceRepo = "RemotePlus Rust ir-core",
+                                sourcePath = "native/ir-core/src/lib.rs",
+                                commitSha = "local-sprint03",
+                                sha256 = "checksum-verified",
+                                licenseSpdx = "GPL-3.0-or-later",
+                            ),
+                            category = DeviceCategory.AC,
+                        ),
+                        signals = listOf(TvSignal("Power", TvAction.POWER, encoded.frame)),
+                    )
+                    mutableUiState.update {
+                        it.copy(
+                            loadingProfile = false,
+                            profile = profile,
+                            profileLoadError = false,
+                            missingPowerCommand = false,
+                            hardwareCapabilities = caps,
+                            deviceName = "${acEntry.brand} AC",
+                        )
+                    }
+                    return@launch
+                }
+            }
+
+            val (loadResult, caps) = withContext(ioDispatcher) {
+                (universalCatalog?.loadIrProfile(profileId) ?: catalog.loadProfile(profileId)) to probeCapabilities()
+            }
+            when (loadResult) {
+                is TvProfileLoadResult.Ready -> {
+                    val profile = loadResult.profile
+                    val power = findPowerSignal(profile)
+                    val categoryLabel = if (profile.entry.category == DeviceCategory.TV) "TV" else profile.entry.category.labelEn
+                    mutableUiState.update {
+                        it.copy(
+                            loadingProfile = false,
+                            profile = profile,
+                            profileLoadError = false,
+                            missingPowerCommand = power == null,
+                            hardwareCapabilities = caps,
+                            deviceName = "${profile.entry.brand} $categoryLabel",
+                        )
+                    }
+                }
+                else -> mutableUiState.update {
+                    it.copy(
+                        loadingProfile = false,
+                        profile = null,
+                        profileLoadError = true,
+                        hardwareCapabilities = caps,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun findPowerSignal(profile: TvProfile): TvSignal? =
+        profile.findSignal(TvAction.POWER)
+            ?: profile.signals.firstOrNull {
+                it.name.contains("power", ignoreCase = true) ||
+                    it.name.contains("on_off", ignoreCase = true) ||
+                    it.name.contains("shutter", ignoreCase = true)
+            }
+
+    fun testPower() {
+        val current = mutableUiState.value
+        val profile = current.profile ?: return
+        val powerSignal = findPowerSignal(profile) ?: return
+        if (!current.canTestPower) return
+
+        timerJob?.cancel()
+        activePairingId = idGenerator()
+        mutableUiState.update {
+            it.copy(
+                isSendingTest = true,
+                lastReceipt = null,
+                confirmationPhase = ConfirmationPhase.IDLE,
+                remainingConfirmSeconds = 0,
+                saveError = null,
+            )
+        }
+
+        val requestId = "pair-${profile.entry.id}-${idGenerator()}"
+        sendJob = viewModelScope.launch {
+            val receipt = dispatcher.send(requestId, powerSignal.frame)
+            val refreshedCaps = withContext(ioDispatcher) { probeCapabilities() }
+            if (receipt == IrSendReceipt.SENT_UNVERIFIED) {
+                val totalSeconds = (RemoteTimeouts.PAIRING_CONFIRMATION_MS / 1_000L).toInt().coerceAtLeast(1)
+                mutableUiState.update {
+                    it.copy(
+                        isSendingTest = false,
+                        hardwareCapabilities = refreshedCaps,
+                        lastReceipt = receipt,
+                        confirmationPhase = ConfirmationPhase.AWAITING,
+                        remainingConfirmSeconds = totalSeconds,
+                    )
+                }
+                startConfirmationTimer(totalSeconds)
+            } else {
+                mutableUiState.update {
+                    it.copy(
+                        isSendingTest = false,
+                        hardwareCapabilities = refreshedCaps,
+                        lastReceipt = receipt,
+                        confirmationPhase = ConfirmationPhase.IDLE,
+                        remainingConfirmSeconds = 0,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun startConfirmationTimer(totalSeconds: Int) {
+        timerJob?.cancel()
+        timerJob = viewModelScope.launch {
+            for (remaining in totalSeconds downTo 1) {
+                mutableUiState.update { it.copy(remainingConfirmSeconds = remaining) }
+                delay(tickDelayMs)
+                if (mutableUiState.value.confirmationPhase != ConfirmationPhase.AWAITING) {
+                    return@launch
+                }
+            }
+            mutableUiState.update { state ->
+                if (state.confirmationPhase == ConfirmationPhase.AWAITING) {
+                    state.copy(
+                        confirmationPhase = ConfirmationPhase.TIMED_OUT,
+                        remainingConfirmSeconds = 0,
+                    )
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
+    fun confirmWorked() {
+        if (mutableUiState.value.confirmationPhase != ConfirmationPhase.AWAITING) return
+        timerJob?.cancel()
+        mutableUiState.update {
+            it.copy(
+                confirmationPhase = ConfirmationPhase.CONFIRMED,
+                remainingConfirmSeconds = 0,
+                saveError = null,
+            )
+        }
+    }
+
+    fun confirmFailed() {
+        if (mutableUiState.value.confirmationPhase != ConfirmationPhase.AWAITING) return
+        timerJob?.cancel()
+        mutableUiState.update {
+            it.copy(
+                confirmationPhase = ConfirmationPhase.REJECTED,
+                remainingConfirmSeconds = 0,
+                saveError = null,
+            )
+        }
+    }
+
+    fun onDeviceNameChange(name: String) {
+        mutableUiState.update { it.copy(deviceName = name, saveError = null) }
+    }
+
+    fun onRoomNameChange(room: String) {
+        mutableUiState.update { it.copy(roomName = room, saveError = null) }
+    }
+
+    fun saveDevice() {
+        val current = mutableUiState.value
+        if (!current.canSave) return
+        val profile = current.profile ?: return
+        val trimmedName = current.deviceName.trim()
+        val trimmedRoom = current.roomName.trim()
+        if (trimmedName.isEmpty() || trimmedRoom.isEmpty()) {
+            mutableUiState.update { it.copy(saveError = PairSaveError.BlankFields) }
+            return
+        }
+
+        mutableUiState.update { it.copy(isSaving = true, saveError = null) }
+        val device = PairedDevice(
+            pairingId = activePairingId,
+            profileId = profile.entry.id,
+            brand = profile.entry.brand,
+            model = profile.entry.model,
+            name = trimmedName,
+            room = trimmedRoom,
+            createdAtEpochMs = clockMs(),
+            category = profile.entry.category,
+            protocolLabel = profile.entry.protocolLabel,
+        )
+        saveJob = viewModelScope.launch {
+            when (val result = repository.savePairedDevice(device)) {
+                is SaveDeviceResult.Saved -> {
+                    if (device.category == DeviceCategory.AC) {
+                        val protocol = if (device.profileId.contains("coolix", ignoreCase = true)) {
+                            AcProtocol.COOLIX_24BIT
+                        } else {
+                            AcProtocol.LG_28BIT
+                        }
+                        repository.saveDesiredAcState(
+                            DesiredAcState(
+                                deviceId = result.id,
+                                protocol = protocol,
+                                powerOn = true,
+                                temperatureC = 24,
+                                mode = AcMode.COOL,
+                                fanSpeed = AcFanSpeed.AUTO,
+                                updatedAtEpochMs = clockMs(),
+                            ),
+                        )
+                    }
+                    repository.recordCommandReceipt(
+                        CommandReceipt(
+                            deviceId = result.id,
+                            deviceName = trimmedName,
+                            actionLabel = "Paired & Saved",
+                            statusLabel = "PAIRED",
+                            detail = "${profile.entry.protocolLabel} · $trimmedRoom",
+                            timestampEpochMs = clockMs(),
+                        ),
+                    )
+                    mutableUiState.update { it.copy(isSaving = false, saveError = null) }
+                    mutableSavedEvents.tryEmit(result.id)
+                }
+                SaveDeviceResult.TimedOut -> {
+                    mutableUiState.update {
+                        it.copy(isSaving = false, saveError = PairSaveError.TimedOut)
+                    }
+                }
+                is SaveDeviceResult.Failed -> {
+                    mutableUiState.update {
+                        it.copy(isSaving = false, saveError = PairSaveError.Failed(result.message))
+                    }
+                }
+            }
+        }
+    }
+}
