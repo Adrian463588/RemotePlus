@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
+import com.remoteplus.core.designsystem.RemoteTopBar
+import com.remoteplus.core.designsystem.SegmentedToggle
 import com.remoteplus.core.designsystem.WaveformPreviewCanvas
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.ExternalIrReceiverStatus
@@ -135,7 +137,7 @@ fun ManualIrLabScreen(
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
 
-    Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
+    Scaffold(contentWindowInsets = WindowInsets.systemBars) { insets ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -146,35 +148,39 @@ fun ManualIrLabScreen(
             Column(
                 modifier = Modifier
                     .widthIn(max = Layout.maxContentWidth)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(Layout.space20),
-                verticalArrangement = Arrangement.spacedBy(Layout.space16),
+                    .fillMaxSize(),
             ) {
-                TextButton(
-                    onClick = onBack,
-                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                ) {
-                    Text(stringResource(R.string.ir_lab_back))
-                }
-
-                Text(
-                    text = stringResource(R.string.ir_lab_title),
-                    style = typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() },
+                RemoteTopBar(
+                    title = stringResource(R.string.ir_lab_title),
+                    onBack = onBack,
+                    backContentDescription = stringResource(R.string.ir_lab_back),
+                    modifier = Modifier.padding(
+                        start = Layout.screenPadding,
+                        end = Layout.screenPadding,
+                        top = Layout.space8,
+                        bottom = Layout.space4,
+                    ),
                 )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space12),
+                ) {
 
                 // Hardware diagnostics + explicit wavelength transparency
                 val caps = state.hardwareCapabilities
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.medium,
-                    color = colors.secondaryContainer,
-                    contentColor = colors.onSecondaryContainer,
+                    color = colors.surfaceVariant,
+                    contentColor = colors.onSurface,
+                    border = BorderStroke(1.dp, colors.outlineVariant),
                 ) {
                     Column(
-                        modifier = Modifier.padding(Layout.space16),
+                        modifier = Modifier.padding(Layout.space12),
                         verticalArrangement = Arrangement.spacedBy(Layout.space4),
                     ) {
                         val hwTitle = when (caps) {
@@ -185,7 +191,7 @@ fun ManualIrLabScreen(
                         Text(text = hwTitle, style = typography.titleSmall, fontWeight = FontWeight.Bold)
                         if (caps is IrCapabilities.Ready) {
                             val rangesStr = caps.carrierRanges.joinToString(" · ") { "${it.minHz}–${it.maxHz} Hz" }
-                            Text(text = "Supported ranges: $rangesStr", style = typography.bodyMedium)
+                            Text(text = "Supported ranges: $rangesStr", style = typography.bodySmall)
                         }
                         Text(
                             text = stringResource(R.string.ir_lab_wavelength_notice),
@@ -196,27 +202,16 @@ fun ManualIrLabScreen(
                 }
 
                 // Mode tabs: Easy vs Advanced
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                ) {
-                    IrLabTab.entries.forEach { tab ->
-                        FilterChip(
-                            selected = state.activeTab == tab,
-                            onClick = { onSelectTab(tab) },
-                            label = {
-                                Text(
-                                    if (tab == IrLabTab.EASY) {
-                                        stringResource(R.string.ir_lab_mode_easy)
-                                    } else {
-                                        stringResource(R.string.ir_lab_mode_advanced)
-                                    },
-                                )
-                            },
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = Layout.minTouch),
-                        )
-                    }
-                }
+                SegmentedToggle(
+                    options = listOf(
+                        stringResource(R.string.ir_lab_mode_easy),
+                        stringResource(R.string.ir_lab_mode_advanced),
+                    ),
+                    selectedIndex = if (state.activeTab == IrLabTab.EASY) 0 else 1,
+                    onSelect = { idx ->
+                        onSelectTab(if (idx == 0) IrLabTab.EASY else IrLabTab.ADVANCED)
+                    },
+                )
 
                 state.statusMessage?.let { msg ->
                     ReceiptBanner(
@@ -305,14 +300,15 @@ fun ManualIrLabScreen(
                     color = colors.tertiaryContainer,
                     contentColor = colors.onTertiaryContainer,
                 ) {
-                    Column(modifier = Modifier.padding(Layout.space16)) {
+                    Column(modifier = Modifier.padding(Layout.space12)) {
                         Text(
                             text = stringResource(R.string.ir_lab_usb_title),
                             style = typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                         )
-                        Text(text = extDetail, style = typography.bodyMedium)
+                        Text(text = extDetail, style = typography.bodySmall)
                     }
+                }
                 }
             }
         }
@@ -345,9 +341,9 @@ private fun EasyModeSection(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline),
+        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(
             modifier = Modifier.padding(Layout.space16),
@@ -447,9 +443,9 @@ private fun AdvancedModeSection(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline),
+        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(
             modifier = Modifier.padding(Layout.space16),

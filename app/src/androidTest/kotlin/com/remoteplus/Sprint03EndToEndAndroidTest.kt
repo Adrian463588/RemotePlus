@@ -3,6 +3,8 @@ package com.remoteplus
 import android.content.pm.PackageManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -71,9 +73,12 @@ class Sprint03EndToEndAndroidTest {
             .performScrollTo()
             .assertIsDisplayed()
         val irLabBack = compose.activity.getString(com.remoteplus.feature.devices.R.string.ir_lab_back)
-        compose.onNodeWithText(irLabBack).performScrollTo().performClick()
+        compose.onNodeWithContentDescription(irLabBack).performClick()
 
         // 6. Navigate back to Home -> + Add -> Add Device -> verify Wi-Fi / LAN & IR + Manual IR Lab CTA
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Home").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Home").performClick()
         compose.onNodeWithText("+ Add").performClick()
         compose.onNodeWithText("Add Device").performClick()
@@ -82,7 +87,7 @@ class Sprint03EndToEndAndroidTest {
         compose.onNodeWithText("Infrared").performClick()
         compose.onNodeWithText("Open Manual IR Lab").performScrollTo().assertIsDisplayed()
         val addBack = compose.activity.getString(com.remoteplus.feature.devices.R.string.add_back)
-        compose.onNodeWithText(addBack).performScrollTo().performClick()
+        compose.onNodeWithContentDescription(addBack).performClick()
 
         // 7. Open Smart Automation -> New Automation Editor & verify multi-device / group rule screen
         compose.onNodeWithText("Smart").performClick()

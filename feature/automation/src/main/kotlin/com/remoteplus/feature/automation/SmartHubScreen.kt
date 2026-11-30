@@ -1,7 +1,6 @@
 package com.remoteplus.feature.automation
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -37,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
 import com.remoteplus.core.designsystem.SceneSketch
+import com.remoteplus.core.designsystem.SectionHeader
 import com.remoteplus.core.model.AutomationRule
 
 @Composable
@@ -95,8 +95,8 @@ fun SmartHubScreen(
                     .widthIn(max = Layout.maxContentWidth)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(Layout.space24),
-                verticalArrangement = Arrangement.spacedBy(Layout.space16),
+                    .padding(horizontal = Layout.screenPadding, vertical = Layout.space12),
+                verticalArrangement = Arrangement.spacedBy(Layout.space12),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -106,17 +106,17 @@ fun SmartHubScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Smart Automation",
-                            style = typography.headlineLarge,
+                            style = typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.semantics { heading() },
                         )
                         Text(
-                            text = "Tap-to-Run scenes, room schedules, countdowns, & overcharge protection.",
-                            style = typography.bodyMedium,
+                            text = "Tap-to-Run scenes, room schedules, & overcharge guards.",
+                            style = typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    SceneSketch(modifier = Modifier.size(64.dp))
+                    SceneSketch(modifier = Modifier.size(44.dp))
                 }
 
                 if (state.isLoading) {
@@ -137,10 +137,10 @@ fun SmartHubScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.medium,
                     color = colors.surfaceVariant,
-                    border = BorderStroke(1.dp, colors.outline),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
                 ) {
                     val alarmText = if (state.canScheduleExactAlarms) {
-                        "Exact local alarms: Ready. Phone-powered or force-stopped schedules cannot run while this phone is turned off."
+                        "Exact local alarms ready. Offline schedules run while powered on."
                     } else {
                         "Exact alarm permission disabled: Android may batch schedules via 15-min WorkManager fallback unless granted in Settings."
                     }
@@ -172,42 +172,37 @@ fun SmartHubScreen(
                 }
 
                 // Tap-to-Run Scenes
-                Text(
-                    text = "Tap-to-Run Scenes (${state.scenes.size})",
-                    style = typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
+                SectionHeader(title = "Tap-to-Run Scenes (${state.scenes.size})")
                 if (state.scenes.isEmpty()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,
                         color = colors.surface,
-                        border = BorderStroke(1.dp, colors.outline),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
                     ) {
                         Text(
                             text = "No Tap-to-Run scenes yet. Group bulbs, smart plugs, and IR remotes into one-tap presets.",
-                            style = typography.bodyMedium,
+                            style = typography.bodySmall,
                             color = colors.onSurfaceVariant,
-                            modifier = Modifier.padding(Layout.space16),
+                            modifier = Modifier.padding(Layout.space12),
                         )
                     }
                 } else {
                     state.scenes.forEach { scene ->
                         Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onEditScene(scene.id) },
+                            onClick = { onEditScene(scene.id) },
+                            modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
                             color = colors.surface,
-                            border = BorderStroke(1.dp, colors.outline),
+                            border = BorderStroke(1.dp, colors.outlineVariant),
                         ) {
                             Row(
-                                modifier = Modifier.padding(Layout.space16),
+                                modifier = Modifier.padding(Layout.space12),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(scene.name, style = typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(scene.name, style = typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Text(
                                         text = "${scene.actions.size} actions · Tap card to edit",
                                         style = typography.bodySmall,
@@ -234,11 +229,7 @@ fun SmartHubScreen(
                 }
 
                 // Recommended Local Templates
-                Text(
-                    text = "Recommended Local Templates",
-                    style = typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
+                SectionHeader(title = "Recommended Local Templates")
                 val templates = listOf(
                     Triple("evening_lights", "Evening Living Room Lights", "Daily 18:00 · Turn ON room bulbs or group"),
                     Triple("sunset_porch", "Sunset Porch / Room Lamp", "Astronomical Sunset · Local offline solar calc"),
@@ -247,15 +238,14 @@ fun SmartHubScreen(
                 )
                 templates.forEach { (key, title, subtitle) ->
                     Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onApplyTemplate(key) },
+                        onClick = { onApplyTemplate(key) },
+                        modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,
-                        color = colors.secondaryContainer,
-                        border = BorderStroke(1.dp, colors.outline),
+                        color = colors.secondaryContainer.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
                     ) {
                         Row(
-                            modifier = Modifier.padding(Layout.space12),
+                            modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space8),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -274,34 +264,29 @@ fun SmartHubScreen(
                 }
 
                 // Automation Rules
-                Text(
-                    text = "Schedules & Rules (${state.rules.size})",
-                    style = typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
+                SectionHeader(title = "Schedules & Rules (${state.rules.size})")
                 if (state.rules.isEmpty()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,
                         color = colors.surface,
-                        border = BorderStroke(1.dp, colors.outline),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
                     ) {
                         Text(
                             text = "No schedules yet. Automate room bulb groups (e.g. 18:00 ON / 06:00 OFF) or smart plug timers.",
-                            style = typography.bodyMedium,
+                            style = typography.bodySmall,
                             color = colors.onSurfaceVariant,
-                            modifier = Modifier.padding(Layout.space16),
+                            modifier = Modifier.padding(Layout.space12),
                         )
                     }
                 } else {
                     state.rules.forEach { rule ->
                         Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onEditAutomation(rule.id) },
+                            onClick = { onEditAutomation(rule.id) },
+                            modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
                             color = colors.surface,
-                            border = BorderStroke(1.dp, colors.outline),
+                            border = BorderStroke(1.dp, colors.outlineVariant),
                         ) {
                             Row(
                                 modifier = Modifier.padding(Layout.space16),

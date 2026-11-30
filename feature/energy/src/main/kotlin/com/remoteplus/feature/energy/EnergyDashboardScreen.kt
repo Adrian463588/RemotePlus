@@ -3,7 +3,6 @@ package com.remoteplus.feature.energy
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -47,6 +46,9 @@ import com.remoteplus.core.designsystem.EnergyBarChart
 import com.remoteplus.core.designsystem.EnergyHomeSketch
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
+import com.remoteplus.core.designsystem.SectionHeader
+import com.remoteplus.core.designsystem.SegmentedToggle
+import com.remoteplus.core.designsystem.TabularNumeralStyle
 import com.remoteplus.core.model.EnergyPeriod
 import com.remoteplus.core.model.RemoteTimeouts
 import kotlinx.coroutines.Dispatchers
@@ -120,8 +122,8 @@ fun EnergyDashboardScreen(
                     .widthIn(max = Layout.maxContentWidth)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(Layout.space24),
-                verticalArrangement = Arrangement.spacedBy(Layout.space16),
+                    .padding(horizontal = Layout.screenPadding, vertical = Layout.space12),
+                verticalArrangement = Arrangement.spacedBy(Layout.space12),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -131,17 +133,17 @@ fun EnergyDashboardScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Energy Monitor",
-                            style = typography.headlineLarge,
+                            style = typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.semantics { heading() },
                         )
                         Text(
                             text = "${state.activeHomeName} · Tariff Rp${"%.0f".format(state.tariffIdrPerKwh)}/kWh",
-                            style = typography.bodyMedium,
+                            style = typography.bodySmall.merge(TabularNumeralStyle),
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    EnergyHomeSketch(modifier = Modifier.size(64.dp))
+                    EnergyHomeSketch(modifier = Modifier.size(44.dp))
                 }
 
                 if (state.isLoading || state.isRefreshing) {
@@ -163,18 +165,11 @@ fun EnergyDashboardScreen(
                 }
 
                 // Period selector & < Prev / Next > navigation
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                ) {
-                    EnergyPeriod.entries.forEach { period ->
-                        FilterChip(
-                            selected = state.selectedPeriod == period,
-                            onClick = { onSelectPeriod(period) },
-                            label = { Text(period.labelEn) },
-                        )
-                    }
-                }
+                SegmentedToggle(
+                    options = EnergyPeriod.entries.map { it.labelEn },
+                    selectedIndex = EnergyPeriod.entries.indexOf(state.selectedPeriod),
+                    onSelect = { onSelectPeriod(EnergyPeriod.entries[it]) },
+                )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -189,7 +184,7 @@ fun EnergyDashboardScreen(
                     }
                     Text(
                         text = state.periodLabel,
-                        style = typography.titleMedium,
+                        style = typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     TextButton(
@@ -206,15 +201,15 @@ fun EnergyDashboardScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
                     color = colors.primaryContainer,
-                    border = BorderStroke(1.dp, colors.outline),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
                 ) {
                     Column(
-                        modifier = Modifier.padding(Layout.space20),
-                        verticalArrangement = Arrangement.spacedBy(Layout.space12),
+                        modifier = Modifier.padding(Layout.space16),
+                        verticalArrangement = Arrangement.spacedBy(Layout.space10),
                     ) {
                         Text(
                             text = "${"%.3f".format(state.summary.totalKwh)} kWh",
-                            style = typography.displaySmall,
+                            style = typography.displaySmall.merge(TabularNumeralStyle),
                             fontWeight = FontWeight.Bold,
                             color = colors.onPrimaryContainer,
                         )
@@ -243,17 +238,17 @@ fun EnergyDashboardScreen(
                 // Bar chart
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
+                    shape = MaterialTheme.shapes.medium,
                     color = colors.surface,
-                    border = BorderStroke(1.dp, colors.outline),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
                 ) {
                     Column(
-                        modifier = Modifier.padding(Layout.space16),
-                        verticalArrangement = Arrangement.spacedBy(Layout.space12),
+                        modifier = Modifier.padding(Layout.space12),
+                        verticalArrangement = Arrangement.spacedBy(Layout.space8),
                     ) {
                         Text(
                             text = "Consumption (${state.selectedPeriod.labelEn} · ${state.periodLabel})",
-                            style = typography.titleMedium,
+                            style = typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                         )
                         EnergyBarChart(
@@ -288,30 +283,24 @@ fun EnergyDashboardScreen(
                 }
 
                 // Per-device breakdown
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Metered Devices (${state.meteredDevices.size})",
-                        style = typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    TextButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                    ) {
-                        Text("Edit Tariff")
-                    }
-                }
+                SectionHeader(
+                    title = "Metered Devices (${state.meteredDevices.size})",
+                    trailing = {
+                        TextButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                        ) {
+                            Text("Edit Tariff")
+                        }
+                    },
+                )
 
                 if (state.meteredDevices.isEmpty()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.medium,
                         color = colors.surface,
-                        border = BorderStroke(1.dp, colors.outline),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
                     ) {
                         Text(
                             text = "Pair a Tuya LAN metering plug or local power monitor to measure live Watt, Volt, Ampere, and kWh usage.",
@@ -326,12 +315,11 @@ fun EnergyDashboardScreen(
                         val st = row.state
                         val isStale = st?.isStale(now, RemoteTimeouts.TELEMETRY_STALE_MS) != false
                         Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenDevice(row.device.id) },
+                            onClick = { onOpenDevice(row.device.id) },
+                            modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
                             color = colors.surface,
-                            border = BorderStroke(1.dp, colors.outline),
+                            border = BorderStroke(1.dp, colors.outlineVariant),
                         ) {
                             Column(
                                 modifier = Modifier.padding(Layout.space16),
@@ -383,7 +371,7 @@ private fun MetricColumn(label: String, value: String) {
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.merge(TabularNumeralStyle),
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
         )

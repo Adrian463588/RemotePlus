@@ -7,8 +7,15 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -17,6 +24,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +55,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.remoteplus.core.database.UserPreferences
+import com.remoteplus.core.designsystem.RemotePlusMotion
 import com.remoteplus.core.designsystem.RemotePlusTheme
 import com.remoteplus.core.model.AppThemePreference
 import com.remoteplus.core.model.DeviceCategory
@@ -183,51 +192,56 @@ internal fun RemotePlusNavHost(
         RemoteRoutes.SETTINGS,
     )
 
+    val reducedMotion = RemotePlusMotion.isReducedMotionEnabled()
+
     Scaffold(
         bottomBar = {
             if (currentRoute in topLevelRoutes) {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ) {
-                    fun navigateTop(route: String) {
-                        navController.navigate(route) {
-                            popUpTo(RemoteRoutes.DEVICES) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        fun navigateTop(route: String) {
+                            navController.navigate(route) {
+                                popUpTo(RemoteRoutes.DEVICES) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
                         }
-                    }
 
-                    NavigationBarItem(
-                        selected = currentRoute == RemoteRoutes.DEVICES,
-                        onClick = { navigateTop(RemoteRoutes.DEVICES) },
-                        icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                        label = { Text("Home") },
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == RemoteRoutes.ENERGY,
-                        onClick = { navigateTop(RemoteRoutes.ENERGY) },
-                        icon = { Icon(Icons.Filled.Bolt, contentDescription = null) },
-                        label = { Text("Energy") },
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == RemoteRoutes.SMART,
-                        onClick = { navigateTop(RemoteRoutes.SMART) },
-                        icon = { Icon(Icons.Filled.Schedule, contentDescription = null) },
-                        label = { Text("Smart") },
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == RemoteRoutes.ASSISTANT,
-                        onClick = { navigateTop(RemoteRoutes.ASSISTANT) },
-                        icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
-                        label = { Text("AI") },
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == RemoteRoutes.SETTINGS,
-                        onClick = { navigateTop(RemoteRoutes.SETTINGS) },
-                        icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                        label = { Text("Settings") },
-                    )
+                        NavigationBarItem(
+                            selected = currentRoute == RemoteRoutes.DEVICES,
+                            onClick = { navigateTop(RemoteRoutes.DEVICES) },
+                            icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+                            label = { Text("Home") },
+                        )
+                        NavigationBarItem(
+                            selected = currentRoute == RemoteRoutes.ENERGY,
+                            onClick = { navigateTop(RemoteRoutes.ENERGY) },
+                            icon = { Icon(Icons.Filled.Bolt, contentDescription = null) },
+                            label = { Text("Energy") },
+                        )
+                        NavigationBarItem(
+                            selected = currentRoute == RemoteRoutes.SMART,
+                            onClick = { navigateTop(RemoteRoutes.SMART) },
+                            icon = { Icon(Icons.Filled.Schedule, contentDescription = null) },
+                            label = { Text("Smart") },
+                        )
+                        NavigationBarItem(
+                            selected = currentRoute == RemoteRoutes.ASSISTANT,
+                            onClick = { navigateTop(RemoteRoutes.ASSISTANT) },
+                            icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
+                            label = { Text("AI") },
+                        )
+                        NavigationBarItem(
+                            selected = currentRoute == RemoteRoutes.SETTINGS,
+                            onClick = { navigateTop(RemoteRoutes.SETTINGS) },
+                            icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                            label = { Text("Settings") },
+                        )
+                    }
                 }
             }
         },
@@ -235,11 +249,24 @@ internal fun RemotePlusNavHost(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(scaffoldPadding),
+                .padding(scaffoldPadding)
+                .consumeWindowInsets(scaffoldPadding),
         ) {
             NavHost(
                 navController = navController,
                 startDestination = RemoteRoutes.DEVICES,
+                enterTransition = {
+                    if (reducedMotion) EnterTransition.None else fadeIn(tween(RemotePlusMotion.standardMs))
+                },
+                exitTransition = {
+                    if (reducedMotion) ExitTransition.None else fadeOut(tween(RemotePlusMotion.fastMs))
+                },
+                popEnterTransition = {
+                    if (reducedMotion) EnterTransition.None else fadeIn(tween(RemotePlusMotion.standardMs))
+                },
+                popExitTransition = {
+                    if (reducedMotion) ExitTransition.None else fadeOut(tween(RemotePlusMotion.fastMs))
+                },
             ) {
                 composable(RemoteRoutes.DEVICES) {
                     val viewModel: DevicesHomeViewModel = viewModel(

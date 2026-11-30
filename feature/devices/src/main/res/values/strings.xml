@@ -34,7 +34,7 @@
     <string name="devices_saved_heading">Saved devices</string>
     <string name="devices_search_hint">Search saved devices or rooms</string>
     <string name="devices_filter_all">All</string>
-    <string name="devices_add_tv">Add TV device</string>
+    <string name="devices_add_tv">Add device</string>
     <string name="devices_open_remote">Open remote</string>
     <string name="devices_remove">Remove</string>
     <string name="devices_remove_title">Remove %1$s?</string>
@@ -116,10 +116,12 @@
 
     <string name="add_categories_heading">Select infrared device category</string>
     <string name="add_all_brands">All brands</string>
+    <string name="add_popular_brands">Popular brands</string>
     <string name="add_change_category">All categories</string>
     <string name="add_profiles_count">%1$d profiles</string>
 
     <string name="pair_title_device">Pair %1$s</string>
+    <string name="pair_point_hint">Point your phone at the %1$s and tap Test Power.</string>
     <string name="pair_profile_counter">Profile %1$d of %2$d</string>
     <string name="pair_prev_profile">Previous profile</string>
     <string name="pair_next_profile">Try next profile</string>

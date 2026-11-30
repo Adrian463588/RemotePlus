@@ -64,6 +64,7 @@ import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemoteKeyButton
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
 import com.remoteplus.core.designsystem.RemotePlusTheme
+import com.remoteplus.core.designsystem.RemoteTopBar
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.IrFrame
 import com.remoteplus.core.model.PairedDevice
@@ -130,70 +131,101 @@ fun TvRemoteScreen(
                 .padding(insets),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = Layout.maxContentWidth)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(Layout.space24),
-                verticalArrangement = Arrangement.spacedBy(Layout.space16),
-            ) {
-                when (state) {
-                    TvRemoteUiState.Loading -> {
-                        TextButton(
-                            onClick = onBack,
-                            modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                        ) {
-                            Text(stringResource(R.string.remote_back))
-                        }
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Text(stringResource(R.string.remote_loading), style = typography.bodyMedium)
-                    }
-                    TvRemoteUiState.MissingDevice -> {
-                        TextButton(
-                            onClick = onBack,
-                            modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                        ) {
-                            Text(stringResource(R.string.remote_back))
-                        }
-                        ReceiptBanner(
-                            title = stringResource(R.string.remote_back),
-                            detail = stringResource(R.string.remote_missing_device),
-                            isPositive = false,
+            when (state) {
+                TvRemoteUiState.Loading -> {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = Layout.maxContentWidth)
+                            .fillMaxSize(),
+                    ) {
+                        RemoteTopBar(
+                            title = stringResource(R.string.remote_loading),
+                            onBack = onBack,
+                            backContentDescription = stringResource(R.string.remote_back),
+                            modifier = Modifier.padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                        )
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Layout.screenPadding),
                         )
                     }
-                    is TvRemoteUiState.ProfileError -> {
-                        TextButton(
-                            onClick = onBack,
-                            modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                        ) {
-                            Text(stringResource(R.string.remote_back))
-                        }
-                        ReceiptBanner(
+                }
+                TvRemoteUiState.MissingDevice -> {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = Layout.maxContentWidth)
+                            .fillMaxSize(),
+                    ) {
+                        RemoteTopBar(
                             title = stringResource(R.string.remote_back),
-                            detail = stringResource(
-                                if (state.bridgeUnavailable) R.string.remote_bridge_error else R.string.remote_profile_error,
+                            onBack = onBack,
+                            backContentDescription = stringResource(R.string.remote_back),
+                            modifier = Modifier.padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                        )
+                        Box(modifier = Modifier.padding(horizontal = Layout.screenPadding, vertical = Layout.space8)) {
+                            ReceiptBanner(
+                                title = stringResource(R.string.remote_back),
+                                detail = stringResource(R.string.remote_missing_device),
+                                isPositive = false,
+                            )
+                        }
+                    }
+                }
+                is TvRemoteUiState.ProfileError -> {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = Layout.maxContentWidth)
+                            .fillMaxSize(),
+                    ) {
+                        RemoteTopBar(
+                            title = stringResource(R.string.remote_back),
+                            onBack = onBack,
+                            backContentDescription = stringResource(R.string.remote_back),
+                            modifier = Modifier.padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                        )
+                        Box(modifier = Modifier.padding(horizontal = Layout.screenPadding, vertical = Layout.space8)) {
+                            ReceiptBanner(
+                                title = stringResource(R.string.remote_back),
+                                detail = stringResource(
+                                    if (state.bridgeUnavailable) R.string.remote_bridge_error else R.string.remote_profile_error,
+                                ),
+                                isPositive = false,
+                            )
+                        }
+                    }
+                }
+                is TvRemoteUiState.Ready -> {
+                    val profile = state.profile
+                    val device = state.device
+                    val controlsEnabled = state.activeSignalName == null
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = Layout.maxContentWidth)
+                            .fillMaxSize(),
+                    ) {
+                        RemoteTopBar(
+                            title = device.name,
+                            subtitle = stringResource(
+                                R.string.remote_subtitle,
+                                device.brand,
+                                device.model,
+                                device.room,
+                                profile.entry.protocolLabel,
                             ),
-                            isPositive = false,
-                        )
-                    }
-                    is TvRemoteUiState.Ready -> {
-                        val profile = state.profile
-                        val device = state.device
-                        val controlsEnabled = state.activeSignalName == null
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TextButton(
-                                onClick = onBack,
-                                modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                            ) {
-                                Text(stringResource(R.string.remote_back))
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            onBack = onBack,
+                            backContentDescription = stringResource(R.string.remote_back),
+                            modifier = Modifier.padding(
+                                start = Layout.screenPadding,
+                                end = Layout.screenPadding,
+                                top = Layout.space8,
+                                bottom = Layout.space4,
+                            ),
+                            actions = {
+                                CategorySketch(
+                                    category = device.category,
+                                    modifier = Modifier.size(32.dp),
+                                )
                                 IconButton(
                                     onClick = onToggleFavorite,
                                     modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
@@ -250,44 +282,17 @@ fun TvRemoteScreen(
                                         )
                                     }
                                 }
-                            }
-                        }
+                            },
+                        )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Layout.space12),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                            verticalArrangement = Arrangement.spacedBy(Layout.space12),
                         ) {
-                            CategorySketch(
-                                category = device.category,
-                                modifier = Modifier.size(44.dp),
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(Layout.space4),
-                            ) {
-                                Text(
-                                    text = device.name,
-                                    style = typography.headlineMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.semantics { heading() },
-                                )
-                                Text(
-                                    text = stringResource(
-                                        R.string.remote_subtitle,
-                                        device.brand,
-                                        device.model,
-                                        device.room,
-                                        profile.entry.protocolLabel,
-                                    ),
-                                    style = typography.bodyMedium,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            }
-                        }
-
                         if (device.category == DeviceCategory.WATER_HEATER) {
                             ReceiptBanner(
                                 title = device.category.labelEn,
@@ -309,14 +314,14 @@ fun TvRemoteScreen(
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = MaterialTheme.shapes.medium,
-                                color = colors.surface,
-                                border = BorderStroke(1.dp, colors.outline),
+                                color = colors.surfaceVariant,
+                                border = BorderStroke(1.dp, colors.outlineVariant),
                             ) {
                                 Text(
                                     text = stringResource(R.string.remote_no_receipt_yet),
-                                    style = typography.bodyMedium,
+                                    style = typography.bodySmall,
                                     color = colors.onSurfaceVariant,
-                                    modifier = Modifier.padding(Layout.space16),
+                                    modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space10),
                                 )
                             }
                         } else {
@@ -629,6 +634,7 @@ fun TvRemoteScreen(
                             )
                         }
                     }
+                    }
                 }
             }
         }
@@ -770,7 +776,7 @@ private fun DpadAndNavSection(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
             modifier = Modifier.padding(Layout.space16),

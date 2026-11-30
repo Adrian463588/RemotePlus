@@ -1,14 +1,22 @@
 package com.remoteplus.feature.remote
 
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,6 +43,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,8 +66,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -71,7 +81,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.remoteplus.core.designsystem.AcSketch
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
+import com.remoteplus.core.designsystem.RemotePlusMotion
 import com.remoteplus.core.designsystem.RemotePlusTheme
+import com.remoteplus.core.designsystem.RemoteTopBar
+import com.remoteplus.core.designsystem.TabularNumeralStyle
+import com.remoteplus.core.designsystem.tactilePressScale
 import com.remoteplus.core.model.AcFanSpeed
 import com.remoteplus.core.model.AcMode
 import com.remoteplus.core.model.AcProtocol
@@ -165,74 +179,69 @@ fun AcRemoteScreen(
                 .padding(insets),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = Layout.maxContentWidth)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(Layout.space20),
-                verticalArrangement = Arrangement.spacedBy(Layout.space16),
-            ) {
-                when (state) {
-                    AcRemoteUiState.Loading -> {
-                        TextButton(
-                            onClick = onBack,
-                            modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                        ) {
-                            Text(stringResource(R.string.remote_back))
-                        }
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                    AcRemoteUiState.MissingDevice -> {
-                        TextButton(
-                            onClick = onBack,
-                            modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                        ) {
-                            Text(stringResource(R.string.remote_back))
-                        }
-                        ReceiptBanner(
-                            title = stringResource(R.string.remote_back),
-                            detail = stringResource(R.string.remote_missing_device),
-                            isPositive = false,
+            val haptics = LocalHapticFeedback.current
+            val reducedMotion = RemotePlusMotion.isReducedMotionEnabled()
+            when (state) {
+                AcRemoteUiState.Loading -> {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = Layout.maxContentWidth)
+                            .fillMaxSize(),
+                    ) {
+                        RemoteTopBar(
+                            title = stringResource(R.string.remote_loading),
+                            onBack = onBack,
+                            backContentDescription = stringResource(R.string.remote_back),
+                            modifier = Modifier.padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                        )
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Layout.screenPadding),
                         )
                     }
-                    is AcRemoteUiState.Ready -> {
-                        val d = state.desired
-                        val caps = d.protocol.capabilities
-
-                        // Header bar matching Mi Remote AC
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TextButton(
-                                onClick = onBack,
-                                modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                            ) {
-                                Text("←")
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text(
-                                    text = state.device.name,
-                                    style = typography.titleLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.semantics { heading() },
-                                )
-                                Text(
-                                    text = "${state.device.brand} · ${d.protocol.label}",
-                                    style = typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                }
+                AcRemoteUiState.MissingDevice -> {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = Layout.maxContentWidth)
+                            .fillMaxSize(),
+                    ) {
+                        RemoteTopBar(
+                            title = stringResource(R.string.remote_back),
+                            onBack = onBack,
+                            backContentDescription = stringResource(R.string.remote_back),
+                            modifier = Modifier.padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                        )
+                        Box(modifier = Modifier.padding(horizontal = Layout.screenPadding, vertical = Layout.space8)) {
+                            ReceiptBanner(
+                                title = stringResource(R.string.remote_back),
+                                detail = stringResource(R.string.remote_missing_device),
+                                isPositive = false,
+                            )
+                        }
+                    }
+                }
+                is AcRemoteUiState.Ready -> {
+                    val d = state.desired
+                    val caps = d.protocol.capabilities
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = Layout.maxContentWidth)
+                            .fillMaxSize(),
+                    ) {
+                        RemoteTopBar(
+                            title = state.device.name,
+                            subtitle = "${state.device.brand} · ${d.protocol.label}",
+                            onBack = onBack,
+                            backContentDescription = stringResource(R.string.remote_back),
+                            modifier = Modifier.padding(
+                                start = Layout.screenPadding,
+                                end = Layout.screenPadding,
+                                top = Layout.space4,
+                                bottom = Layout.space4,
+                            ),
+                            actions = {
                                 IconButton(
                                     onClick = onToggleFavorite,
                                     modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
@@ -289,21 +298,29 @@ fun AcRemoteScreen(
                                         )
                                     }
                                 }
-                            }
-                        }
+                            },
+                        )
 
-                        // Mi Remote-style Hero Display Surface
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = Layout.screenPadding, vertical = Layout.space4),
+                            verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                        ) {
+                        // Compact Mi Remote-style Hero Display Surface (keeps full keypad in 1 portrait viewport)
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.large,
                             color = colors.primaryContainer,
                             contentColor = colors.onPrimaryContainer,
-                            border = BorderStroke(1.dp, colors.outline),
+                            border = BorderStroke(1.dp, colors.outlineVariant),
                         ) {
                             Column(
-                                modifier = Modifier.padding(Layout.space20),
+                                modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(Layout.space12),
+                                verticalArrangement = Arrangement.spacedBy(Layout.space4),
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -311,23 +328,39 @@ fun AcRemoteScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "Desired state · IR state unverified",
-                                        style = typography.labelMedium,
+                                        text = "Desired · IR state unverified",
+                                        style = typography.labelSmall,
                                         color = colors.onPrimaryContainer.copy(alpha = 0.8f),
                                     )
-                                    AcSketch(modifier = Modifier.size(60.dp, 42.dp))
+                                    AcSketch(modifier = Modifier.size(54.dp, 36.dp))
                                 }
 
                                 Row(
                                     verticalAlignment = Alignment.Bottom,
-                                    horizontalArrangement = Arrangement.spacedBy(Layout.space12),
+                                    horizontalArrangement = Arrangement.spacedBy(Layout.space10),
                                 ) {
-                                    Text(
-                                        text = if (d.powerOn) "${d.temperatureC}°C" else "OFF",
-                                        fontSize = 56.sp,
-                                        lineHeight = 60.sp,
-                                        fontWeight = FontWeight.Normal,
-                                    )
+                                    val tempText = if (d.powerOn) "${d.temperatureC}°C" else "OFF"
+                                    AnimatedContent(
+                                        targetState = tempText,
+                                        transitionSpec = {
+                                            if (reducedMotion) {
+                                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                            } else {
+                                                (fadeIn(tween(RemotePlusMotion.fastMs)) + slideInVertically(tween(RemotePlusMotion.fastMs)) { it / 4 }) togetherWith
+                                                    (fadeOut(tween(RemotePlusMotion.fastMs)) + slideOutVertically(tween(RemotePlusMotion.fastMs)) { -it / 4 })
+                                            }
+                                        },
+                                        label = "acTempDisplay",
+                                    ) { value ->
+                                        Text(
+                                            text = value,
+                                            style = TabularNumeralStyle.copy(
+                                                fontSize = 48.sp,
+                                                lineHeight = 52.sp,
+                                                fontWeight = FontWeight.Normal,
+                                            ),
+                                        )
+                                    }
                                     Text(
                                         text = when (d.mode) {
                                             AcMode.COOL -> "Cooling"
@@ -338,7 +371,7 @@ fun AcRemoteScreen(
                                         },
                                         style = typography.titleMedium,
                                         fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.padding(bottom = 10.dp),
+                                        modifier = Modifier.padding(bottom = 8.dp),
                                     )
                                 }
 
@@ -348,18 +381,18 @@ fun AcRemoteScreen(
                                 ) {
                                     Text(
                                         text = "${stringResource(R.string.ac_speed)}: ${d.fanSpeed.labelEn}",
-                                        style = typography.bodySmall,
+                                        style = typography.labelSmall,
                                     )
                                     if (caps.supportsAirflowDirection) {
                                         Text(
                                             text = "${stringResource(R.string.ac_direction)}: ${d.airflowDirection.labelEn}",
-                                            style = typography.bodySmall,
+                                            style = typography.labelSmall,
                                         )
                                     }
                                     if (caps.supportsVerticalSwing) {
                                         Text(
                                             text = if (d.swing) "Swinging" else "Swing Fixed",
-                                            style = typography.bodySmall,
+                                            style = typography.labelSmall,
                                         )
                                     }
                                 }
@@ -372,11 +405,10 @@ fun AcRemoteScreen(
                                     if (d.ecoMode) add("Eco ON")
                                     if (d.quietMode) add("Quiet ON")
                                     if (!d.displayLedOn) add("LED OFF")
-                                    state.lastPacketHex?.let { add("Checksum $it") }
                                 }
                                 if (badges.isNotEmpty()) {
                                     FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                        horizontalArrangement = Arrangement.spacedBy(Layout.space4),
                                         verticalArrangement = Arrangement.spacedBy(Layout.space4),
                                     ) {
                                         badges.forEach { badge ->
@@ -388,7 +420,7 @@ fun AcRemoteScreen(
                                                 Text(
                                                     text = badge,
                                                     style = typography.labelSmall,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                                 )
                                             }
                                         }
@@ -397,23 +429,24 @@ fun AcRemoteScreen(
                             }
                         }
 
-                        // Row 1: Power | Mode (2 columns, Mi Remote grid)
+                        // Row 1: Power | Mode (2 columns, uniform height)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(Layout.space8),
                         ) {
                             AcGridCell(
                                 label = if (d.powerOn) "Power (ON)" else "Power (OFF)",
-                                subtitle = "Tap to ${if (d.powerOn) "turn OFF" else "turn ON"}",
+                                subtitle = if (d.powerOn) "Turn OFF" else "Turn ON",
                                 active = d.powerOn,
                                 enabled = !state.isSending,
                                 onClick = { onPowerToggle(!d.powerOn) },
                                 modifier = Modifier.weight(1f),
-                                leadingIcon = {
+                                inlineLeadingIcon = {
                                     Icon(
                                         imageVector = Icons.Outlined.PowerSettingsNew,
                                         contentDescription = null,
                                         tint = if (d.powerOn) colors.primary else colors.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 },
                             )
@@ -427,7 +460,7 @@ fun AcRemoteScreen(
                             )
                         }
 
-                        // Row 2: Speed | Direction | Swing (3 columns)
+                        // Row 2: Speed | Direction | Swing (3 equal columns)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(Layout.space8),
@@ -458,27 +491,33 @@ fun AcRemoteScreen(
                             )
                         }
 
-                        // Row 3: [ - ]  Temp  [ + ] (Mi Remote prominent temperature rocker)
+                        // Row 3: [ - ]  Temp  [ + ] prominent tactile rocker
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
                             color = colors.surface,
-                            border = BorderStroke(1.dp, colors.outline),
+                            border = BorderStroke(1.dp, colors.outlineVariant),
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 68.dp),
+                                    .heightIn(min = 56.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                val minusInteraction = remember { MutableInteractionSource() }
                                 TextButton(
-                                    onClick = { onStepTemp(-1) },
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onStepTemp(-1)
+                                    },
                                     enabled = !state.isSending && d.temperatureC > d.protocol.minTempC,
+                                    interactionSource = minusInteraction,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 68.dp),
+                                        .heightIn(min = 56.dp)
+                                        .tactilePressScale(minusInteraction, !state.isSending),
                                 ) {
-                                    Text("−", fontSize = 28.sp, fontWeight = FontWeight.Medium)
+                                    Text("−", fontSize = 24.sp, fontWeight = FontWeight.Medium)
                                 }
                                 Column(
                                     modifier = Modifier.weight(1.2f),
@@ -491,23 +530,29 @@ fun AcRemoteScreen(
                                     )
                                     Text(
                                         text = "${d.protocol.minTempC}–${d.protocol.maxTempC}°C",
-                                        style = typography.labelSmall,
+                                        style = typography.labelSmall.merge(TabularNumeralStyle),
                                         color = colors.onSurfaceVariant,
                                     )
                                 }
+                                val plusInteraction = remember { MutableInteractionSource() }
                                 TextButton(
-                                    onClick = { onStepTemp(+1) },
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onStepTemp(+1)
+                                    },
                                     enabled = !state.isSending && d.temperatureC < d.protocol.maxTempC,
+                                    interactionSource = plusInteraction,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 68.dp),
+                                        .heightIn(min = 56.dp)
+                                        .tactilePressScale(plusInteraction, !state.isSending),
                                 ) {
-                                    Text("+", fontSize = 28.sp, fontWeight = FontWeight.Medium)
+                                    Text("+", fontSize = 24.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
 
-                        // Row 4: Timer | Sleep | ••• More (3 columns)
+                        // Row 4: Timer | Sleep | ••• More (3 equal columns)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(Layout.space8),
@@ -534,18 +579,45 @@ fun AcRemoteScreen(
                             )
                             AcGridCell(
                                 label = stringResource(R.string.ac_more),
-                                subtitle = "Turbo / LED / Spec",
+                                subtitle = "Turbo / Spec",
                                 active = false,
                                 enabled = !state.isSending,
                                 onClick = { showMoreSheet = true },
                                 modifier = Modifier.weight(1f),
-                                leadingIcon = {
-                                    Icon(imageVector = Icons.Outlined.MoreHoriz, contentDescription = null)
+                                inlineLeadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.MoreHoriz,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
                                 },
                             )
                         }
 
-                        // Direct Mode & Speed selector strips for fast 1-tap switching
+                        state.errorBanner?.let { err ->
+                            ReceiptBanner(title = state.device.name, detail = err, isPositive = false)
+                        }
+
+                        state.lastReceipt?.let { receipt ->
+                            ReceiptBanner(
+                                title = stringResource(R.string.remote_receipt_header, receipt.signalName, stringResource(receipt.receipt.titleResId)),
+                                detail = stringResource(receipt.receipt.detailResId),
+                                isPositive = receipt.receipt.isTransmitted,
+                            )
+                        }
+
+                        FilledTonalButton(
+                            onClick = onOpenAssistant,
+                            shape = MaterialTheme.shapes.medium,
+                            contentPadding = PaddingValues(horizontal = Layout.space16, vertical = Layout.space10),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = Layout.minTouch),
+                        ) {
+                            Text("Ask AI Assistant", fontWeight = FontWeight.SemiBold)
+                        }
+
+                        // Direct Mode & Speed selector strips for fast 1-tap switching below fold
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(Layout.space8),
                             verticalArrangement = Arrangement.spacedBy(Layout.space4),
@@ -574,25 +646,6 @@ fun AcRemoteScreen(
                                     modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
                                 )
                             }
-                        }
-
-                        state.errorBanner?.let { err ->
-                            ReceiptBanner(title = state.device.name, detail = err, isPositive = false)
-                        }
-
-                        state.lastReceipt?.let { receipt ->
-                            ReceiptBanner(
-                                title = stringResource(R.string.remote_receipt_header, receipt.signalName, stringResource(receipt.receipt.titleResId)),
-                                detail = stringResource(receipt.receipt.detailResId),
-                                isPositive = receipt.receipt.isTransmitted,
-                            )
-                        }
-
-                        Button(
-                            onClick = onOpenAssistant,
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Layout.minTouch),
-                        ) {
-                            Text("Ask AI Assistant")
                         }
 
                         // Sheets
@@ -813,6 +866,7 @@ fun AcRemoteScreen(
                             )
                         }
                     }
+                    }
                 }
             }
         }
@@ -827,37 +881,48 @@ private fun AcGridCell(
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    leadingIcon: (@Composable () -> Unit)? = null,
+    inlineLeadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        enabled = enabled,
+        interactionSource = interactionSource,
         modifier = modifier
-            .heightIn(min = 68.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .heightIn(min = 56.dp)
+            .tactilePressScale(interactionSource, enabled),
         shape = MaterialTheme.shapes.medium,
         color = if (active) colors.primaryContainer.copy(alpha = 0.72f) else colors.surface,
         contentColor = if (!enabled) colors.onSurfaceVariant.copy(alpha = 0.5f) else colors.onSurface,
-        border = BorderStroke(1.dp, if (active) colors.primary else colors.outline),
+        border = BorderStroke(1.dp, if (active) colors.primary else colors.outlineVariant),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Layout.space8, vertical = Layout.space12),
+                .padding(horizontal = Layout.space8, vertical = Layout.space8),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
-            if (leadingIcon != null) {
-                leadingIcon()
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Layout.space4),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                inlineLeadingIcon?.invoke()
+                Text(
+                    text = label,
+                    style = typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                text = label,
-                style = typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
             Text(
                 text = subtitle,
                 style = typography.labelSmall,

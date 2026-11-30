@@ -4,11 +4,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -16,18 +19,24 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,18 +54,32 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.remoteplus.core.designsystem.EnergyBarChart
 import com.remoteplus.core.designsystem.PlugSketch
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
+import com.remoteplus.core.designsystem.RemoteTopBar
+import com.remoteplus.core.designsystem.SegmentedToggle
+import com.remoteplus.core.designsystem.SettingsRow
+import com.remoteplus.core.designsystem.SettingsSectionCard
+import com.remoteplus.core.designsystem.TabularNumeralStyle
 import com.remoteplus.core.designsystem.TelemetryTrendChart
+import com.remoteplus.core.designsystem.tactilePressScale
 import com.remoteplus.core.model.AutomationRuleType
 import com.remoteplus.core.model.DeviceCapability
 import com.remoteplus.core.model.DeviceCategory
@@ -204,59 +227,73 @@ fun SmartPlugDetailScreen(
     var showHighRiskDialog by remember { mutableStateOf(false) }
     var showClearEnergyDialog by remember { mutableStateOf(false) }
 
-    Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
+    Scaffold(contentWindowInsets = WindowInsets.systemBars) { insets ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(insets),
+                .padding(insets)
+                .imePadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
+            val fontScale = LocalDensity.current.fontScale
+            if (state.isLoading || device == null) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = Layout.maxContentWidth)
+                        .fillMaxSize(),
+                ) {
+                    RemoteTopBar(
+                        title = if (state.isLoading) "Loading smart plug…" else "Smart device not found.",
+                        onBack = onBack,
+                        backContentDescription = "Back",
+                        modifier = Modifier.padding(
+                            horizontal = Layout.screenPadding,
+                            vertical = Layout.space8,
+                        ),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                    ) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                return@BoxWithConstraints
+            }
+
+            val highRiskTag = if (device.isHighRiskLoad || device.category == DeviceCategory.SMART_PUMP) {
+                " · High-Risk Load"
+            } else {
+                ""
+            }
             Column(
                 modifier = Modifier
                     .widthIn(max = Layout.maxContentWidth)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(Layout.space24),
-                verticalArrangement = Arrangement.spacedBy(Layout.space16),
+                    .fillMaxSize(),
             ) {
-                TextButton(
-                    onClick = onBack,
-                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                RemoteTopBar(
+                    title = device.name,
+                    subtitle = "${device.room} · ${device.transportType.label} · ${device.ipAddress}:${device.port}$highRiskTag",
+                    onBack = onBack,
+                    backContentDescription = "Back",
+                    actions = { PlugSketch(modifier = Modifier.size(36.dp)) },
+                    modifier = Modifier.padding(
+                        start = Layout.screenPadding,
+                        end = Layout.screenPadding,
+                        top = Layout.space8,
+                        bottom = Layout.space4,
+                    ),
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space12),
                 ) {
-                    Text("Back")
-                }
-
-                if (state.isLoading || device == null) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    Text(if (state.isLoading) "Loading smart plug…" else "Smart device not found.")
-                    return@Column
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = device.name,
-                            style = typography.headlineLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        val highRiskTag = if (device.isHighRiskLoad || device.category == DeviceCategory.SMART_PUMP) {
-                            " · High-Risk Load"
-                        } else {
-                            ""
-                        }
-                        Text(
-                            text = "${device.room} · ${device.transportType.label} · ${device.ipAddress}:${device.port}$highRiskTag",
-                            style = typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    PlugSketch(modifier = Modifier.size(64.dp))
-                }
 
                 if (state.isBusy) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -274,18 +311,64 @@ fun SmartPlugDetailScreen(
                     ReceiptBanner(title = "Smart Plug Settings", detail = note, isPositive = true)
                 }
 
-                // Tuya-parity 4-Tab Bar: Power | Timer | Electricity | Settings
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                ) {
-                    PlugDetailTab.entries.forEach { tab ->
-                        FilterChip(
-                            selected = state.selectedTab == tab,
-                            onClick = { onSelectTab(tab) },
-                            label = { Text(tab.labelEn) },
-                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                        )
+                // Tuya-parity 4-Tab Bar fitting cleanly within 360dp-412dp without clipping
+                if (fontScale >= 1.3f) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                    ) {
+                        PlugDetailTab.entries.forEach { tab ->
+                            FilterChip(
+                                selected = state.selectedTab == tab,
+                                onClick = { onSelectTab(tab) },
+                                label = { Text(tab.labelEn, maxLines = 1) },
+                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = colors.surfaceVariant,
+                        border = BorderStroke(1.dp, colors.outlineVariant),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(Layout.space4),
+                            horizontalArrangement = Arrangement.spacedBy(Layout.space4),
+                        ) {
+                            PlugDetailTab.entries.forEach { tab ->
+                                val isSel = state.selectedTab == tab
+                                Surface(
+                                    selected = isSel,
+                                    onClick = { onSelectTab(tab) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = Layout.minTouch)
+                                        .semantics { role = Role.Tab },
+                                    shape = MaterialTheme.shapes.small,
+                                    color = if (isSel) colors.surface else colors.surfaceVariant,
+                                    shadowElevation = if (isSel) 1.dp else 0.dp,
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(horizontal = 4.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = tab.labelEn,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSel) colors.primary else colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -334,7 +417,8 @@ fun SmartPlugDetailScreen(
                         onOpenClearDialog = { showClearEnergyDialog = true },
                     )
                 }
-                Spacer(modifier = Modifier.height(Layout.space16))
+                    Spacer(modifier = Modifier.height(Layout.space16))
+                }
             }
         }
     }
@@ -418,6 +502,7 @@ private fun PlugPowerTab(
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    val haptics = LocalHapticFeedback.current
     val devState = state.state
     val isOn = devState?.powerOn == true
     val stale = devState?.isStale(System.currentTimeMillis(), RemoteTimeouts.TELEMETRY_STALE_MS) != false
@@ -432,25 +517,63 @@ private fun PlugPowerTab(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = if (isOn) colors.primaryContainer else colors.surface,
-        border = BorderStroke(1.dp, colors.outline),
+        color = if (isOn) colors.primaryContainer.copy(alpha = 0.72f) else colors.surface,
+        border = BorderStroke(1.dp, if (isOn) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant),
     ) {
         Column(
-            modifier = Modifier.padding(Layout.space20),
+            modifier = Modifier.padding(Layout.space16),
+            horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Layout.space12),
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = when (devState?.powerOn) {
                         true -> "Power: ON"
                         false -> "Power: OFF"
                         null -> "Power: Unknown"
                     },
-                    style = typography.headlineSmall,
+                    style = typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                 )
-                Text(text = badge, style = typography.labelMedium)
+                Text(text = badge, style = typography.labelSmall, color = colors.onSurfaceVariant)
             }
+
+            // Signature Tuya-inspired circular tactile Power trigger
+            val powerInteraction = remember { MutableInteractionSource() }
+            Button(
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onPowerTap()
+                },
+                enabled = !state.isBusy,
+                interactionSource = powerInteraction,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isOn) colors.primary else colors.surfaceVariant,
+                    contentColor = if (isOn) colors.onPrimary else colors.onSurface,
+                ),
+                contentPadding = PaddingValues(Layout.space12),
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 108.dp, minHeight = 108.dp)
+                    .tactilePressScale(powerInteraction, !state.isBusy),
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PowerSettingsNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp),
+                    )
+                    Text(
+                        text = if (isOn) "Turn OFF" else "Turn ON",
+                        style = typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 PlugMetric("Power", devState?.activePowerW?.let { "${"%.1f".format(it)} W" } ?: "—")
                 PlugMetric("Voltage", devState?.voltageV?.let { "${"%.1f".format(it)} V" } ?: "—")
@@ -462,21 +585,12 @@ private fun PlugPowerTab(
                 PlugMetric("Month kWh", "%.3f".format(state.monthKwh))
                 PlugMetric("Total", devState?.cumulativeKwh?.let { "${"%.2f".format(it)} kWh" } ?: "—")
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
-                Button(
-                    onClick = onPowerTap,
-                    enabled = !state.isBusy,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = Layout.minTouch),
-                ) {
-                    Text(if (isOn) "Turn OFF" else "Turn ON")
-                }
-                OutlinedButton(
-                    onClick = onRefreshState,
-                    enabled = !state.isBusy,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = Layout.minTouch),
-                ) {
-                    Text("Refresh")
-                }
+            OutlinedButton(
+                onClick = onRefreshState,
+                enabled = !state.isBusy,
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Layout.minTouch),
+            ) {
+                Text("Refresh Status")
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
                 OutlinedButton(
@@ -816,16 +930,11 @@ private fun PlugElectricityTab(
     val typography = MaterialTheme.typography
     var selectedBucketIndex by remember(state.selectedPeriod, state.periodOffset) { mutableStateOf<Int?>(null) }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
-        ElectricitySubTab.entries.forEach { sub ->
-            FilterChip(
-                selected = state.electricitySubTab == sub,
-                onClick = { onSelectSubTab(sub) },
-                label = { Text(sub.labelEn) },
-                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-            )
-        }
-    }
+    SegmentedToggle(
+        options = ElectricitySubTab.entries.map { it.labelEn },
+        selectedIndex = ElectricitySubTab.entries.indexOf(state.electricitySubTab),
+        onSelect = { onSelectSubTab(ElectricitySubTab.entries[it]) },
+    )
 
     when (state.electricitySubTab) {
         ElectricitySubTab.STATISTICS -> {
@@ -958,38 +1067,28 @@ private fun PlugSettingsTab(
     }
 
     // Section 1: Safety & Child Lock
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline),
-    ) {
-        Column(modifier = Modifier.padding(Layout.space16), verticalArrangement = Arrangement.spacedBy(Layout.space12)) {
-            Text("1. Child Lock & Anti Rapid-Tap", style = typography.titleMedium, fontWeight = FontWeight.Bold)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("App Child Lock (Biometric/PIN)", style = typography.bodyLarge)
-                    Text("Blocks UI, AI, and normal scenes unless unlocked locally.", style = typography.bodySmall, color = colors.onSurfaceVariant)
-                }
-                Switch(checked = device.appChildLock, onCheckedChange = onToggleAppChildLock)
-            }
-            if (DeviceCapability.PHYSICAL_CHILD_LOCK in device.capabilities) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Physical Button Lock (DP 41)", style = typography.bodyLarge)
-                        Text("Disables physical relay toggle on the plug hardware.", style = typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
+    SettingsSectionCard(title = "1. Child Lock & Anti Rapid-Tap") {
+        SettingsRow(
+            title = "App Child Lock (Biometric/PIN)",
+            subtitle = "Blocks UI, AI, and normal scenes unless unlocked locally.",
+            trailingContent = { Switch(checked = device.appChildLock, onCheckedChange = onToggleAppChildLock) },
+        )
+        if (DeviceCapability.PHYSICAL_CHILD_LOCK in device.capabilities) {
+            SettingsRow(
+                title = "Physical Button Lock (DP 41)",
+                subtitle = "Hardware notice: Many local Tuya plugs allow 4x presses or power cycling to override button lockouts.",
+                trailingContent = {
                     Switch(checked = devState?.physicalChildLock ?: device.physicalChildLock, onCheckedChange = onTogglePhysicalChildLock)
-                }
-                Text(
-                    text = "Hardware notice: Local firmware on many Tuya plugs still allows 4x physical presses or power cycling to override button lockouts.",
-                    style = typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            } else {
-                Text("Physical Button Lock: Unsupported by this plug profile.", style = typography.bodySmall, color = colors.onSurfaceVariant)
-            }
-            Text("Anti Rapid-Tap Cooldown: ${device.cooldownMs / 1000L}s", style = typography.bodyMedium)
+                },
+            )
+        } else {
+            SettingsRow(
+                title = "Physical Button Lock",
+                subtitle = "Unsupported by this plug profile.",
+            )
+        }
+        Column(modifier = Modifier.padding(Layout.space16), verticalArrangement = Arrangement.spacedBy(Layout.space8)) {
+            Text("Anti Rapid-Tap Cooldown: ${device.cooldownMs / 1000L}s", style = typography.bodyMedium, fontWeight = FontWeight.Medium)
             Row(horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
                 listOf(0, 2, 5, 10).forEach { sec ->
                     FilterChip(
@@ -1000,7 +1099,7 @@ private fun PlugSettingsTab(
                 }
             }
             if (state.recentLockLogs.isNotEmpty()) {
-                Text("Recent Lock / Safety Events", style = typography.labelLarge)
+                Text("Recent Lock / Safety Events", style = typography.labelMedium, color = colors.onSurfaceVariant)
                 state.recentLockLogs.take(4).forEach { log ->
                     Text("${log.actionSummary} · ${log.detail}", style = typography.bodySmall, color = colors.onSurfaceVariant)
                 }
@@ -1009,14 +1108,9 @@ private fun PlugSettingsTab(
     }
 
     // Section 2 & 3: Relay Status & Light Mode
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline),
-    ) {
-        Column(modifier = Modifier.padding(Layout.space16), verticalArrangement = Arrangement.spacedBy(Layout.space12)) {
-            Text("2. Relay Restore Behavior (Power Loss)", style = typography.titleMedium, fontWeight = FontWeight.Bold)
+    SettingsSectionCard(title = "2. Relay & LED Indicator") {
+        Column(modifier = Modifier.padding(Layout.space16), verticalArrangement = Arrangement.spacedBy(Layout.space10)) {
+            Text("Relay Restore Behavior (Power Loss)", style = typography.titleSmall, fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
                 RelayRestoreMode.entries.forEach { mode ->
                     FilterChip(
@@ -1026,7 +1120,7 @@ private fun PlugSettingsTab(
                     )
                 }
             }
-            Text("3. LED Indicator Light Mode", style = typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("LED Indicator Light Mode", style = typography.titleSmall, fontWeight = FontWeight.Bold)
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
                 LedIndicatorMode.entries.forEach { mode ->
                     FilterChip(
@@ -1040,24 +1134,18 @@ private fun PlugSettingsTab(
     }
 
     // Section 4: Overcharge & Overload
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline),
-    ) {
-        Column(modifier = Modifier.padding(Layout.space16), verticalArrangement = Arrangement.spacedBy(Layout.space12)) {
-            Text("4. Overcharge & Overload Guard", style = typography.titleMedium, fontWeight = FontWeight.Bold)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Overcharge Cutoff (< 3W for 40m)", style = typography.bodyLarge)
-                    Text("Turns OFF relay after sustained low standby load.", style = typography.bodySmall, color = colors.onSurfaceVariant)
-                }
+    SettingsSectionCard(title = "4. Overcharge & Overload Guard") {
+        SettingsRow(
+            title = "Overcharge Cutoff (< 3W for 40m)",
+            subtitle = "Turns OFF relay after sustained low standby load.",
+            trailingContent = {
                 Switch(
                     checked = state.activeOverchargeRule?.enabled == true,
                     onCheckedChange = { enabled -> onSaveOvercharge(enabled, 3.0, 40) },
                 )
-            }
+            },
+        )
+        Column(modifier = Modifier.padding(Layout.space16), verticalArrangement = Arrangement.spacedBy(Layout.space8)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.space8), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = overloadDraft,
@@ -1083,14 +1171,8 @@ private fun PlugSettingsTab(
     }
 
     // Section 5: Clear Power Data
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline),
-    ) {
-        Column(modifier = Modifier.padding(Layout.space16), verticalArrangement = Arrangement.spacedBy(Layout.space8)) {
-            Text("5. Data Maintenance", style = typography.titleMedium, fontWeight = FontWeight.Bold)
+    SettingsSectionCard(title = "5. Data Maintenance") {
+        Column(modifier = Modifier.padding(Layout.space16)) {
             OutlinedButton(
                 onClick = onOpenClearDialog,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
@@ -1112,7 +1194,7 @@ private fun PlugMetric(label: String, value: String) {
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.merge(TabularNumeralStyle),
             fontWeight = FontWeight.Bold,
         )
     }

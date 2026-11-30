@@ -70,6 +70,9 @@ import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
 import com.remoteplus.core.designsystem.RemotePlusTheme
 import com.remoteplus.core.designsystem.RemoteSketch
+import com.remoteplus.core.designsystem.RobotSketch
+import com.remoteplus.core.designsystem.SectionHeader
+import com.remoteplus.core.designsystem.TabularNumeralStyle
 import com.remoteplus.core.model.CarrierRange
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.IrCapabilities
@@ -215,23 +218,30 @@ fun DevicesHomeScreen(
             contentAlignment = Alignment.TopCenter,
         ) {
             val useInlineSketch = maxWidth >= Layout.maxContentWidth && maxHeight < Layout.shortWindowHeight
+            val gridColumns = if (maxWidth >= Layout.maxContentWidth) 3 else 2
             Column(
                 modifier = Modifier
                     .widthIn(max = Layout.maxContentWidth)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(Layout.space24),
-                verticalArrangement = Arrangement.spacedBy(Layout.space20),
+                    .padding(horizontal = Layout.screenPadding, vertical = Layout.space12),
+                verticalArrangement = Arrangement.spacedBy(Layout.space12),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f).clickable { showHomeDialog = true }) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = Layout.minTouch)
+                            .clickable { showHomeDialog = true },
+                        verticalArrangement = Arrangement.Center,
+                    ) {
                         Text(
                             text = stringResource(R.string.devices_brand),
-                            style = typography.labelLarge,
+                            style = typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = colors.primary,
                         )
@@ -239,15 +249,29 @@ fun DevicesHomeScreen(
                             text = "${state.activeHome.name} ▾",
                             style = typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.semantics { heading() },
                         )
                     }
                     Box {
-                        OutlinedButton(
+                        Surface(
                             onClick = { showAddMenu = true },
                             modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                            shape = MaterialTheme.shapes.large,
+                            color = colors.primaryContainer,
+                            contentColor = colors.onPrimaryContainer,
                         ) {
-                            Text("+ Add")
+                            Box(
+                                modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space10),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "+ Add",
+                                    style = typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
                         DropdownMenu(
                             expanded = showAddMenu,
@@ -322,35 +346,33 @@ fun DevicesHomeScreen(
                 }
 
                 if (state.showEnergyCard) {
-                    // Compact Energy Dashboard card
                     Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenEnergy() },
-                        shape = MaterialTheme.shapes.large,
+                        onClick = onOpenEnergy,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
                         color = colors.primaryContainer,
-                        border = BorderStroke(1.dp, colors.outline),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
                     ) {
                         Row(
-                            modifier = Modifier.padding(Layout.space16),
+                            modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("Today's energy", style = typography.labelMedium, color = colors.onPrimaryContainer)
                                 Text(
                                     text = "${"%.2f".format(state.todayEnergyKwh)} kWh",
-                                    style = typography.headlineSmall,
+                                    style = typography.headlineMedium.merge(TabularNumeralStyle),
                                     fontWeight = FontWeight.Bold,
                                     color = colors.onPrimaryContainer,
                                 )
                                 Text(
                                     text = "Current load: ${"%.1f".format(state.currentLoadWatts)} W · Energy dashboard >",
-                                    style = typography.bodySmall,
+                                    style = typography.bodySmall.merge(TabularNumeralStyle),
                                     color = colors.onPrimaryContainer.copy(alpha = 0.85f),
                                 )
                             }
-                            EnergyHomeSketch(modifier = Modifier.size(56.dp))
+                            EnergyHomeSketch(modifier = Modifier.size(44.dp))
                         }
                     }
                 }
@@ -358,19 +380,18 @@ fun DevicesHomeScreen(
                 if (state.showIndoorEnvCard) {
                     val hasLocalSensor = state.indoorTempC != null || state.indoorHumidityPct != null
                     Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { if (!hasLocalSensor) onAddDevice() },
-                        shape = MaterialTheme.shapes.large,
+                        onClick = { if (!hasLocalSensor) onAddDevice() },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
                         color = colors.surfaceVariant,
-                        border = BorderStroke(1.dp, colors.outline),
+                        border = BorderStroke(1.dp, colors.outlineVariant),
                     ) {
                         Row(
-                            modifier = Modifier.padding(Layout.space16),
+                            modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space10),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("Indoor Environment", style = typography.labelMedium, color = colors.onSurfaceVariant)
                                 if (hasLocalSensor) {
                                     val metrics = buildList {
@@ -379,7 +400,7 @@ fun DevicesHomeScreen(
                                     }.joinToString(" · ")
                                     Text(
                                         text = metrics,
-                                        style = typography.titleLarge,
+                                        style = typography.titleMedium.merge(TabularNumeralStyle),
                                         fontWeight = FontWeight.Bold,
                                     )
                                     Text(
@@ -390,11 +411,11 @@ fun DevicesHomeScreen(
                                 } else {
                                     Text(
                                         text = "No local sensor paired",
-                                        style = typography.titleMedium,
+                                        style = typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
-                                        text = "Pair a local temperature/humidity sensor to view live indoor readings.",
+                                        text = "Pair a local sensor to view live indoor readings.",
                                         style = typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )
@@ -410,25 +431,26 @@ fun DevicesHomeScreen(
                     }
                 }
 
-                // Quick Local AI Assistant shortcut bar (Tuya-style bottom/inline entry without external cloud)
+                // Quick Local AI Assistant shortcut bar
                 Surface(
+                    onClick = onOpenAssistant,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .defaultMinSize(minHeight = Layout.minTouch)
-                        .clickable { onOpenAssistant() },
-                    shape = MaterialTheme.shapes.large,
+                        .defaultMinSize(minHeight = Layout.minTouch),
+                    shape = MaterialTheme.shapes.medium,
                     color = colors.surface,
-                    border = BorderStroke(1.dp, colors.outline),
+                    border = BorderStroke(1.dp, colors.outlineVariant),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space10),
+                        horizontalArrangement = Arrangement.spacedBy(Layout.space10),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        RobotSketch(modifier = Modifier.size(30.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Ask Local AI", style = typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.primary)
                             Text(
-                                text = "Turn on living room lamps, check pump power, or toggle scenes offline",
+                                text = "Control AC, bulbs, plugs, or scenes offline",
                                 style = typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                                 maxLines = 1,
@@ -441,27 +463,25 @@ fun DevicesHomeScreen(
 
                 // Quick Scenes & Room Groups strip
                 if (state.showQuickScenesCard && (state.quickScenes.isNotEmpty() || state.deviceGroups.isNotEmpty() || state.allIotDevices.isNotEmpty() || state.allDevices.isNotEmpty())) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Groups & Quick Scenes", style = typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(Layout.space4)) {
-                            TextButton(
-                                onClick = { showGroupDialog = true },
-                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                            ) {
-                                Text("+ Group")
+                    SectionHeader(
+                        title = "Groups & Quick Scenes",
+                        trailing = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(Layout.space4)) {
+                                TextButton(
+                                    onClick = { showGroupDialog = true },
+                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                ) {
+                                    Text("+ Group")
+                                }
+                                TextButton(
+                                    onClick = onOpenSmart,
+                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                ) {
+                                    Text("Edit")
+                                }
                             }
-                            TextButton(
-                                onClick = onOpenSmart,
-                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                            ) {
-                                Text("Edit")
-                            }
-                        }
-                    }
+                        },
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -488,11 +508,7 @@ fun DevicesHomeScreen(
 
                 // Smart IoT Devices Grid
                 if (state.allIotDevices.isNotEmpty()) {
-                    Text(
-                        text = "Smart Home Devices (${state.filteredIotDevices.size})",
-                        style = typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    SectionHeader(title = "Smart Home Devices (${state.filteredIotDevices.size})")
                     if (state.filteredIotDevices.isEmpty()) {
                         Text(
                             text = "No smart devices in ${state.selectedHomeTab.labelEn}.",
@@ -500,7 +516,7 @@ fun DevicesHomeScreen(
                             color = colors.onSurfaceVariant,
                         )
                     }
-                    state.filteredIotDevices.chunked(2).forEach { rowDevs ->
+                    state.filteredIotDevices.chunked(gridColumns).forEach { rowDevs ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(Layout.space8),
@@ -510,19 +526,19 @@ fun DevicesHomeScreen(
                                 val isOn = st?.powerOn == true
                                 val statusBadge = resolveIotStatusBadge(st)
                                 val isHighRisk = dev.isHighRiskLoad || dev.category == DeviceCategory.SMART_PUMP
+                                var iotMenuExpanded by remember { mutableStateOf(false) }
                                 Surface(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable {
-                                            when (dev.category) {
-                                                DeviceCategory.SMART_BULB, DeviceCategory.LIGHTING ->
-                                                    onOpenSmartBulb(dev.id)
-                                                else -> onOpenSmartPlug(dev.id)
-                                            }
-                                        },
+                                    onClick = {
+                                        when (dev.category) {
+                                            DeviceCategory.SMART_BULB, DeviceCategory.LIGHTING ->
+                                                onOpenSmartBulb(dev.id)
+                                            else -> onOpenSmartPlug(dev.id)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
                                     shape = MaterialTheme.shapes.medium,
-                                    color = if (isOn) colors.secondaryContainer else colors.surface,
-                                    border = BorderStroke(1.dp, colors.outline),
+                                    color = if (isOn) colors.secondaryContainer.copy(alpha = 0.85f) else colors.surface,
+                                    border = BorderStroke(1.dp, if (isOn) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant),
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(Layout.space12),
@@ -535,7 +551,7 @@ fun DevicesHomeScreen(
                                         ) {
                                             CategorySketch(
                                                 category = dev.category,
-                                                modifier = Modifier.size(28.dp),
+                                                modifier = Modifier.size(32.dp),
                                             )
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 IconButton(
@@ -548,17 +564,39 @@ fun DevicesHomeScreen(
                                                         tint = if (dev.isFavorite) Color(0xFFD99A1E) else colors.onSurfaceVariant,
                                                     )
                                                 }
-                                                TextButton(
-                                                    onClick = {
-                                                        if (isHighRisk && !isOn) {
-                                                            pendingHighRiskToggle = dev
-                                                        } else {
-                                                            onQuickToggleIot(dev)
-                                                        }
-                                                    },
-                                                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                                                ) {
-                                                    Text(if (isOn) "ON" else "OFF", fontWeight = FontWeight.Bold)
+                                                Box {
+                                                    IconButton(
+                                                        onClick = { iotMenuExpanded = true },
+                                                        modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.MoreVert,
+                                                            contentDescription = stringResource(R.string.devices_more_actions),
+                                                        )
+                                                    }
+                                                    DropdownMenu(
+                                                        expanded = iotMenuExpanded,
+                                                        onDismissRequest = { iotMenuExpanded = false },
+                                                    ) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("Open details") },
+                                                            onClick = {
+                                                                iotMenuExpanded = false
+                                                                when (dev.category) {
+                                                                    DeviceCategory.SMART_BULB, DeviceCategory.LIGHTING ->
+                                                                        onOpenSmartBulb(dev.id)
+                                                                    else -> onOpenSmartPlug(dev.id)
+                                                                }
+                                                            },
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text(stringResource(R.string.devices_remove), color = colors.error) },
+                                                            onClick = {
+                                                                iotMenuExpanded = false
+                                                                onRequestDeleteIot(dev)
+                                                            },
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -578,32 +616,59 @@ fun DevicesHomeScreen(
                                         }
                                         Text(
                                             text = detailLine,
-                                            style = typography.bodySmall,
+                                            style = typography.bodySmall.merge(TabularNumeralStyle),
                                             color = if (statusBadge == "Online") colors.primary else colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
-                                        val flagsLine = buildList {
-                                            if (isHighRisk) add("High-Risk")
-                                            if (dev.appChildLock || dev.physicalChildLock) add("Child Lock")
-                                            if ((st?.faultCode ?: 0) != 0) add("Fault #${st?.faultCode}")
-                                        }.joinToString(" · ")
-                                        if (flagsLine.isNotEmpty()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            val flagsLine = buildList {
+                                                if (isHighRisk) add("High-Risk")
+                                                if (dev.appChildLock || dev.physicalChildLock) add("Child Lock")
+                                                if ((st?.faultCode ?: 0) != 0) add("Fault #${st?.faultCode}")
+                                            }.joinToString(" · ")
                                             Text(
                                                 text = flagsLine,
                                                 style = typography.labelSmall,
-                                                color = if ((st?.faultCode ?: 0) != 0) colors.error else colors.tertiary,
+                                                color = if ((st?.faultCode ?: 0) != 0) colors.error else colors.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
-                                        }
-                                        TextButton(
-                                            onClick = { onRequestDeleteIot(dev) },
-                                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                        ) {
-                                            Text("Remove", color = colors.error, style = typography.labelSmall)
+                                            Surface(
+                                                onClick = {
+                                                    if (isHighRisk && !isOn) {
+                                                        pendingHighRiskToggle = dev
+                                                    } else {
+                                                        onQuickToggleIot(dev)
+                                                    }
+                                                },
+                                                modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                                                shape = MaterialTheme.shapes.small,
+                                                color = if (isOn) colors.primary else colors.surfaceVariant,
+                                                contentColor = if (isOn) colors.onPrimary else colors.onSurface,
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(horizontal = Layout.space10),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = if (isOn) "ON" else "OFF",
+                                                        style = typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
-                            if (rowDevs.size == 1) {
-                                BoxWithConstraints(modifier = Modifier.weight(1f)) {}
+                            repeat(gridColumns - rowDevs.size) {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
                         }
                     }
@@ -1096,13 +1161,12 @@ private fun SavedDeviceCard(
     var menuExpanded by remember { mutableStateOf(false) }
 
     Surface(
-        modifier = modifier
-            .heightIn(min = 124.dp)
-            .clickable { onOpen() },
+        onClick = onOpen,
+        modifier = modifier.heightIn(min = 112.dp),
         shape = MaterialTheme.shapes.medium,
-        color = colors.secondaryContainer,
+        color = colors.secondaryContainer.copy(alpha = 0.72f),
         contentColor = colors.onSecondaryContainer,
-        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.65f)),
+        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(
             modifier = Modifier.padding(Layout.space12),
@@ -1241,43 +1305,45 @@ private fun InfraredHardwarePanel(
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = if (ready != null) colors.primaryContainer else colors.tertiaryContainer,
-        contentColor = if (ready != null) colors.onPrimaryContainer else colors.onTertiaryContainer,
+        shape = MaterialTheme.shapes.medium,
+        color = colors.surfaceVariant,
+        contentColor = colors.onSurfaceVariant,
+        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(
-            modifier = Modifier.padding(Layout.space20),
-            verticalArrangement = Arrangement.spacedBy(Layout.space12),
+            modifier = Modifier.padding(Layout.space16),
+            verticalArrangement = Arrangement.spacedBy(Layout.space10),
         ) {
-            if (!inlineSketch) RemoteSketch()
-            Row(horizontalArrangement = Arrangement.spacedBy(Layout.space16)) {
+            if (!inlineSketch) RemoteSketch(modifier = Modifier.size(60.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(Layout.space12)) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(Layout.space12),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space8),
                 ) {
                     Text(stringResource(R.string.ir_hardware), style = typography.titleSmall)
                     Text(
                         text = stringResource(title),
-                        style = typography.titleLarge,
+                        style = typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
                         modifier = Modifier.semantics {
                             heading()
                             liveRegion = LiveRegionMode.Polite
                         },
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
-                        Text(stringResource(detail), style = typography.bodyMedium)
+                        Text(stringResource(detail), style = typography.bodySmall)
                         ready?.carrierRanges?.forEach { range ->
                             val label = if (range.minHz == range.maxHz) {
                                 stringResource(R.string.ir_single_frequency, range.minHz)
                             } else {
                                 stringResource(R.string.ir_range, range.minHz, range.maxHz)
                             }
-                            Text(label, style = typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(label, style = typography.bodySmall, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
-                if (inlineSketch) RemoteSketch()
+                if (inlineSketch) RemoteSketch(modifier = Modifier.size(60.dp))
             }
             if (checking) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             if (previousWorkPending) Text(stringResource(R.string.previous_check_pending), style = typography.bodyMedium)

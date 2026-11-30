@@ -13,8 +13,9 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
+import com.remoteplus.core.designsystem.RemoteTopBar
 import com.remoteplus.core.model.AutomationAction
 import com.remoteplus.core.model.AutomationCondition
 import com.remoteplus.core.model.AutomationConditionType
@@ -174,34 +176,38 @@ fun AutomationEditorScreen(
     )
     val conflicts = onCheckConflicts(draftRule)
 
-    Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
+    Scaffold(contentWindowInsets = WindowInsets.systemBars) { insets ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(insets),
+                .padding(insets)
+                .imePadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
             Column(
                 modifier = Modifier
                     .widthIn(max = Layout.maxContentWidth)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(Layout.space24),
-                verticalArrangement = Arrangement.spacedBy(Layout.space16),
+                    .fillMaxSize(),
             ) {
-                TextButton(
-                    onClick = onBack,
-                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                ) {
-                    Text("Back")
-                }
-
-                Text(
-                    text = if (state.existingRule == null) "New Automation" else "Edit Automation",
-                    style = typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() },
+                RemoteTopBar(
+                    title = if (state.existingRule == null) "New Automation" else "Edit Automation",
+                    onBack = onBack,
+                    backContentDescription = "Back",
+                    modifier = Modifier.padding(
+                        start = Layout.screenPadding,
+                        end = Layout.screenPadding,
+                        top = Layout.space8,
+                        bottom = Layout.space4,
+                    ),
                 )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space12),
+                ) {
 
                 if (state.isLoading) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -614,6 +620,7 @@ fun AutomationEditorScreen(
                     Text("Save Automation Rule")
                 }
                 Spacer(modifier = Modifier.height(Layout.space16))
+                }
             }
         }
     }

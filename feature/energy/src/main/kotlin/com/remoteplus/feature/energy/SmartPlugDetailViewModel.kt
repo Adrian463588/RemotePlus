@@ -102,16 +102,6 @@ class SmartPlugDetailViewModel(
         PlugDbSnapshot(dev, devState, rules, logs, prefs)
     }
 
-    private val uiControlsFlow = combine(
-        selectedPeriod,
-        periodOffset,
-        selectedTab,
-        electricitySubTab,
-        busyAndFeedback,
-    ) { period, offset, tab, subTab, busyPair ->
-        PlugUiControls(period, offset, tab, subTab, busyPair.first, busyPair.second)
-    }
-
     private data class PlugDbSnapshot(
         val dev: SmartDevice?,
         val devState: SmartDeviceState?,
@@ -120,27 +110,39 @@ class SmartPlugDetailViewModel(
         val prefs: com.remoteplus.core.database.UserPreferences,
     )
 
-    private data class PlugUiControls(
-        val period: EnergyPeriod,
-        val offset: Int,
-        val tab: PlugDetailTab,
-        val subTab: ElectricitySubTab,
-        val busy: Boolean,
-        val dispatchRes: UniversalDispatchResult?,
+    private data class PlugEnergySnapshot(
+        val device: SmartDevice?,
+        val state: SmartDeviceState?,
+        val selectedPeriod: EnergyPeriod,
+        val periodOffset: Int,
+        val periodLabel: String,
+        val tariffIdrPerKwh: Double,
+        val energySummary: EnergyDashboardSummary?,
+        val todayKwh: Double,
+        val monthKwh: Double,
+        val operationStats: OperationStats,
+        val deviceTimers: List<AutomationRule>,
+        val solarLatitude: Double,
+        val solarLongitude: Double,
+        val sunrisePreview: String,
+        val sunsetPreview: String,
+        val recentLockLogs: List<ExecutionLog>,
+        val activeOverchargeRule: AutomationRule?,
+        val activeOverloadRule: AutomationRule?,
     )
 
-    val uiState: StateFlow<SmartPlugDetailUiState> = combine(
+    private val energySnapshotFlow = combine(
         dbCoreFlow,
-        uiControlsFlow,
+        selectedPeriod,
+        periodOffset,
         smartRepo.observeEnergySamples(deviceId, 0L, Long.MAX_VALUE),
-        statusNote,
         energyTick,
-    ) { db, ctrl, _, note, _ ->
+    ) { db, period, offset, _, _ ->
         val dev = db.dev
         val zone = ZoneId.systemDefault()
         val tariff = db.prefs.tariffIdrPerKwh
         val summary = if (dev != null) {
-            energyEngine.computeDeviceSummary(dev.id, ctrl.period, tariff, zone, periodOffset = ctrl.offset)
+            energyEngine.computeDeviceSummary(dev.id, period, tariff, zone, periodOffset = offset)
         } else {
             null
         }
@@ -196,15 +198,12 @@ class SmartPlugDetailViewModel(
                 )
         }.take(10)
 
-        SmartPlugDetailUiState(
-            isLoading = false,
+        PlugEnergySnapshot(
             device = dev,
             state = db.devState,
-            selectedPeriod = ctrl.period,
-            periodOffset = ctrl.offset,
-            periodLabel = energyEngine.formatPeriodLabel(ctrl.period, ctrl.offset, zone),
-            selectedTab = ctrl.tab,
-            electricitySubTab = ctrl.subTab,
+            selectedPeriod = period,
+            periodOffset = offset,
+            periodLabel = energyEngine.formatPeriodLabel(period, offset, zone),
             tariffIdrPerKwh = tariff,
             energySummary = summary,
             todayKwh = todaySum?.totalKwh ?: 0.0,
@@ -218,8 +217,40 @@ class SmartPlugDetailViewModel(
             recentLockLogs = lockLogs,
             activeOverchargeRule = devRules.firstOrNull { it.ruleType == AutomationRuleType.OVERCHARGE_CUTOFF },
             activeOverloadRule = devRules.firstOrNull { it.ruleType == AutomationRuleType.POWER_THRESHOLD },
-            lastResult = ctrl.dispatchRes,
-            isBusy = ctrl.busy,
+        )
+    }
+
+    val uiState: StateFlow<SmartPlugDetailUiState> = combine(
+        energySnapshotFlow,
+        selectedTab,
+        electricitySubTab,
+        busyAndFeedback,
+        statusNote,
+    ) { snap, tab, subTab, busyPair, note ->
+        SmartPlugDetailUiState(
+            isLoading = false,
+            device = snap.device,
+            state = snap.state,
+            selectedPeriod = snap.selectedPeriod,
+            periodOffset = snap.periodOffset,
+            periodLabel = snap.periodLabel,
+            selectedTab = tab,
+            electricitySubTab = subTab,
+            tariffIdrPerKwh = snap.tariffIdrPerKwh,
+            energySummary = snap.energySummary,
+            todayKwh = snap.todayKwh,
+            monthKwh = snap.monthKwh,
+            operationStats = snap.operationStats,
+            deviceTimers = snap.deviceTimers,
+            solarLatitude = snap.solarLatitude,
+            solarLongitude = snap.solarLongitude,
+            sunrisePreview = snap.sunrisePreview,
+            sunsetPreview = snap.sunsetPreview,
+            recentLockLogs = snap.recentLockLogs,
+            activeOverchargeRule = snap.activeOverchargeRule,
+            activeOverloadRule = snap.activeOverloadRule,
+            lastResult = busyPair.second,
+            isBusy = busyPair.first,
             statusNote = note,
         )
     }.stateIn(

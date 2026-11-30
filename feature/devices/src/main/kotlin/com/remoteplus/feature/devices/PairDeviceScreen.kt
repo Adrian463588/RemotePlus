@@ -2,11 +2,14 @@ package com.remoteplus.feature.devices
 
 import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
@@ -15,13 +18,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,12 +43,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,6 +60,8 @@ import com.remoteplus.core.designsystem.CategorySketch
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
 import com.remoteplus.core.designsystem.RemotePlusTheme
+import com.remoteplus.core.designsystem.RemoteTopBar
+import com.remoteplus.core.designsystem.tactilePressScale
 import com.remoteplus.core.model.IrCapabilities
 import com.remoteplus.core.model.IrFrame
 import com.remoteplus.core.model.TvAction
@@ -105,7 +121,7 @@ fun PairDeviceScreen(
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
 
-    Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
+    Scaffold(contentWindowInsets = WindowInsets.systemBars) { insets ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -113,28 +129,43 @@ fun PairDeviceScreen(
                 .imePadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
+            val topTitle = state.profile?.let {
+                stringResource(R.string.pair_title_device, it.entry.category.labelEn)
+            } ?: stringResource(R.string.pair_title)
+            val topSubtitle = if (state.candidateProfileIds.size > 1) {
+                stringResource(
+                    R.string.pair_profile_counter,
+                    state.currentProfileIndex + 1,
+                    state.candidateProfileIds.size,
+                )
+            } else {
+                null
+            }
             Column(
                 modifier = Modifier
                     .widthIn(max = Layout.maxContentWidth)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(Layout.space24),
-                verticalArrangement = Arrangement.spacedBy(Layout.space16),
+                    .fillMaxSize(),
             ) {
-                TextButton(
-                    onClick = onBack,
-                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                ) {
-                    Text(stringResource(R.string.pair_back))
-                }
-                Text(
-                    text = state.profile?.let {
-                        stringResource(R.string.pair_title_device, it.entry.category.labelEn)
-                    } ?: stringResource(R.string.pair_title),
-                    style = typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() },
+                RemoteTopBar(
+                    title = topTitle,
+                    subtitle = topSubtitle,
+                    onBack = onBack,
+                    backContentDescription = stringResource(R.string.pair_back),
+                    modifier = Modifier.padding(
+                        start = Layout.screenPadding,
+                        end = Layout.screenPadding,
+                        top = Layout.space8,
+                        bottom = Layout.space4,
+                    ),
                 )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space12),
+                ) {
 
                 when {
                     state.loadingProfile -> {
@@ -150,6 +181,7 @@ fun PairDeviceScreen(
                     }
                     else -> {
                         val profile = state.profile
+                        val haptics = LocalHapticFeedback.current
                         val sourceDisplay = if (profile.entry.provenance.sourceRepo.contains("RemotePlus", ignoreCase = true)) {
                             "Rust Clean-Room AC Engine"
                         } else {
@@ -159,20 +191,20 @@ fun PairDeviceScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
                             color = colors.surface,
-                            border = BorderStroke(1.dp, colors.outline),
+                            border = BorderStroke(1.dp, colors.outlineVariant),
                         ) {
                             Row(
-                                modifier = Modifier.padding(Layout.space16),
+                                modifier = Modifier.padding(Layout.space12),
                                 horizontalArrangement = Arrangement.spacedBy(Layout.space12),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 CategorySketch(
                                     category = profile.entry.category,
-                                    modifier = Modifier.size(44.dp),
+                                    modifier = Modifier.size(40.dp),
                                 )
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
                                     Text(
                                         text = "${profile.entry.brand} ${profile.entry.model}",
@@ -187,59 +219,20 @@ fun PairDeviceScreen(
                                             sourceDisplay,
                                             profile.entry.provenance.licenseSpdx,
                                         ),
-                                        style = typography.bodyMedium,
+                                        style = typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )
                                 }
                             }
                         }
 
-                        if (state.candidateProfileIds.size > 1) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.medium,
-                                color = colors.secondaryContainer,
-                                contentColor = colors.onSecondaryContainer,
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(Layout.space12),
-                                    verticalArrangement = Arrangement.spacedBy(Layout.space8),
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.pair_profile_counter,
-                                            state.currentProfileIndex + 1,
-                                            state.candidateProfileIds.size,
-                                        ),
-                                        style = typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                                    ) {
-                                        OutlinedButton(
-                                            onClick = onPreviousProfile,
-                                            enabled = state.hasPreviousProfile && !state.isSendingTest && !state.isSaving,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = Layout.minTouch),
-                                        ) {
-                                            Text(stringResource(R.string.pair_prev_profile))
-                                        }
-                                        OutlinedButton(
-                                            onClick = onNextProfile,
-                                            enabled = state.hasNextProfile && !state.isSendingTest && !state.isSaving,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = Layout.minTouch),
-                                        ) {
-                                            Text(stringResource(R.string.pair_next_profile))
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        Text(
+                            text = stringResource(R.string.pair_point_hint, profile.entry.category.labelEn),
+                            style = typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
 
                         if (state.missingPowerCommand) {
                             ReceiptBanner(
@@ -255,18 +248,99 @@ fun PairDeviceScreen(
                             )
                         }
 
-                        Button(
-                            onClick = onTestPower,
-                            enabled = state.canTestPower,
+                        // Guided circular Power test stage with < / > candidate steppers
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = Layout.minTouch),
+                                .padding(vertical = Layout.space8),
+                            horizontalArrangement = Arrangement.spacedBy(Layout.space16, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = stringResource(
-                                    if (state.isSendingTest) R.string.pair_testing_power else R.string.pair_test_power,
-                                ),
-                            )
+                            if (state.candidateProfileIds.size > 1) {
+                                FilledTonalIconButton(
+                                    onClick = onPreviousProfile,
+                                    enabled = state.hasPreviousProfile && !state.isSendingTest && !state.isSaving,
+                                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                                        contentDescription = stringResource(R.string.pair_prev_profile),
+                                    )
+                                }
+                            }
+
+                            val powerInteraction = remember { MutableInteractionSource() }
+                            Button(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTestPower()
+                                },
+                                enabled = state.canTestPower,
+                                interactionSource = powerInteraction,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(Layout.space12),
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 108.dp, minHeight = 108.dp)
+                                    .tactilePressScale(powerInteraction, state.canTestPower),
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PowerSettingsNew,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (state.isSendingTest) R.string.pair_testing_power else R.string.pair_test_power,
+                                        ),
+                                        style = typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+
+                            if (state.candidateProfileIds.size > 1) {
+                                FilledTonalIconButton(
+                                    onClick = onNextProfile,
+                                    enabled = state.hasNextProfile && !state.isSendingTest && !state.isSaving,
+                                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                        contentDescription = stringResource(R.string.pair_next_profile),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (state.candidateProfileIds.size > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                            ) {
+                                OutlinedButton(
+                                    onClick = onPreviousProfile,
+                                    enabled = state.hasPreviousProfile && !state.isSendingTest && !state.isSaving,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = Layout.minTouch),
+                                ) {
+                                    Text(stringResource(R.string.pair_prev_profile))
+                                }
+                                OutlinedButton(
+                                    onClick = onNextProfile,
+                                    enabled = state.hasNextProfile && !state.isSendingTest && !state.isSaving,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = Layout.minTouch),
+                                ) {
+                                    Text(stringResource(R.string.pair_next_profile))
+                                }
+                            }
                         }
 
                         if (state.isSendingTest) {
@@ -409,16 +483,20 @@ fun PairDeviceScreen(
                             }
                         }
 
-                        OutlinedButton(
-                            onClick = onBack,
-                            enabled = !state.isSaving,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = Layout.minTouch),
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(stringResource(R.string.pair_cancel))
+                            TextButton(
+                                onClick = onBack,
+                                enabled = !state.isSaving,
+                                modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                            ) {
+                                Text(stringResource(R.string.pair_cancel))
+                            }
                         }
                     }
+                }
                 }
             }
         }
