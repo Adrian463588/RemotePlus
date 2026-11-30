@@ -230,4 +230,17 @@ class RoomDeviceRepository(
             }
         }
     }
+
+    companion object {
+        fun open(context: android.content.Context): RoomDeviceRepository {
+            val db = RemotePlusDatabase.getInstance(context.applicationContext)
+            return RoomDeviceRepository(
+                dao = db.pairedDeviceDao(),
+                customProfileDao = db.customProfileDao(),
+                desiredStateDao = db.desiredStateDao(),
+                commandReceiptDao = db.commandReceiptDao(),
+                modelMetadataDao = db.modelMetadataDao(),
+            )
+        }
+    }
 }

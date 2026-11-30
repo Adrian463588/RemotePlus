@@ -41,7 +41,7 @@ class MiRemoteParityAndroidTest {
     val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun packagedRustJniEncodesAll9AcProtocolsAndDecodesAll48UniversalIrProfiles() {
+    fun packagedRustJniEncodesAll9AcProtocolsAndDecodesAll172UniversalIrProfiles() {
         for (proto in AcProtocol.entries) {
             val state = DesiredAcState(
                 deviceId = 1L,
@@ -62,7 +62,7 @@ class MiRemoteParityAndroidTest {
         }
 
         val catalog = UniversalDeviceCatalog(compose.activity)
-        assertEquals(48, catalog.irEntriesForCategory().size)
+        assertEquals(172, catalog.irEntriesForCategory().size)
         for (entry in catalog.irEntriesForCategory()) {
             val loaded = catalog.loadIrProfile(entry.id)
             assertTrue("Expected Ready for ${entry.id}, got $loaded", loaded is TvProfileLoadResult.Ready)

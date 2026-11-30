@@ -348,8 +348,11 @@ data class CommandReceipt(
 sealed interface LocalModelStatus {
     data object NotImported : LocalModelStatus
     data class Importing(val bytesCopied: Long, val totalBytes: Long?) : LocalModelStatus
+    data class Downloading(val progress: ModelDownloadProgress) : LocalModelStatus
+    data class Paused(val progress: ModelDownloadProgress) : LocalModelStatus
+    data class Verifying(val progress: ModelDownloadProgress) : LocalModelStatus
     data class Ready(val metadata: ModelMetadata) : LocalModelStatus
-    data class Error(val message: String) : LocalModelStatus
+    data class Error(val message: String, val canRetry: Boolean = false) : LocalModelStatus
 }
 
 data class ModelMetadata(

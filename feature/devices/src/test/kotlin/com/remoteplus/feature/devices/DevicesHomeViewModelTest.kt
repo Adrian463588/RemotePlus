@@ -95,4 +95,41 @@ class DevicesHomeViewModelTest {
 
         collector.cancel()
     }
+
+    @Test
+    fun onDeviceSavedResetsStaleFiltersSoNewDeviceShowsImmediately() = runTest(dispatcher) {
+        val repo = FakeDeviceRepository()
+        val oldTv = PairedDevice(1L, "p1", "tv-sony-bravia", "Sony", "Bravia", "Living TV", "Living Room", 1L, isFavorite = true)
+        repo.saved.value = listOf(oldTv)
+
+        val vm = DevicesHomeViewModel(
+            detectInfrared = { IrCapabilities.Ready(listOf(CarrierRange(30_000, 56_000))) },
+            checkNativeBridge = { NativeBridgeStatus.Ready(1) },
+            repository = repo,
+            infraredWorker = dispatcher,
+            nativeWorker = dispatcher,
+        )
+        val collector = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        vm.selectHomeTab(HomeTab.FAVORITES)
+        vm.onSelectRoom("Living Room")
+        vm.onSearchQueryChange("Sony")
+        runCurrent()
+        assertEquals(listOf(oldTv), vm.uiState.value.filteredDevices)
+
+        val newAc = PairedDevice(2L, "p2", "ac-lg-standard-28", "LG", "Split AC", "LG Bedroom", "Bedroom", 2L, isFavorite = false)
+        repo.saved.value = listOf(oldTv, newAc)
+        runCurrent()
+        assertEquals(listOf(oldTv), vm.uiState.value.filteredDevices)
+
+        vm.onDeviceSaved()
+        runCurrent()
+        assertEquals(HomeTab.ALL, vm.uiState.value.selectedHomeTab)
+        assertNull(vm.uiState.value.selectedRoom)
+        assertEquals("", vm.uiState.value.searchQuery)
+        assertEquals(listOf(oldTv, newAc), vm.uiState.value.filteredDevices)
+
+        collector.cancel()
+    }
 }

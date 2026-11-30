@@ -46,6 +46,11 @@ class Sprint04ContinuationAndroidTest {
 
     @Test
     fun manualIrLabFourStepDiscoveryGlobalSearchAndSequenceBuilderWorkEndToEnd() {
+        compose.waitForIdle()
+        if (compose.onAllNodesWithText("Use App-Private Storage").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText("Use App-Private Storage").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Settings").fetchSemanticsNodes().isNotEmpty() }
+        }
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Open Manual IR Lab").performScrollTo().performClick()
         compose.onNodeWithText("Manual IR Lab").assertIsDisplayed()

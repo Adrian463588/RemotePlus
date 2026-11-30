@@ -36,6 +36,11 @@ class TuyaParityAndroidTest {
             PackageManager.PERMISSION_DENIED,
             ContextCompat.checkSelfPermission(compose.activity, android.Manifest.permission.RECORD_AUDIO),
         )
+        compose.waitForIdle()
+        if (compose.onAllNodesWithText("Use App-Private Storage").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText("Use App-Private Storage").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Favorites").fetchSemanticsNodes().isNotEmpty() }
+        }
 
         // 1. Home dashboard tabs, honest Indoor Environment empty state, Local AI bar, and 5-item + Add menu
         compose.onNodeWithText("Favorites").assertIsDisplayed()

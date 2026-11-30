@@ -102,10 +102,11 @@ class AddDeviceViewModelTest {
         )
         assertEquals(18, DeviceCategory.entries.count { it.supportsIrCatalog })
         vm.onSelectCategory(DeviceCategory.TV)
-        assertTrue(vm.uiState.value.brands.any { it.brand == "LG" && it.profileCount == 2 })
+        assertTrue(vm.uiState.value.brands.any { it.brand == "LG" && it.profileCount >= 5 })
 
         vm.onSelectBrand("LG")
-        assertEquals(2, vm.uiState.value.entries.size)
+        assertTrue(vm.uiState.value.entries.size >= 5)
+        assertEquals("tv-lg-32lf650v", vm.uiState.value.entries.first().id)
         assertTrue(vm.uiState.value.entries.all { it.brand == "LG" })
 
         vm.onSelectCategory(DeviceCategory.AC)

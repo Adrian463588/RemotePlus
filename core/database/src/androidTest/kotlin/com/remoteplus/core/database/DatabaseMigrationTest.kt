@@ -207,4 +207,30 @@ class DatabaseMigrationTest {
         }
         migrated.close()
     }
+
+    @Test
+    fun migrate5To6CreatesAiSessionsAndMessagesTables() {
+        val dbName = "migration-test-5-to-6.db"
+        helper.createDatabase(dbName, 5).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO paired_devices (pairing_id, profile_id, brand, model, name, room, created_at_epoch_ms, category, is_favorite, protocol_label)
+                VALUES ('pair-ac-v5', 'ac-lg-standard-28', 'LG', 'Split AC', 'LG Bedroom', 'Bedroom', 1700000000050, 'AC', 1, 'LG28')
+                """.trimIndent(),
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(dbName, 6, true, RemotePlusDatabase.MIGRATION_5_6)
+        migrated.execSQL(
+            "INSERT INTO ai_sessions (id, title, created_at_epoch_ms, updated_at_epoch_ms) VALUES (1, 'Default', 100, 200)",
+        )
+        migrated.execSQL(
+            "INSERT INTO ai_messages (session_id, from_user, text, tool_results_json, origin_prompt, timestamp_epoch_ms) VALUES (1, 1, 'Turn on LG Bedroom', '[]', '', 150)",
+        )
+        migrated.query("SELECT text FROM ai_messages WHERE session_id = 1").use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals("Turn on LG Bedroom", c.getString(0))
+        }
+        migrated.close()
+    }
 }

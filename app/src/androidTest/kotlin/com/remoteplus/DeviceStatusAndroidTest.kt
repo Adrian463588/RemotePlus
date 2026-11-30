@@ -41,6 +41,7 @@ class DeviceStatusAndroidTest {
     @Test
     fun actualNoEmitterDeviceShowsLocalStatusAndCanCheckAgain() {
         assumeFalse(compose.activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CONSUMER_IR))
+        dismissStorageOnboardingIfShown()
         val noEmitter = compose.activity.getString(R.string.ir_absent)
         val checkAgain = compose.activity.getString(R.string.refresh)
         val nativeReady = compose.activity.getString(R.string.engine_ready, 1)
@@ -69,6 +70,7 @@ class DeviceStatusAndroidTest {
     fun actualIrDeviceShowsPlatformCarrierRanges() {
         val activity = compose.activity
         assumeTrue(activity.packageManager.hasSystemFeature(PackageManager.FEATURE_CONSUMER_IR))
+        dismissStorageOnboardingIfShown()
         val manager = checkNotNull(activity.getSystemService(ConsumerIrManager::class.java))
         assertTrue("Android advertises IR but reports no emitter", manager.hasIrEmitter())
         val ranges = checkNotNull(manager.carrierFrequencies)
@@ -139,6 +141,16 @@ class DeviceStatusAndroidTest {
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(compose.activity.getString(R.string.refresh)).performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, buttonClicks) }
+    }
+
+    private fun dismissStorageOnboardingIfShown() {
+        compose.waitForIdle()
+        if (compose.onAllNodesWithText("Use App-Private Storage").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText("Use App-Private Storage").performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Use App-Private Storage").fetchSemanticsNodes().isEmpty()
+            }
+        }
     }
 
     private fun awaitText(label: String) {

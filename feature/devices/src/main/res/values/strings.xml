@@ -33,7 +33,7 @@
 
     <string name="devices_saved_heading">Saved devices</string>
     <string name="devices_search_hint">Search saved devices or rooms</string>
-    <string name="devices_filter_all">All</string>
+    <string name="devices_filter_all">All rooms</string>
     <string name="devices_add_tv">Add device</string>
     <string name="devices_open_remote">Open remote</string>
     <string name="devices_remove">Remove</string>

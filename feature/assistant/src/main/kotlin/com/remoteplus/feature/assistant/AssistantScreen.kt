@@ -1,48 +1,52 @@
 package com.remoteplus.feature.assistant
 
 import android.Manifest
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
+import android.content.res.Configuration
+import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -54,26 +58,40 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.remoteplus.core.ai.SafModelManager
+import com.remoteplus.core.ai.LocalModelSpec
 import com.remoteplus.core.ai.ToolExecutionResult
+import com.remoteplus.core.designsystem.PermissionUiState
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
+import com.remoteplus.core.designsystem.RemotePlusTheme
 import com.remoteplus.core.designsystem.RobotSketch
+import com.remoteplus.core.designsystem.TabularNumeralStyle
+import com.remoteplus.core.designsystem.rememberPermissionController
+import com.remoteplus.core.designsystem.rememberSafeLauncher
 import com.remoteplus.core.model.AppLanguage
 import com.remoteplus.core.model.LocalModelStatus
 import com.remoteplus.core.speech.SpeechState
+import java.util.Locale
 
 @Composable
 fun AssistantRoute(
@@ -81,25 +99,30 @@ fun AssistantRoute(
     onNavigateRoute: (String) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-
-    val modelPickerLauncher = rememberLauncherForActivityResult(
+    val launchModelPicker = rememberSafeLauncher(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) viewModel.onImportModelUri(uri)
     }
 
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            viewModel.onStartVoiceCapture()
-        } else {
-            val activity = context.findActivity()
-            val canAskAgain = activity != null &&
-                ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)
-            viewModel.onMicPermissionDenied(permanentlyBlocked = !canAskAgain)
-        }
+    val micController = rememberPermissionController(
+        permission = Manifest.permission.RECORD_AUDIO,
+        onGranted = { viewModel.onStartVoiceCapture() },
+        onDenied = { permState ->
+            viewModel.onMicPermissionDenied(
+                permanentlyBlocked = permState == PermissionUiState.PERMANENTLY_DENIED,
+            )
+        },
+    )
+
+    val notificationController = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        rememberPermissionController(
+            permission = Manifest.permission.POST_NOTIFICATIONS,
+            onGranted = { viewModel.startDownloadModel() },
+            onDenied = { viewModel.startDownloadModel() },
+        )
+    } else {
+        null
     }
 
     AssistantScreen(
@@ -112,41 +135,33 @@ fun AssistantRoute(
             viewModel.sendPrompt(chipText)
         },
         onSelectLanguage = viewModel::onSelectSpeechLanguage,
-        onPickModel = { modelPickerLauncher.launch(arrayOf("*/*")) },
-        onOpenHuggingFace = {
-            runCatching {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse(SafModelManager.HUGGING_FACE_MODEL_URL))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            }
-        },
+        onPickModel = { launchModelPicker(arrayOf("*/*")) },
+        onRemoveModel = viewModel::onRemoveModel,
         onVoiceTap = {
             if (state.speechState is SpeechState.Listening) {
                 viewModel.onStopVoiceCapture()
             } else {
-                val granted = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.RECORD_AUDIO,
-                ) == PackageManager.PERMISSION_GRANTED
-                if (granted) {
-                    viewModel.onStartVoiceCapture()
-                } else {
-                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                }
+                micController.request()
             }
         },
-        onOpenAppSettings = {
-            val intent = Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", context.packageName, null),
-            )
-            runCatching { context.startActivity(intent) }
-        },
+        onOpenAppSettings = micController.openSettings,
         onClearSession = viewModel::clearSession,
         onCancelGeneration = viewModel::cancelGeneration,
         onSelectDisambiguation = viewModel::selectDisambiguationOption,
         onNavigateRoute = onNavigateRoute,
+        onDownloadModel = {
+            if (notificationController != null && notificationController.state != PermissionUiState.GRANTED) {
+                notificationController.request()
+            } else {
+                viewModel.startDownloadModel()
+            }
+        },
+        onPauseDownload = viewModel::pauseDownloadModel,
+        onResumeDownload = viewModel::resumeDownloadModel,
+        onCancelDownload = viewModel::cancelDownloadModel,
+        onRetryDownload = viewModel::retryDownloadModel,
+        onNewChat = viewModel::newChat,
+        onRegenerateLast = viewModel::regenerateLast,
     )
 }
 
@@ -159,19 +174,38 @@ fun AssistantScreen(
     onApproveProposal: (String, String) -> Unit = { _, _ -> },
     onQuickChipClick: (String) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
-    onPickModel: () -> Unit,
-    onOpenHuggingFace: () -> Unit,
+    onPickModel: () -> Unit = {},
+    onOpenHuggingFace: (() -> Unit)? = null,
+    onRemoveModel: () -> Unit = {},
     onVoiceTap: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onClearSession: () -> Unit = {},
     onCancelGeneration: () -> Unit = {},
     onSelectDisambiguation: (String, String) -> Unit = { _, _ -> },
     onNavigateRoute: (String) -> Unit = {},
+    onDownloadModel: () -> Unit = {},
+    onPauseDownload: () -> Unit = {},
+    onResumeDownload: () -> Unit = {},
+    onCancelDownload: () -> Unit = {},
+    onRetryDownload: () -> Unit = {},
+    onNewChat: () -> Unit = {},
+    onRegenerateLast: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    val uriHandler = LocalUriHandler.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val listState = rememberLazyListState()
+    val modelReady = state.modelStatus is LocalModelStatus.Ready
 
-    Scaffold(contentWindowInsets = WindowInsets.systemBars) { insets ->
+    LaunchedEffect(state.messages.size) {
+        if (state.messages.isNotEmpty()) {
+            listState.animateScrollToItem(state.messages.lastIndex)
+        }
+    }
+
+    Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0)) { insets ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -182,178 +216,373 @@ fun AssistantScreen(
             Column(
                 modifier = Modifier
                     .widthIn(max = Layout.maxContentWidth)
-                    .fillMaxSize(),
+                    .fillMaxSize()
+                    .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                verticalArrangement = Arrangement.spacedBy(Layout.space8),
             ) {
-                // Compact Top Bar
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Layout.screenPadding, vertical = Layout.space10),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Layout.space12),
                 ) {
-                    RobotSketch(modifier = Modifier.size(38.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.assistant_title),
-                            style = typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        Text(
-                            text = stringResource(R.string.assistant_subtitle),
-                            style = typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Layout.space12),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        RobotSketch(modifier = Modifier.size(34.dp))
+                        Column {
+                            Text(
+                                text = stringResource(R.string.assistant_title),
+                                style = typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            AssistantModelStatusBadge(modelStatus = state.modelStatus)
+                        }
                     }
-                    if (state.messages.isNotEmpty() || state.isGenerating) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Layout.space4)) {
                         IconButton(
-                            onClick = onClearSession,
-                            modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                            onClick = onNewChat,
+                            enabled = !state.isGenerating,
+                            modifier = Modifier.size(Layout.minTouch),
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.DeleteSweep,
-                                contentDescription = stringResource(R.string.assistant_clear_session),
+                                imageVector = Icons.Outlined.AddComment,
+                                contentDescription = stringResource(R.string.assistant_new_chat),
                             )
                         }
-                    }
-                }
-                HorizontalDivider(color = colors.outlineVariant)
-
-                // Scrollable Chat & Disclosure Area
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = Layout.screenPadding, vertical = Layout.space12),
-                    verticalArrangement = Arrangement.spacedBy(Layout.space12),
-                ) {
-                    when (val model = state.modelStatus) {
-                        is LocalModelStatus.NotImported -> {
-                            ModelDisclosureCard(
-                                title = stringResource(R.string.assistant_model_absent_title),
-                                detail = stringResource(R.string.assistant_hf_disclosure),
-                                onPickModel = onPickModel,
-                                onOpenHuggingFace = onOpenHuggingFace,
-                            )
-                        }
-                        is LocalModelStatus.Importing -> {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.medium,
-                                color = colors.secondaryContainer,
+                        if (state.messages.isNotEmpty()) {
+                            IconButton(
+                                onClick = onClearSession,
+                                enabled = !state.isGenerating,
+                                modifier = Modifier.size(Layout.minTouch),
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(Layout.space12),
-                                    verticalArrangement = Arrangement.spacedBy(Layout.space8),
-                                ) {
-                                    Text("Importing model via SAF…", fontWeight = FontWeight.Bold)
-                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                }
-                            }
-                        }
-                        is LocalModelStatus.Error -> {
-                            ReceiptBanner(
-                                title = stringResource(R.string.assistant_model_absent_title),
-                                detail = model.message,
-                                isPositive = false,
-                            )
-                            OutlinedButton(
-                                onClick = onPickModel,
-                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                            ) {
-                                Text(stringResource(R.string.assistant_select_model))
-                            }
-                        }
-                        is LocalModelStatus.Ready -> {
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = colors.primaryContainer,
-                                contentColor = colors.onPrimaryContainer,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.assistant_model_ready, model.metadata.fileName),
-                                    style = typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space8),
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteSweep,
+                                    contentDescription = stringResource(R.string.assistant_clear_session),
                                 )
                             }
                         }
                     }
+                }
 
-                    if (state.showMicRationale) {
-                        ReceiptBanner(
-                            title = stringResource(R.string.assistant_speak),
-                            detail = stringResource(R.string.assistant_mic_rationale),
-                            isPositive = false,
-                        )
-                        if (state.micPermanentlyDenied) {
-                            TextButton(
-                                onClick = onOpenAppSettings,
-                                modifier = Modifier.heightIn(min = Layout.minTouch),
+                when (val status = state.modelStatus) {
+                    LocalModelStatus.NotImported, is LocalModelStatus.Error -> {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large,
+                            color = colors.surface,
+                            border = BorderStroke(1.25.dp, colors.outline),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(Layout.space16),
+                                verticalArrangement = Arrangement.spacedBy(Layout.space8),
                             ) {
-                                Text(stringResource(R.string.assistant_open_settings))
+                                Text(
+                                    text = stringResource(R.string.assistant_model_absent_title),
+                                    style = typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = if (status is LocalModelStatus.Error) {
+                                        status.message
+                                    } else {
+                                        stringResource(R.string.assistant_hf_disclosure)
+                                    },
+                                    style = typography.bodyMedium,
+                                    color = if (status is LocalModelStatus.Error) colors.error else colors.onSurfaceVariant,
+                                )
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                    verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            if (status is LocalModelStatus.Error && status.canRetry) {
+                                                onRetryDownload()
+                                            } else {
+                                                onDownloadModel()
+                                            }
+                                        },
+                                        modifier = Modifier.heightIn(min = Layout.minTouch),
+                                    ) {
+                                        Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.size(Layout.space8))
+                                        Text(
+                                            text = if (status is LocalModelStatus.Error && status.canRetry) {
+                                                stringResource(R.string.assistant_retry_download)
+                                            } else {
+                                                stringResource(R.string.assistant_download_model)
+                                            },
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            if (onOpenHuggingFace != null) {
+                                                onOpenHuggingFace()
+                                            } else {
+                                                runCatching { uriHandler.openUri(LocalModelSpec.GEMMA_4_E2B_IT.repoWebUrl) }
+                                            }
+                                        },
+                                        modifier = Modifier.heightIn(min = Layout.minTouch),
+                                    ) {
+                                        Text(stringResource(R.string.assistant_open_hf), maxLines = 1)
+                                    }
+                                }
                             }
                         }
                     }
 
-                    state.bannerError?.let { errorMsg ->
-                        ReceiptBanner(
-                            title = stringResource(R.string.assistant_title),
-                            detail = errorMsg,
-                            isPositive = false,
-                        )
-                    }
-
-                    Text(
-                        text = stringResource(R.string.assistant_suggested_actions),
-                        style = typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onSurfaceVariant,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
-                    ) {
-                        val fallback1 = stringResource(R.string.assistant_chip_1)
-                        val fallback2 = stringResource(R.string.assistant_chip_2)
-                        val fallback3 = stringResource(R.string.assistant_chip_3)
-                        val chips = state.suggestedPrompts.ifEmpty { listOf(fallback1, fallback2, fallback3) }
-                        chips.forEach { promptText ->
-                            AssistChip(
-                                onClick = { onQuickChipClick(promptText) },
-                                label = { Text(promptText) },
-                            )
+                    is LocalModelStatus.Downloading, is LocalModelStatus.Paused, is LocalModelStatus.Verifying -> {
+                        val progress = when (status) {
+                            is LocalModelStatus.Downloading -> status.progress
+                            is LocalModelStatus.Paused -> status.progress
+                            is LocalModelStatus.Verifying -> status.progress
+                        }
+                        val pct = (progress.fraction * 100f).toInt().coerceIn(0, 100)
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large,
+                            color = colors.surfaceVariant,
+                            border = BorderStroke(1.dp, colors.outline),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(Layout.space16),
+                                verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = when (status) {
+                                            is LocalModelStatus.Verifying -> "Verifying SHA-256…"
+                                            is LocalModelStatus.Paused -> "Download paused"
+                                            else -> "Downloading Gemma 4 E2B IT"
+                                        },
+                                        style = typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = "$pct%",
+                                        style = TabularNumeralStyle,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                if (status is LocalModelStatus.Verifying) {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                } else {
+                                    LinearProgressIndicator(
+                                        progress = { progress.fraction },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                val mbDone = formatMb(progress.bytesDownloaded)
+                                val mbTotal = formatMb(progress.totalBytes)
+                                val speedStr = if (progress.bytesPerSecond > 0L) " · ${formatSpeed(progress.bytesPerSecond)}" else ""
+                                val etaStr = if (progress.etaSeconds > 0L) " · ${formatEta(progress.etaSeconds)}" else ""
+                                Text(
+                                    text = "$mbDone / $mbTotal MB$speedStr$etaStr",
+                                    style = TabularNumeralStyle.copy(color = colors.onSurfaceVariant),
+                                )
+                                if (status !is LocalModelStatus.Verifying) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+                                        if (status is LocalModelStatus.Downloading) {
+                                            OutlinedButton(
+                                                onClick = onPauseDownload,
+                                                modifier = Modifier.weight(1f).heightIn(min = Layout.minTouch),
+                                            ) {
+                                                Icon(Icons.Outlined.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.size(Layout.space4))
+                                                Text(stringResource(R.string.assistant_pause_download))
+                                            }
+                                        } else {
+                                            Button(
+                                                onClick = onResumeDownload,
+                                                modifier = Modifier.weight(1f).heightIn(min = Layout.minTouch),
+                                            ) {
+                                                Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.size(Layout.space4))
+                                                Text(stringResource(R.string.assistant_resume_download))
+                                            }
+                                        }
+                                        TextButton(
+                                            onClick = onCancelDownload,
+                                            modifier = Modifier.heightIn(min = Layout.minTouch),
+                                        ) {
+                                            Text("Cancel")
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
+                    is LocalModelStatus.Importing -> {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large,
+                            color = colors.surfaceVariant,
+                            border = BorderStroke(1.dp, colors.outline),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(Layout.space16),
+                                verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                            ) {
+                                Text("Importing local model…", style = typography.titleSmall, fontWeight = FontWeight.Bold)
+                                val frac = status.totalBytes?.takeIf { it > 0L }?.let {
+                                    (status.bytesCopied.toFloat() / it.toFloat()).coerceIn(0f, 1f)
+                                }
+                                if (frac != null) {
+                                    LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth())
+                                } else {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                        }
+                    }
+
+                    is LocalModelStatus.Ready -> Unit
+                }
+
+                if (state.showMicRationale) {
+                    ReceiptBanner(
+                        title = stringResource(R.string.assistant_speak),
+                        detail = stringResource(R.string.assistant_mic_rationale),
+                        isPositive = false,
+                    )
+                    if (state.micPermanentlyDenied) {
+                        OutlinedButton(
+                            onClick = onOpenAppSettings,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
+                        ) {
+                            Text(stringResource(R.string.assistant_open_settings))
+                        }
+                    }
+                }
+
+                state.bannerError?.let { errorMsg ->
+                    ReceiptBanner(
+                        title = stringResource(R.string.assistant_title),
+                        detail = errorMsg,
+                        isPositive = false,
+                    )
+                }
+
+                val promptChips = state.suggestedPrompts.ifEmpty {
+                    listOf(
+                        stringResource(R.string.assistant_chip_1),
+                        stringResource(R.string.assistant_chip_2),
+                        stringResource(R.string.assistant_chip_3),
+                    )
+                }.take(3)
+
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                    contentPadding = PaddingValues(vertical = Layout.space4),
+                ) {
                     if (state.messages.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.assistant_empty_chat),
-                            style = typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(Layout.space10)) {
-                            state.messages.forEach { msg ->
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = if (msg.fromUser) colors.primaryContainer.copy(alpha = 0.72f) else colors.surface,
-                                    border = if (msg.fromUser) null else BorderStroke(1.dp, colors.outlineVariant),
+                        item {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.medium,
+                                color = colors.surfaceVariant,
+                                border = BorderStroke(1.dp, colors.outlineVariant),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(Layout.space16),
+                                    verticalArrangement = Arrangement.spacedBy(Layout.space12),
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(Layout.space12),
-                                        verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                                    Text(
+                                        text = stringResource(R.string.assistant_empty_chat),
+                                        style = typography.bodyMedium,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.assistant_suggested_actions),
+                                        style = typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                    ) {
+                                        promptChips.forEach { promptText ->
+                                            AssistChip(
+                                                onClick = { onQuickChipClick(promptText) },
+                                                enabled = modelReady && !state.isGenerating,
+                                                label = { Text(promptText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        itemsIndexed(state.messages, key = { idx, m -> "${m.id}-$idx" }) { _, msg ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = if (msg.fromUser) Alignment.End else Alignment.Start,
+                                verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(
+                                        topStart = 18.dp,
+                                        topEnd = 18.dp,
+                                        bottomStart = if (msg.fromUser) 18.dp else 4.dp,
+                                        bottomEnd = if (msg.fromUser) 4.dp else 18.dp,
+                                    ),
+                                    color = if (msg.fromUser) colors.primaryContainer else colors.surface,
+                                    border = if (msg.fromUser) null else BorderStroke(1.dp, colors.outlineVariant),
+                                    modifier = Modifier.widthIn(max = 520.dp),
+                                ) {
+                                    Text(
+                                        text = if (msg.isStreaming && msg.text.isBlank()) "Thinking…" else if (msg.isStreaming) "${msg.text}▍" else msg.text,
+                                        style = typography.bodyMedium,
+                                        color = if (msg.fromUser) colors.onPrimaryContainer else colors.onSurface,
+                                        modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space12),
+                                    )
+                                }
+
+                                if (msg.toolResults.isNotEmpty()) {
+                                    val hasInteractive = msg.toolResults.any {
+                                        it.disambiguationOptions.isNotEmpty() ||
+                                            (it.proposalJson != null && it.status == "CONFIRMATION_REQUIRED") ||
+                                            it.navigationRoute != null
+                                    }
+                                    var expanded by remember(msg.id, hasInteractive) { mutableStateOf(hasInteractive) }
+                                    TextButton(
+                                        onClick = { expanded = !expanded },
+                                        contentPadding = PaddingValues(horizontal = Layout.space8, vertical = 2.dp),
                                     ) {
                                         Text(
-                                            text = if (msg.fromUser) "You" else "Gemma 4 E2B IT",
+                                            text = if (msg.toolResults.size == 1) {
+                                                msg.toolResults.first().deviceName?.takeIf { it.isNotBlank() }
+                                                    ?: msg.toolResults.first().proposalTitle?.takeIf { it.isNotBlank() }
+                                                    ?: "Device action"
+                                            } else {
+                                                "Executed ${msg.toolResults.size} device actions"
+                                            },
                                             style = typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (msg.fromUser) colors.primary else colors.onSurfaceVariant,
                                         )
-                                        Text(text = msg.text, style = typography.bodyLarge)
+                                        Icon(
+                                            imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                    if (expanded) {
                                         msg.toolResults.forEachIndexed { idx, tool ->
                                             val propKey = "${msg.id}-$idx"
                                             val propJson = tool.proposalJson
@@ -373,130 +602,190 @@ fun AssistantScreen(
                             }
                         }
                     }
-
-                    if (state.isGenerating) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                        ) {
-                            LinearProgressIndicator(modifier = Modifier.weight(1f))
-                            OutlinedButton(
-                                onClick = onCancelGeneration,
-                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                            ) {
-                                Text(stringResource(R.string.assistant_cancel_generation))
-                            }
-                        }
-                    }
-
-                    when (val speech = state.speechState) {
-                        is SpeechState.Listening -> {
-                            ReceiptBanner(
-                                title = "Listening (${speech.language.displayLabel})…",
-                                detail = speech.partialTranscript.ifBlank { "Speak now…" },
-                                isPositive = true,
-                            )
-                        }
-                        is SpeechState.Error -> {
-                            ReceiptBanner(
-                                title = "Voice (${speech.reason.name})",
-                                detail = speech.detail,
-                                isPositive = false,
-                            )
-                        }
-                        else -> Unit
-                    }
-
-                    Text(
-                        text = stringResource(R.string.assistant_unverified_footer),
-                        style = typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
                 }
 
-                // Pinned Bottom Composer Dock (always visible above NavBar & keyboard)
-                HorizontalDivider(color = colors.outlineVariant)
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = colors.surface,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
-                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
-                    ) {
+                val showFollowUpSuggestions = state.messages.isNotEmpty() && state.suggestedPrompts.isNotEmpty() && state.messages.size <= 2
+                val showRegenerate = !state.isGenerating && state.messages.any { !it.fromUser && !it.isStreaming } && modelReady
+                if (showFollowUpSuggestions) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
-                                AppLanguage.entries.forEach { lang ->
-                                    FilterChip(
-                                        selected = state.speechLanguage == lang,
-                                        onClick = { onSelectLanguage(lang) },
-                                        label = { Text(lang.tag.uppercase()) },
-                                    )
-                                }
-                            }
                             Text(
-                                text = "Offline · Local only",
-                                style = typography.labelSmall,
+                                text = stringResource(R.string.assistant_suggested_actions),
+                                style = typography.labelMedium,
                                 color = colors.onSurfaceVariant,
                             )
+                            if (showRegenerate) {
+                                TextButton(
+                                    onClick = onRegenerateLast,
+                                    contentPadding = PaddingValues(horizontal = Layout.space8, vertical = 2.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.size(Layout.space4))
+                                    Text(stringResource(R.string.assistant_regenerate))
+                                }
+                            }
                         }
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val isListening = state.speechState is SpeechState.Listening
-                            OutlinedButton(
-                                onClick = onVoiceTap,
-                                shape = MaterialTheme.shapes.medium,
-                                colors = if (isListening) {
-                                    ButtonDefaults.outlinedButtonColors(
-                                        containerColor = colors.primaryContainer,
-                                        contentColor = colors.primary,
-                                    )
-                                } else {
-                                    ButtonDefaults.outlinedButtonColors()
-                                },
-                                contentPadding = PaddingValues(Layout.space8),
-                                modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                            ) {
-                                Icon(
-                                    imageVector = if (isListening) Icons.Filled.Stop else Icons.Filled.Mic,
-                                    contentDescription = if (isListening) stringResource(R.string.assistant_stop) else stringResource(R.string.assistant_speak),
+                            promptChips.forEach { promptText ->
+                                AssistChip(
+                                    onClick = { onQuickChipClick(promptText) },
+                                    enabled = modelReady && !state.isGenerating,
+                                    label = { Text(promptText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
                                 )
                             }
-                            OutlinedTextField(
-                                value = state.inputDraft,
-                                onValueChange = onDraftChange,
-                                modifier = Modifier.weight(1f),
-                                singleLine = true,
-                                label = { Text(stringResource(R.string.assistant_prompt_hint)) },
+                        }
+                    }
+                } else if (showRegenerate) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(
+                            onClick = onRegenerateLast,
+                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                        ) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.size(Layout.space4))
+                            Text(stringResource(R.string.assistant_regenerate))
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = state.speechLanguage == AppLanguage.ENGLISH,
+                        onClick = { onSelectLanguage(AppLanguage.ENGLISH) },
+                        label = { Text("EN") },
+                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                    )
+                    FilterChip(
+                        selected = state.speechLanguage == AppLanguage.INDONESIAN,
+                        onClick = { onSelectLanguage(AppLanguage.INDONESIAN) },
+                        label = { Text("IN") },
+                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                    )
+                    if (state.speechState is SpeechState.Listening) {
+                        Text(
+                            text = state.speechState.partialTranscript.ifBlank { "Listening…" },
+                            style = typography.labelMedium,
+                            color = colors.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.assistant_unverified_footer),
+                            style = typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.End,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = onVoiceTap,
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(Layout.minTouch),
+                    ) {
+                        Icon(
+                            imageVector = if (state.speechState is SpeechState.Listening) Icons.Outlined.Stop else Icons.Outlined.Mic,
+                            contentDescription = stringResource(
+                                if (state.speechState is SpeechState.Listening) R.string.assistant_stop else R.string.assistant_speak,
+                            ),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = state.inputDraft,
+                        onValueChange = onDraftChange,
+                        placeholder = { Text(stringResource(R.string.assistant_prompt_hint)) },
+                        singleLine = true,
+                        enabled = modelReady && !state.isGenerating,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(
+                            onSend = {
+                                if (modelReady && !state.isGenerating && state.inputDraft.isNotBlank()) {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                    onSendPrompt()
+                                }
+                            },
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state.isGenerating) {
+                        OutlinedButton(
+                            onClick = onCancelGeneration,
+                            modifier = Modifier.heightIn(min = Layout.minTouch),
+                        ) {
+                            Icon(Icons.Outlined.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(Layout.space4))
+                            Text(stringResource(R.string.assistant_cancel_generation))
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                                onSendPrompt()
+                            },
+                            enabled = modelReady && state.inputDraft.isNotBlank(),
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.size(Layout.minTouch),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.Send,
+                                contentDescription = stringResource(R.string.assistant_send),
                             )
-                            Button(
-                                onClick = onSendPrompt,
-                                enabled = !state.isGenerating && state.inputDraft.isNotBlank(),
-                                shape = MaterialTheme.shapes.medium,
-                                contentPadding = PaddingValues(Layout.space8),
-                                modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Send,
-                                    contentDescription = stringResource(R.string.assistant_send),
-                                )
-                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun AssistantModelStatusBadge(modelStatus: LocalModelStatus) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val (label, tint) = when (modelStatus) {
+        is LocalModelStatus.Ready -> "● Ready · ${modelStatus.metadata.fileName}" to colors.primary
+        is LocalModelStatus.Downloading -> "Downloading ${(modelStatus.progress.fraction * 100).toInt()}%" to colors.primary
+        is LocalModelStatus.Paused -> "Paused ${(modelStatus.progress.fraction * 100).toInt()}%" to colors.onSurfaceVariant
+        is LocalModelStatus.Verifying -> "Verifying model…" to colors.primary
+        is LocalModelStatus.Importing -> "Importing model…" to colors.primary
+        is LocalModelStatus.Error -> "Model error" to colors.error
+        LocalModelStatus.NotImported -> "Model not ready" to colors.onSurfaceVariant
+    }
+    Text(
+        text = label,
+        style = typography.labelMedium,
+        color = tint,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -512,36 +801,36 @@ private fun ActionFeedbackCard(
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val isPositive = tool.status == "DISPATCHED" || tool.status == "OK"
-    val isWarn = tool.status == "CONFIRMATION_REQUIRED" || tool.status == "CLARIFICATION_REQUIRED" || tool.status == "DUPLICATE_SUPPRESSED"
     val subtitleText = when {
         tool.verifiedHardwareFeedback -> "State confirmed"
         tool.receiptStatus == "SENT_UNVERIFIED" -> "Sent (unverified — IR one-way)"
-        tool.receiptStatus == "ACKNOWLEDGED" -> "Command acknowledged"
-        tool.receiptStatus == "OFFLINE" -> "Offline / unreachable"
+        tool.status == "LOCAL_DISPATCHED" -> "Local IoT dispatched"
         tool.status == "LOCKED" -> "Blocked by Child Lock"
         tool.status == "CONFIRMATION_REQUIRED" -> "Confirmation needed"
         tool.status == "CLARIFICATION_REQUIRED" -> "Select matching device"
         tool.status == "DUPLICATE_SUPPRESSED" -> "Duplicate suppressed"
         isPositive -> "Completed locally"
-        else -> tool.status.replace('_', ' ')
+        else -> "Execution failed"
     }
-    val pillText = tool.statePill ?: when (tool.receiptStatus) {
-        "CONFIRMED" -> "OK"
-        "SENT_UNVERIFIED" -> "SENT"
-        "OFFLINE" -> "OFFLINE"
-        else -> null
+    val container = when {
+        tool.status == "LOCKED" || tool.status == "CONFIRMATION_REQUIRED" || tool.status == "CLARIFICATION_REQUIRED" || tool.status == "DUPLICATE_SUPPRESSED" ->
+            colors.tertiaryContainer
+        isPositive -> colors.primaryContainer
+        else -> colors.errorContainer
     }
-    val containerColor = when {
-        isPositive -> colors.surfaceVariant.copy(alpha = 0.65f)
-        isWarn -> colors.secondaryContainer.copy(alpha = 0.55f)
-        else -> colors.errorContainer.copy(alpha = 0.45f)
+    val onContainer = when {
+        tool.status == "LOCKED" || tool.status == "CONFIRMATION_REQUIRED" || tool.status == "CLARIFICATION_REQUIRED" || tool.status == "DUPLICATE_SUPPRESSED" ->
+            colors.onTertiaryContainer
+        isPositive -> colors.onPrimaryContainer
+        else -> colors.onErrorContainer
     }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp),
         shape = MaterialTheme.shapes.medium,
-        color = containerColor,
-        border = BorderStroke(1.dp, if (isPositive || isWarn) colors.outlineVariant else colors.error.copy(alpha = 0.5f)),
+        color = container,
+        contentColor = onContainer,
+        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(
             modifier = Modifier.padding(Layout.space12),
@@ -552,64 +841,43 @@ private fun ActionFeedbackCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                ) {
-                    Icon(
-                        imageVector = when {
-                            isPositive -> Icons.Outlined.CheckCircle
-                            isWarn -> Icons.Outlined.Info
-                            else -> Icons.Outlined.ErrorOutline
-                        },
-                        contentDescription = null,
-                        tint = when {
-                            isPositive -> colors.primary
-                            isWarn -> colors.secondary
-                            else -> colors.error
-                        },
-                        modifier = Modifier.size(20.dp),
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = tool.deviceName?.takeIf { it.isNotBlank() }
+                            ?: tool.proposalTitle?.takeIf { it.isNotBlank() }
+                            ?: "Assistant action",
+                        style = typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
                     )
-                    Column {
-                        Text(
-                            text = tool.deviceName ?: "Smart Home",
-                            style = typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = subtitleText,
-                            style = typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        text = subtitleText,
+                        style = typography.labelMedium,
+                    )
                 }
-                pillText?.let { pill ->
+                tool.statePill?.let { stateText ->
                     Surface(
                         shape = MaterialTheme.shapes.small,
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.outlineVariant),
+                        color = colors.surface.copy(alpha = 0.72f),
+                        contentColor = colors.onSurface,
                     ) {
                         Text(
-                            text = pill,
+                            text = stateText,
                             style = typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = Layout.space8, vertical = Layout.space4),
+                            modifier = Modifier.padding(horizontal = Layout.space8, vertical = 4.dp),
                         )
                     }
                 }
             }
-            HorizontalDivider(color = colors.outlineVariant)
             Text(
                 text = tool.message,
                 style = typography.bodySmall,
-                color = colors.onSurface,
             )
             if (tool.disambiguationOptions.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.assistant_choose_device),
                     style = typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(Layout.space8),
@@ -619,6 +887,7 @@ private fun ActionFeedbackCard(
                         AssistChip(
                             onClick = { onSelectDisambiguation(originPrompt, option) },
                             label = { Text(option) },
+                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
                         )
                     }
                 }
@@ -637,56 +906,47 @@ private fun ActionFeedbackCard(
                     onClick = { onNavigateRoute(route) },
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Layout.minTouch),
                 ) {
-                    Text(tool.navigationLabel ?: "Open Screen")
+                    Text("Open IR Lab")
                 }
             }
         }
     }
 }
 
+private fun formatMb(bytes: Long): String =
+    String.format(Locale.US, "%.1f", bytes.coerceAtLeast(0L).toDouble() / (1024.0 * 1024.0))
+
+private fun formatSpeed(bytesPerSec: Long): String =
+    if (bytesPerSec >= 1024L * 1024L) {
+        String.format(Locale.US, "%.1f MB/s", bytesPerSec.toDouble() / (1024.0 * 1024.0))
+    } else {
+        "${(bytesPerSec / 1024L).coerceAtLeast(1L)} KB/s"
+    }
+
+private fun formatEta(seconds: Long): String {
+    val mins = seconds / 60L
+    val rem = seconds % 60L
+    return if (mins > 0L) "${mins}m ${rem}s left" else "${rem}s left"
+}
+
+@Preview(showBackground = true)
+@Preview(uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
 @Composable
-private fun ModelDisclosureCard(
-    title: String,
-    detail: String,
-    onPickModel: () -> Unit,
-    onOpenHuggingFace: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier.padding(Layout.space16),
-            verticalArrangement = Arrangement.spacedBy(Layout.space12),
-        ) {
-            Text(text = title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(text = detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-            ) {
-                Button(
-                    onClick = onPickModel,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = Layout.minTouch),
-                ) {
-                    Text(stringResource(R.string.assistant_select_model))
-                }
-                OutlinedButton(
-                    onClick = onOpenHuggingFace,
-                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = Layout.minTouch),
-                ) {
-                    Text(stringResource(R.string.assistant_open_hf))
-                }
-            }
-        }
+private fun AssistantScreenPreview() {
+    RemotePlusTheme {
+        AssistantScreen(
+            state = AssistantUiState(
+                modelStatus = LocalModelStatus.NotImported,
+                suggestedPrompts = listOf("Set bedroom AC to 24°C Cool", "List all saved devices"),
+            ),
+            onDraftChange = {},
+            onSendPrompt = {},
+            onQuickChipClick = {},
+            onSelectLanguage = {},
+            onRemoveModel = {},
+            onVoiceTap = {},
+            onOpenAppSettings = {},
+            onClearSession = {},
+        )
     }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }

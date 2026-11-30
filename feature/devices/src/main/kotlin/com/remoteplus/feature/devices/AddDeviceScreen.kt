@@ -1,9 +1,7 @@
 package com.remoteplus.feature.devices
 
 import android.Manifest
-import android.content.pm.PackageManager
 import android.content.res.Configuration
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,15 +60,23 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.remoteplus.core.designsystem.CategorySketch
+import com.remoteplus.core.designsystem.PermissionUiState
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
 import com.remoteplus.core.designsystem.RemotePlusTheme
 import com.remoteplus.core.designsystem.RemoteTopBar
 import com.remoteplus.core.designsystem.SectionHeader
 import com.remoteplus.core.designsystem.SegmentedToggle
+import com.remoteplus.core.designsystem.hasCameraHardware
+import com.remoteplus.core.designsystem.isBluetoothEnabled
+import com.remoteplus.core.designsystem.isBluetoothHardwareAvailable
+import com.remoteplus.core.designsystem.rememberMultiPermissionController
+import com.remoteplus.core.designsystem.rememberPermissionController
+import com.remoteplus.core.designsystem.rememberSafeLauncher
+import com.remoteplus.core.designsystem.requiredBluetoothDiscoveryPermissions
+import com.remoteplus.core.designsystem.requiredWifiDiscoveryPermissions
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.DiscoveredLanDevice
 import com.remoteplus.core.model.TransportType
@@ -78,6 +85,7 @@ import com.remoteplus.core.model.TuyaDpsProfile
 import com.remoteplus.core.model.TuyaProtocolVersion
 import com.remoteplus.core.remote.BundledTvCatalog
 import com.remoteplus.core.remote.NativeAcCatalogEntry
+import kotlinx.coroutines.launch
 
 @Composable
 fun AddDeviceRoute(
@@ -88,12 +96,22 @@ fun AddDeviceRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val jsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    var pickerError by remember { mutableStateOf<String?>(null) }
+    val launchJsonPicker = rememberSafeLauncher(
+        contract = ActivityResultContracts.OpenDocument(),
+        onLaunchError = { pickerError = it },
+    ) { uri ->
+        if (uri == null) return@rememberSafeLauncher
         val raw = runCatching {
             context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-        }.getOrNull()
-        if (raw != null) viewModel.importCredentialsJson(raw)
+        }.getOrElse { err ->
+            pickerError = err.message ?: "Unable to read selected JSON file."
+            null
+        }
+        if (raw != null) {
+            pickerError = null
+            viewModel.importCredentialsJson(raw)
+        }
     }
 
     LaunchedEffect(viewModel) {
@@ -107,7 +125,11 @@ fun AddDeviceRoute(
         }
     }
     AddDeviceScreen(
-        state = state,
+        state = if (pickerError != null) {
+            state.copy(smartStatusBanner = pickerError, isSmartStatusPositive = false)
+        } else {
+            state
+        },
         onBack = onBack,
         onSearchQueryChange = viewModel::onSearchQueryChange,
         onSelectProfile = viewModel::selectProfile,
@@ -122,8 +144,14 @@ fun AddDeviceRoute(
         onUpdateManualDraft = viewModel::updateManualDraft,
         onSaveManualSmart = viewModel::saveManualSmartDevice,
         onApplyQrPayload = viewModel::applyQrPayload,
-        onPickImportJson = { jsonPicker.launch(arrayOf("application/json", "text/*")) },
-        onDismissBanner = viewModel::dismissBanner,
+        onPickImportJson = {
+            pickerError = null
+            launchJsonPicker(arrayOf("application/json", "text/*", "application/octet-stream"))
+        },
+        onDismissBanner = {
+            pickerError = null
+            viewModel.dismissBanner()
+        },
     )
 }
 
@@ -151,28 +179,91 @@ fun AddDeviceScreen(
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    var hasCameraPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                PackageManager.PERMISSION_GRANTED,
-        )
-    }
+
     var cameraScannerActive by remember { mutableStateOf(false) }
     var qrCameraError by remember { mutableStateOf<String?>(null) }
     var qrPayloadDraft by remember { mutableStateOf("") }
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        hasCameraPermission = granted
-        cameraScannerActive = granted
-        qrCameraError = if (granted) {
-            null
-        } else {
-            "Camera permission denied. Paste local QR JSON or remoteplus://pair?... URI manually below."
+    var wifiPermNotice by remember { mutableStateOf<String?>(null) }
+    var isScanningBle by remember { mutableStateOf(false) }
+    var bleStatusBanner by remember { mutableStateOf<String?>(null) }
+    var bleDevices by remember { mutableStateOf<List<DiscoveredBleDevice>>(emptyList()) }
+
+    val cameraController = rememberPermissionController(
+        permission = Manifest.permission.CAMERA,
+        hardwareAvailable = context.hasCameraHardware(),
+        onGranted = {
+            qrCameraError = null
+            cameraScannerActive = true
+        },
+        onDenied = { permState ->
+            cameraScannerActive = false
+            qrCameraError = when (permState) {
+                PermissionUiState.HARDWARE_UNAVAILABLE -> "Camera hardware unavailable on this device."
+                PermissionUiState.PERMANENTLY_DENIED -> "Camera permission permanently denied. Open App Settings or enter QR payload below."
+                else -> "Camera permission denied. Allow Camera access to scan QR codes or paste manually below."
+            }
+        },
+        onLaunchError = { err ->
+            cameraScannerActive = false
+            qrCameraError = err
+        },
+    )
+
+    val wifiController = rememberMultiPermissionController(
+        permissions = requiredWifiDiscoveryPermissions(),
+        onGranted = {
+            wifiPermNotice = null
+            onStartLanScan()
+        },
+        onDenied = { permState ->
+            wifiPermNotice = when (permState) {
+                PermissionUiState.PERMANENTLY_DENIED -> "Nearby Wi-Fi permission permanently denied. Open App Settings or run mDNS/UDP fallback."
+                else -> "Nearby Wi-Fi permission denied. You can retry or run mDNS/UDP local scan fallback."
+            }
+        },
+        onLaunchError = { wifiPermNotice = it },
+    )
+
+    fun startBleDiscoveryScan() {
+        if (isScanningBle) return
+        if (!context.isBluetoothEnabled()) {
+            bleStatusBanner = "Turn on Bluetooth in Quick Settings or Android Settings before scanning nearby BLE devices."
+            return
+        }
+        isScanningBle = true
+        bleStatusBanner = null
+        scope.launch {
+            val result = scanNearbyBleDevices(context)
+            isScanningBle = false
+            result.onSuccess { list ->
+                bleDevices = list
+                bleStatusBanner = if (list.isEmpty()) {
+                    "No nearby BLE beacons found in 4s window."
+                } else {
+                    "Found ${list.size} BLE peripheral(s). BLE devices require local bridge support or manual LAN provisioning."
+                }
+            }.onFailure { err ->
+                bleStatusBanner = err.message ?: "Bluetooth scan failed."
+            }
         }
     }
+
+    val bleController = rememberMultiPermissionController(
+        permissions = requiredBluetoothDiscoveryPermissions(),
+        hardwareAvailable = context.isBluetoothHardwareAvailable(),
+        onGranted = { startBleDiscoveryScan() },
+        onDenied = { permState ->
+            bleStatusBanner = when (permState) {
+                PermissionUiState.HARDWARE_UNAVAILABLE -> "Bluetooth Low Energy hardware unavailable on this device."
+                PermissionUiState.PERMANENTLY_DENIED -> "Bluetooth permission permanently denied. Open App Settings to enable discovery."
+                else -> "Bluetooth permission denied. Allow Nearby Devices / Location permission to scan BLE beacons."
+            }
+        },
+        onLaunchError = { bleStatusBanner = it },
+    )
 
     Scaffold(contentWindowInsets = WindowInsets.systemBars) { insets ->
         BoxWithConstraints(
@@ -504,7 +595,7 @@ fun AddDeviceScreen(
 
                     AddDeviceMode.LAN_DISCOVERY -> {
                         Text(
-                            text = "Local Wi-Fi Discovery (No Cloud)",
+                            text = "Local Wi-Fi & Bluetooth Discovery (No Cloud)",
                             style = typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                         )
@@ -513,11 +604,31 @@ fun AddDeviceScreen(
                             style = typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                         )
+                        wifiPermNotice?.let { notice ->
+                            ReceiptBanner(title = "Wi-Fi Discovery Permission", detail = notice, isPositive = false)
+                        }
+                        if (wifiController.state == PermissionUiState.PERMANENTLY_DENIED) {
+                            OutlinedButton(
+                                onClick = wifiController.openSettings,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
+                            ) {
+                                Text("Open App Settings")
+                            }
+                        }
                         if (state.isScanningLan) {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
                         Button(
-                            onClick = onStartLanScan,
+                            onClick = {
+                                wifiPermNotice = null
+                                if (wifiController.state == PermissionUiState.GRANTED || wifiController.state == PermissionUiState.DENIED) {
+                                    if (wifiController.state == PermissionUiState.GRANTED) onStartLanScan() else wifiController.request()
+                                } else if (wifiController.state == PermissionUiState.PERMANENTLY_DENIED) {
+                                    onStartLanScan()
+                                } else {
+                                    wifiController.request()
+                                }
+                            },
                             enabled = !state.isScanningLan,
                             modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
                         ) {
@@ -572,6 +683,59 @@ fun AddDeviceScreen(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
+                            color = colors.surface,
+                            border = BorderStroke(1.dp, colors.outline),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(Layout.space16),
+                                verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                            ) {
+                                Text("Bluetooth (BLE) Discovery", style = typography.titleMedium, fontWeight = FontWeight.Bold)
+                                bleStatusBanner?.let { msg ->
+                                    Text(msg, style = typography.bodySmall, color = colors.onSurfaceVariant)
+                                }
+                                if (isScanningBle) {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { bleController.request() },
+                                        enabled = !isScanningBle && bleController.state != PermissionUiState.HARDWARE_UNAVAILABLE,
+                                        modifier = Modifier.weight(1f).heightIn(min = Layout.minTouch),
+                                    ) {
+                                        Text(
+                                            when {
+                                                bleController.state == PermissionUiState.HARDWARE_UNAVAILABLE -> "Bluetooth Unavailable"
+                                                isScanningBle -> "Scanning BLE…"
+                                                else -> "Bluetooth Discovery"
+                                            },
+                                        )
+                                    }
+                                    if (bleController.state == PermissionUiState.PERMANENTLY_DENIED) {
+                                        OutlinedButton(
+                                            onClick = bleController.openSettings,
+                                            modifier = Modifier.heightIn(min = Layout.minTouch),
+                                        ) {
+                                            Text("Settings")
+                                        }
+                                    }
+                                }
+                                bleDevices.take(5).forEach { ble ->
+                                    Text(
+                                        text = "${ble.name} · ${ble.address} (${ble.rssi} dBm)",
+                                        style = typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium,
                             color = colors.surfaceVariant,
                             border = BorderStroke(1.dp, colors.outline),
                         ) {
@@ -600,7 +764,8 @@ fun AddDeviceScreen(
                         qrCameraError?.let { err ->
                             ReceiptBanner(title = "Camera Scanner", detail = err, isPositive = false)
                         }
-                        if (hasCameraPermission && cameraScannerActive) {
+                        val hasCamera = cameraController.state == PermissionUiState.GRANTED
+                        if (hasCamera && cameraScannerActive) {
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -618,6 +783,7 @@ fun AddDeviceScreen(
                                         cameraScannerActive = false
                                         qrCameraError = msg
                                     },
+                                    onLifecyclePaused = { cameraScannerActive = false },
                                 )
                             }
                             OutlinedButton(
@@ -630,15 +796,31 @@ fun AddDeviceScreen(
                             Button(
                                 onClick = {
                                     qrCameraError = null
-                                    if (hasCameraPermission) {
+                                    if (hasCamera) {
                                         cameraScannerActive = true
                                     } else {
-                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                        cameraController.request()
                                     }
                                 },
+                                enabled = cameraController.state != PermissionUiState.HARDWARE_UNAVAILABLE,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
                             ) {
-                                Text(if (hasCameraPermission) "Start Camera QR Scanner" else "Enable Camera Scanner")
+                                Text(
+                                    when (cameraController.state) {
+                                        PermissionUiState.HARDWARE_UNAVAILABLE -> "Camera Hardware Unavailable"
+                                        PermissionUiState.GRANTED -> "Start Camera QR Scanner"
+                                        PermissionUiState.DENIED -> "Retry Camera Permission"
+                                        else -> "Enable Camera Scanner"
+                                    },
+                                )
+                            }
+                            if (cameraController.state == PermissionUiState.PERMANENTLY_DENIED) {
+                                OutlinedButton(
+                                    onClick = cameraController.openSettings,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
+                                ) {
+                                    Text("Open App Settings")
+                                }
                             }
                         }
                         OutlinedTextField(

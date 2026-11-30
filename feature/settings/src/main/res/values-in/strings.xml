@@ -1,20 +1,24 @@
 <resources>
-    <string name="tools_settings_title">Alat &amp; Pengaturan</string>
+    <string name="tools_settings_title">Pengaturan</string>
     <string name="tools_ir_lab_title">Manual IR Lab &amp; Kalibrasi</string>
     <string name="tools_ir_lab_desc">Pencarian terpandu, uji carrier &amp; protokol manual, pratinjau gelombang, dan profil JSON kustom.</string>
     <string name="tools_open_ir_lab">Buka Manual IR Lab</string>
-    <string name="settings_model_title">Manajer Model AI Lokal</string>
-    <string name="settings_model_absent">Belum ada file .litertlm diimpor (opsional untuk Asisten Lokal).</string>
+    <string name="settings_model_title">AI Lokal</string>
+    <string name="settings_model_absent">Belum ada model .litertlm siap. Unduh langsung atau impor lewat SAF.</string>
     <string name="settings_model_remove">Hapus model</string>
-    <string name="settings_backup_title">Cadangan Profil Kustom SAF</string>
+    <string name="settings_storage_title">Penyimpanan</string>
+    <string name="settings_workspace_folder">Folder workspace SAF</string>
+    <string name="settings_backup_restore">Cadangan &amp; pemulihan</string>
+    <string name="settings_backup_title">Profil Kustom &amp; Cadangan SAF</string>
     <string name="settings_backup_export">Ekspor cadangan JSON</string>
     <string name="settings_backup_import">Impor profil JSON</string>
-    <string name="settings_history_title">Riwayat Pengiriman IR</string>
+    <string name="settings_history_title">Riwayat Perintah &amp; Diagnostik</string>
     <string name="settings_history_empty">Belum ada pengiriman IR tercatat.</string>
     <string name="settings_history_clear">Hapus riwayat</string>
-    <string name="settings_prefs_title">Bahasa &amp; Tampilan</string>
-    <string name="settings_about_title">Tentang RemotePlus &amp; Lisensi</string>
-    <string name="settings_about_body">RemotePlus v0.3.0 · Hak Cipta (c) 2026 Adrian Syah Abidin · GNU General Public License v3.0 atau lebih baru (GPL-3.0-or-later).</string>
-    <string name="settings_notices_btn">Lisensi Pihak Ketiga</string>
+    <string name="settings_prefs_title">Tampilan &amp; Bahasa</string>
+    <string name="settings_devices_title">Perangkat &amp; Keamanan</string>
+    <string name="settings_about_title">Tentang</string>
+    <string name="settings_about_body">RemotePlus v0.5.0 · Hak Cipta (c) 2026 Adrian Syah Abidin · GNU General Public License v3.0 atau lebih baru (GPL-3.0-or-later).</string>
+    <string name="settings_notices_btn">Lisensi &amp; pemberitahuan sumber terbuka</string>
     <string name="settings_open_app_settings">Izin Aplikasi di Pengaturan Sistem</string>
 </resources>

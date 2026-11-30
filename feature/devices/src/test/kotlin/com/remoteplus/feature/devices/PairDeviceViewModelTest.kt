@@ -170,7 +170,16 @@ class PairDeviceViewModelTest {
             universalCatalog = uCatalog,
         )
         advanceUntilIdle()
-        assertEquals(14, tvVm.uiState.value.candidateProfileIds.size)
+        assertEquals(
+            uCatalog.candidateProfileIdsFor("tv-lg-standard").size,
+            tvVm.uiState.value.candidateProfileIds.size,
+        )
+        assertTrue(
+            tvVm.uiState.value.candidateProfileIds.all { id ->
+                uCatalog.findIrEntry(id)?.brand.equals("LG", ignoreCase = true)
+            },
+        )
+        assertFalse("tv-sony-bravia" in tvVm.uiState.value.candidateProfileIds)
         assertEquals(0, tvVm.uiState.value.currentProfileIndex)
         assertTrue(tvVm.uiState.value.hasNextProfile)
 

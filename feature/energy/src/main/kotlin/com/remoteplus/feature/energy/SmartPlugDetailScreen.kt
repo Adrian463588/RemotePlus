@@ -96,6 +96,7 @@ import com.remoteplus.core.model.SolarEvent
 import com.remoteplus.core.model.StateConfirmationSource
 import com.remoteplus.core.model.UniversalActionType
 import com.remoteplus.core.model.UniversalDispatchStatus
+import com.remoteplus.core.designsystem.rememberSafeLauncher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -109,22 +110,26 @@ fun SmartPlugDetailRoute(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val exportLauncher = rememberLauncherForActivityResult(
+    var exportError by remember { mutableStateOf<String?>(null) }
+    val launchExportCsv = rememberSafeLauncher(
         contract = ActivityResultContracts.CreateDocument("text/csv"),
+        onLaunchError = { exportError = it },
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberSafeLauncher
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val csv = viewModel.buildDeviceCsv()
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(csv.toByteArray(Charsets.UTF_8))
                 }
+            }.onFailure { err ->
+                exportError = err.message ?: "Unable to write CSV export."
             }
         }
     }
 
     SmartPlugDetailScreen(
-        state = state,
+        state = if (exportError != null) state.copy(statusNote = exportError) else state,
         onBack = onBack,
         onTogglePower = {
             val dev = state.device
@@ -156,8 +161,9 @@ fun SmartPlugDetailRoute(
         onSaveSmartOff = viewModel::saveOverchargeCutoff,
         onSaveOverload = viewModel::saveOverloadThreshold,
         onExportCsv = {
+            exportError = null
             val slug = (state.device?.name ?: "plug").lowercase().replace(Regex("[^a-z0-9]+"), "-")
-            exportLauncher.launch("remoteplus-$slug.csv")
+            launchExportCsv("remoteplus-$slug.csv")
         },
         onOpenSchedule = {
             state.device?.let { onOpenAutomationEditor(it.universalId) }

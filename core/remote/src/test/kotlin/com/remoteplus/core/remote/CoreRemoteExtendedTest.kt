@@ -32,19 +32,48 @@ class CoreRemoteExtendedTest {
                 IrProfileDecodeResult.Ready(listOf(DecodedIrSignal("Power", sampleFrame)))
             },
         )
-        assertEquals(48, catalog.irEntriesForCategory().size)
+        assertEquals(172, catalog.irEntriesForCategory().size)
+        val seenSignatures = mutableSetOf<String>()
         for (entry in catalog.irEntriesForCategory()) {
             val loaded = catalog.loadIrProfile(entry.id)
             assertTrue("Expected Ready for ${entry.id}, got $loaded", loaded is TvProfileLoadResult.Ready)
+            if (entry.id !in setOf("tv-sanyo-ds32224", "tv-continental-edison-celd55sqldv24b6")) {
+                assertTrue("Supported commands metadata must be populated for ${entry.id}", entry.supportedCommands.isNotEmpty())
+                assertEquals("CC0-1.0", entry.provenance.licenseSpdx)
+            }
         }
         assertTrue(catalog.searchIrEntries("projector", DeviceCategory.PROJECTOR).isNotEmpty())
         assertEquals(14, catalog.acEntries().size)
-        assertTrue(catalog.brandsForCategory(DeviceCategory.TV).any { it.brand == "LG" && it.profileCount == 2 })
+        assertTrue(catalog.brandsForCategory(DeviceCategory.TV).any { it.brand == "LG" && it.profileCount >= 5 })
+        val lgTvList = catalog.searchIrEntries("", DeviceCategory.TV, "LG")
+        assertTrue("Rich full-featured LG WebOS remote must rank before 6-button stub", lgTvList.first().supportedCommands.size >= 40)
         val lgTvCandidates = catalog.candidateProfileIdsFor("tv-lg-standard")
         assertEquals("tv-lg-standard", lgTvCandidates.first())
         assertTrue("tv-lg-32lf650v" in lgTvCandidates)
+        assertEquals(0, seenSignatures.size)
+        assertTrue(
+            "LG TV candidate profiles must never leak sibling brands: $lgTvCandidates",
+            lgTvCandidates.all { id -> catalog.findIrEntry(id)?.brand?.equals("LG", ignoreCase = true) == true },
+        )
         val lgAcCandidates = catalog.candidateProfileIdsFor("ac-lg-standard-28")
         assertTrue("ac-lg-inverter-dual" in lgAcCandidates)
+        assertTrue("Expanded Flipper LG AC profiles should be included cleanly", lgAcCandidates.size >= 4)
+        assertTrue(
+            "LG AC candidate profiles must never jump into Daikin or other brands: $lgAcCandidates",
+            lgAcCandidates.all { id ->
+                catalog.findAcEntry(id)?.brand?.startsWith("LG", ignoreCase = true) == true ||
+                    catalog.findIrEntry(id)?.brand?.equals("LG", ignoreCase = true) == true
+            },
+        )
+        assertFalse("ac-daikin-arc433" in lgAcCandidates)
+    }
+
+    @Test
+    fun `tv action normalizer maps sony arrow keys into native dpad`() {
+        assertEquals(com.remoteplus.core.model.TvAction.UP, com.remoteplus.core.model.TvAction.fromSignalName("up_arrow"))
+        assertEquals(com.remoteplus.core.model.TvAction.DOWN, com.remoteplus.core.model.TvAction.fromSignalName("down_arrow"))
+        assertEquals(com.remoteplus.core.model.TvAction.LEFT, com.remoteplus.core.model.TvAction.fromSignalName("left_arrow"))
+        assertEquals(com.remoteplus.core.model.TvAction.RIGHT, com.remoteplus.core.model.TvAction.fromSignalName("right_arrow"))
     }
 
     @Test

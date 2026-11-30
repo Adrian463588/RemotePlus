@@ -1,14 +1,14 @@
 package com.remoteplus.feature.settings
 
-import android.content.Intent
-import android.net.Uri
+import android.Manifest
+import android.content.res.Configuration
 import android.os.Build
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
@@ -25,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,14 +47,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.remoteplus.core.designsystem.PermissionUiState
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
+import com.remoteplus.core.designsystem.RemotePlusTheme
 import com.remoteplus.core.designsystem.SettingsRow
 import com.remoteplus.core.designsystem.SettingsSectionCard
+import com.remoteplus.core.designsystem.TabularNumeralStyle
+import com.remoteplus.core.designsystem.openAppSettingsSafe
+import com.remoteplus.core.designsystem.openExactAlarmSettingsSafe
+import com.remoteplus.core.designsystem.rememberPermissionController
+import com.remoteplus.core.designsystem.rememberSafeLauncher
 import com.remoteplus.core.model.AppLanguage
 import com.remoteplus.core.model.AppThemePreference
 import com.remoteplus.core.model.LocalModelStatus
+import com.remoteplus.core.model.WorkspaceStorageMode
+import java.text.DateFormat
+import java.util.Date
 
 @Composable
 fun ToolsSettingsRoute(
@@ -63,32 +75,69 @@ fun ToolsSettingsRoute(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val launchModelPicker = rememberSafeLauncher(
+        contract = ActivityResultContracts.OpenDocument(),
+        onLaunchError = viewModel::reportError,
+    ) { uri ->
         if (uri != null) viewModel.importModelUri(uri)
     }
-    val backupExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val launchWorkspacePicker = rememberSafeLauncher(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+        onLaunchError = viewModel::reportError,
+    ) { uri ->
+        if (uri != null) viewModel.attachWorkspaceFolder(uri)
+    }
+    val launchBackupExporter = rememberSafeLauncher(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+        onLaunchError = viewModel::reportError,
+    ) { uri ->
         if (uri != null) viewModel.exportBackupToUri(context, uri)
     }
-    val backupImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val launchBackupImporter = rememberSafeLauncher(
+        contract = ActivityResultContracts.OpenDocument(),
+        onLaunchError = viewModel::reportError,
+    ) { uri ->
         if (uri != null) viewModel.importBackupFromUri(context, uri)
+    }
+    val notificationController = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        rememberPermissionController(
+            permission = Manifest.permission.POST_NOTIFICATIONS,
+            onGranted = { viewModel.startModelDownload() },
+            onDenied = { viewModel.startModelDownload() },
+        )
+    } else {
+        null
     }
 
     ToolsSettingsScreen(
         state = state,
         onOpenManualIrLab = onOpenManualIrLab,
-        onPickModel = { modelPicker.launch(arrayOf("*/*")) },
+        onPickModel = { launchModelPicker(arrayOf("*/*")) },
+        onDownloadModel = {
+            if (notificationController != null && notificationController.state != PermissionUiState.GRANTED) {
+                notificationController.request()
+            } else {
+                viewModel.startModelDownload()
+            }
+        },
+        onPauseDownload = viewModel::pauseModelDownload,
+        onResumeDownload = viewModel::resumeModelDownload,
+        onCancelDownload = viewModel::cancelModelDownload,
+        onRetryDownload = viewModel::retryModelDownload,
         onDeleteModel = viewModel::deleteModel,
-        onExportBackup = { backupExporter.launch("remoteplus-custom-profiles.json") },
-        onImportBackup = { backupImporter.launch(arrayOf("application/json", "text/*")) },
+        onSelectWorkspaceFolder = { launchWorkspacePicker(null) },
+        onSyncWorkspace = viewModel::syncWorkspaceNow,
+        onRestoreWorkspace = viewModel::restoreWorkspaceNow,
+        onToggleAutoSync = viewModel::setSafAutoSync,
+        onExportBackup = { launchBackupExporter("remoteplus-custom-profiles.json") },
+        onImportBackup = { launchBackupImporter(arrayOf("application/json", "text/*", "application/octet-stream")) },
         onClearReceipts = viewModel::clearReceipts,
         onSelectLanguage = viewModel::setLanguage,
         onSelectTheme = viewModel::setTheme,
         onOpenAppSettings = {
-            val intent = Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", context.packageName, null),
-            )
-            runCatching { context.startActivity(intent) }
+            if (!context.openAppSettingsSafe()) {
+                viewModel.reportError("Unable to open Android App Settings.")
+            }
         },
         onDismissBanner = viewModel::dismissBanner,
         onSaveTariff = viewModel::saveTariffIdr,
@@ -96,17 +145,14 @@ fun ToolsSettingsRoute(
         onClearPin = viewModel::clearAppLockPin,
         onToggleBiometric = viewModel::setBiometricLock,
         onOpenExactAlarmSettings = {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val intent = Intent(
-                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                    Uri.fromParts("package", context.packageName, null),
-                )
-                runCatching { context.startActivity(intent) }
+            if (!context.openExactAlarmSettingsSafe()) {
+                viewModel.reportError("Exact alarm settings screen unavailable on this Android build.")
             }
         },
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ToolsSettingsScreen(
     state: ToolsSettingsUiState,
@@ -125,11 +171,21 @@ fun ToolsSettingsScreen(
     onClearPin: () -> Unit = {},
     onToggleBiometric: (Boolean) -> Unit = {},
     onOpenExactAlarmSettings: () -> Unit = {},
+    onDownloadModel: () -> Unit = {},
+    onPauseDownload: () -> Unit = {},
+    onResumeDownload: () -> Unit = {},
+    onCancelDownload: () -> Unit = {},
+    onRetryDownload: () -> Unit = {},
+    onSelectWorkspaceFolder: () -> Unit = {},
+    onSyncWorkspace: () -> Unit = {},
+    onRestoreWorkspace: () -> Unit = {},
+    onToggleAutoSync: (Boolean) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     var showNotices by remember { mutableStateOf(false) }
     var expandHistory by remember { mutableStateOf(false) }
+    var expandSecurity by remember { mutableStateOf(false) }
 
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
         BoxWithConstraints(
@@ -167,118 +223,67 @@ fun ToolsSettingsScreen(
                     }
                 }
 
-                // 1. Hardware & Manual IR Lab
-                SettingsSectionCard(title = stringResource(R.string.tools_ir_lab_title)) {
+                // 1. Storage & SAF Workspace
+                val ws = state.workspaceStatus
+                SettingsSectionCard(title = stringResource(R.string.settings_storage_title)) {
+                    val wsSubtitle = when (ws.mode) {
+                        WorkspaceStorageMode.SAF_CONNECTED -> {
+                            val syncedText = if (ws.lastSyncedAtEpochMs > 0L) {
+                                " · Synced ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(ws.lastSyncedAtEpochMs))}"
+                            } else ""
+                            "${ws.displayPath}$syncedText"
+                        }
+                        WorkspaceStorageMode.SAF_PERMISSION_MISSING ->
+                            ws.warningMessage ?: "SAF permission missing. Reconnect workspace folder."
+                        WorkspaceStorageMode.APP_PRIVATE_ONLY ->
+                            "App-private storage active (select a RemotePlus/ folder for cross-install persistence)"
+                    }
                     SettingsRow(
-                        title = stringResource(R.string.tools_open_ir_lab),
-                        subtitle = stringResource(R.string.tools_ir_lab_desc),
-                        showDivider = false,
-                        onClick = onOpenManualIrLab,
+                        title = stringResource(R.string.settings_workspace_folder),
+                        subtitle = wsSubtitle,
+                        trailingText = when (ws.mode) {
+                            WorkspaceStorageMode.SAF_CONNECTED -> "Connected"
+                            WorkspaceStorageMode.SAF_PERMISSION_MISSING -> "Reconnect"
+                            WorkspaceStorageMode.APP_PRIVATE_ONLY -> "Private"
+                        },
+                        onClick = onSelectWorkspaceFolder,
                     )
-                }
-
-                // 2. Smart Home, Tariff & Exact Alarms
-                var tariffDraft by remember(state.preferences.tariffIdrPerKwh) {
-                    mutableStateOf(state.preferences.tariffIdrPerKwh.toInt().toString())
-                }
-                SettingsSectionCard(title = "Smart Home & Energy Tariff") {
-                    SettingsRow(
-                        title = "Active home",
-                        subtitle = "${state.activeHomeName} · ${state.roomCount} room(s) indexed",
-                    )
-                    Column(
-                        modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
-                        verticalArrangement = Arrangement.spacedBy(Layout.space8),
-                    ) {
+                    if (ws.mode == WorkspaceStorageMode.SAF_CONNECTED) {
+                        SettingsRow(
+                            title = "Auto-sync changes to SAF",
+                            trailingContent = {
+                                Switch(
+                                    checked = state.preferences.safAutoSyncEnabled,
+                                    onCheckedChange = onToggleAutoSync,
+                                )
+                            },
+                        )
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Layout.space16, vertical = Layout.space8),
                             horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            OutlinedTextField(
-                                value = tariffDraft,
-                                onValueChange = { tariffDraft = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                                label = { Text("Electricity Tariff (IDR / kWh)") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.weight(1f),
-                            )
-                            Button(
-                                onClick = { onSaveTariff(tariffDraft.toDoubleOrNull() ?: 0.0) },
-                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                            OutlinedButton(
+                                onClick = onSyncWorkspace,
+                                modifier = Modifier.weight(1f).heightIn(min = Layout.minTouch),
                             ) {
-                                Text("Save")
+                                Text("Sync Now")
+                            }
+                            OutlinedButton(
+                                onClick = onRestoreWorkspace,
+                                modifier = Modifier.weight(1f).heightIn(min = Layout.minTouch),
+                            ) {
+                                Text("Restore")
                             }
                         }
-                    }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = Layout.space16),
-                        color = colors.outlineVariant.copy(alpha = 0.7f),
-                    )
-                    if (!state.canScheduleExactAlarms && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        SettingsRow(
-                            title = "Grant Exact Alarm Permission",
-                            subtitle = "WorkManager 15m fallback used until granted in system settings.",
-                            showDivider = false,
-                            onClick = onOpenExactAlarmSettings,
-                        )
-                    } else {
-                        SettingsRow(
-                            title = "Exact Alarm scheduling",
-                            subtitle = "Granted by Android OS",
-                            trailingText = "Ready",
-                            showDivider = false,
-                        )
-                    }
-                }
-
-                // 3. Child Lock Security (PIN / Biometric)
-                var pinDraft by remember { mutableStateOf("") }
-                SettingsSectionCard(title = "Child Lock Security") {
-                    SettingsRow(
-                        title = "App Child Lock PIN",
-                        subtitle = if (state.preferences.appLockPinConfigured) {
-                            "Configured (salted SHA-256)"
-                        } else {
-                            "Not set yet"
-                        },
-                        trailingContent = if (state.preferences.appLockPinConfigured) {
-                            {
-                                TextButton(
-                                    onClick = onClearPin,
-                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                ) {
-                                    Text("Clear PIN", color = colors.error)
-                                }
-                            }
-                        } else null,
-                    )
-                    Column(
-                        modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
-                        verticalArrangement = Arrangement.spacedBy(Layout.space8),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedTextField(
-                                value = pinDraft,
-                                onValueChange = { pinDraft = it.filter { c -> c.isDigit() }.take(12) },
-                                label = { Text("Set 4–12 digit PIN") },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                                modifier = Modifier.weight(1f),
-                            )
+                    } else if (ws.mode == WorkspaceStorageMode.SAF_PERMISSION_MISSING) {
+                        Column(modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space8)) {
                             Button(
-                                onClick = {
-                                    onSetPin(pinDraft)
-                                    pinDraft = ""
-                                },
-                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                onClick = onSelectWorkspaceFolder,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
                             ) {
-                                Text("Set PIN")
+                                Text("Reconnect Workspace Folder")
                             }
                         }
                     }
@@ -287,18 +292,21 @@ fun ToolsSettingsScreen(
                         color = colors.outlineVariant.copy(alpha = 0.7f),
                     )
                     SettingsRow(
-                        title = "Use Biometric / Device Credential",
+                        title = stringResource(R.string.settings_backup_restore),
+                        subtitle = "${state.customProfiles.size} custom IR profile(s) in Room",
+                    )
+                    SettingsRow(
+                        title = stringResource(R.string.settings_backup_export),
+                        onClick = onExportBackup,
+                    )
+                    SettingsRow(
+                        title = stringResource(R.string.settings_backup_import),
                         showDivider = false,
-                        trailingContent = {
-                            Switch(
-                                checked = state.preferences.biometricLockEnabled,
-                                onCheckedChange = onToggleBiometric,
-                            )
-                        },
+                        onClick = onImportBackup,
                     )
                 }
 
-                // 4. Local AI Model Manager
+                // 2. Local AI Model Manager (Download + Manual SAF Import)
                 SettingsSectionCard(title = stringResource(R.string.settings_model_title)) {
                     when (val mdl = state.modelStatus) {
                         is LocalModelStatus.Ready -> {
@@ -314,10 +322,53 @@ fun ToolsSettingsScreen(
                                 onClick = onDeleteModel,
                             )
                         }
+                        is LocalModelStatus.Downloading, is LocalModelStatus.Paused, is LocalModelStatus.Verifying -> {
+                            val prog = when (mdl) {
+                                is LocalModelStatus.Downloading -> mdl.progress
+                                is LocalModelStatus.Paused -> mdl.progress
+                                is LocalModelStatus.Verifying -> mdl.progress
+                            }
+                            Column(
+                                modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
+                                verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                            ) {
+                                Text(
+                                    text = "${prog.fileName} · ${(prog.fraction * 100).toInt()}%",
+                                    style = TabularNumeralStyle,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                LinearProgressIndicator(
+                                    progress = { prog.fraction },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+                                    if (mdl is LocalModelStatus.Downloading) {
+                                        OutlinedButton(
+                                            onClick = onPauseDownload,
+                                            modifier = Modifier.weight(1f).heightIn(min = Layout.minTouch),
+                                        ) { Text("Pause") }
+                                    } else if (mdl is LocalModelStatus.Paused) {
+                                        Button(
+                                            onClick = onResumeDownload,
+                                            modifier = Modifier.weight(1f).heightIn(min = Layout.minTouch),
+                                        ) { Text("Resume") }
+                                    }
+                                    TextButton(
+                                        onClick = onCancelDownload,
+                                        modifier = Modifier.heightIn(min = Layout.minTouch),
+                                    ) { Text("Cancel") }
+                                }
+                            }
+                        }
                         else -> {
                             SettingsRow(
-                                title = "Import .litertlm via SAF",
-                                subtitle = stringResource(R.string.settings_model_absent),
+                                title = if (mdl is LocalModelStatus.Error && mdl.canRetry) "Retry Download Gemma 4 E2B IT" else "Download AI Model (Gemma 4 E2B IT)",
+                                subtitle = (mdl as? LocalModelStatus.Error)?.message ?: stringResource(R.string.settings_model_absent),
+                                onClick = if (mdl is LocalModelStatus.Error && mdl.canRetry) onRetryDownload else onDownloadModel,
+                            )
+                            SettingsRow(
+                                title = "Select .litertlm via SAF",
+                                subtitle = "Import pre-downloaded Gemma 4 E2B IT (.litertlm) from phone storage",
                                 showDivider = false,
                                 onClick = onPickModel,
                             )
@@ -325,22 +376,23 @@ fun ToolsSettingsScreen(
                     }
                 }
 
-                // 5. Language, Theme & SAF Backup
+                // 3. Appearance (Language & Theme)
                 SettingsSectionCard(title = stringResource(R.string.settings_prefs_title)) {
                     Column(
                         modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
                         verticalArrangement = Arrangement.spacedBy(Layout.space8),
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
                             AppLanguage.entries.forEach { lang ->
                                 FilterChip(
                                     selected = state.preferences.language == lang,
                                     onClick = { onSelectLanguage(lang) },
                                     label = { Text(lang.displayLabel) },
+                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
                             AppThemePreference.entries.forEach { theme ->
                                 val label = when (theme) {
                                     AppThemePreference.SYSTEM -> "System"
@@ -351,30 +403,123 @@ fun ToolsSettingsScreen(
                                     selected = state.preferences.theme == theme,
                                     onClick = { onSelectTheme(theme) },
                                     label = { Text(label) },
+                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
                                 )
                             }
+                        }
+                    }
+                }
+
+                // 4. Devices, IR Lab, Tariff & Security
+                var tariffDraft by remember(state.preferences.tariffIdrPerKwh) {
+                    mutableStateOf(state.preferences.tariffIdrPerKwh.toInt().toString())
+                }
+                var pinDraft by remember { mutableStateOf("") }
+                SettingsSectionCard(title = stringResource(R.string.settings_devices_title)) {
+                    SettingsRow(
+                        title = stringResource(R.string.tools_open_ir_lab),
+                        subtitle = stringResource(R.string.tools_ir_lab_desc),
+                        onClick = onOpenManualIrLab,
+                    )
+                    SettingsRow(
+                        title = "Active home",
+                        subtitle = "${state.activeHomeName} · ${state.roomCount} room(s) indexed",
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Layout.space16, vertical = Layout.space8),
+                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = tariffDraft,
+                            onValueChange = { tariffDraft = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            label = { Text("Electricity Tariff (IDR / kWh)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(
+                            onClick = { onSaveTariff(tariffDraft.toDoubleOrNull() ?: 0.0) },
+                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                        ) {
+                            Text("Save")
                         }
                     }
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = Layout.space16),
                         color = colors.outlineVariant.copy(alpha = 0.7f),
                     )
+                    if (!state.canScheduleExactAlarms && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        SettingsRow(
+                            title = "Grant Exact Alarm Permission",
+                            subtitle = "WorkManager 15m fallback used until granted in system settings.",
+                            onClick = onOpenExactAlarmSettings,
+                        )
+                    } else {
+                        SettingsRow(
+                            title = "Exact Alarm scheduling",
+                            subtitle = "Granted by Android OS",
+                            trailingText = "Ready",
+                        )
+                    }
                     SettingsRow(
-                        title = stringResource(R.string.settings_backup_title),
-                        subtitle = "${state.customProfiles.size} custom IR profile(s) in Room",
+                        title = "Child Lock Security",
+                        subtitle = if (state.preferences.appLockPinConfigured) "PIN configured (salted SHA-256)" else "PIN not set",
+                        trailingText = if (expandSecurity) "Hide" else "Configure",
+                        showDivider = expandSecurity,
+                        onClick = { expandSecurity = !expandSecurity },
                     )
-                    SettingsRow(
-                        title = stringResource(R.string.settings_backup_export),
-                        onClick = onExportBackup,
-                    )
-                    SettingsRow(
-                        title = stringResource(R.string.settings_backup_import),
-                        showDivider = false,
-                        onClick = onImportBackup,
-                    )
+                    if (expandSecurity) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space8),
+                            verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = pinDraft,
+                                    onValueChange = { pinDraft = it.filter { c -> c.isDigit() }.take(12) },
+                                    label = { Text("Set 4–12 digit PIN") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(
+                                    onClick = {
+                                        onSetPin(pinDraft)
+                                        pinDraft = ""
+                                    },
+                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                ) {
+                                    Text("Set PIN")
+                                }
+                            }
+                            if (state.preferences.appLockPinConfigured) {
+                                TextButton(onClick = onClearPin, modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch)) {
+                                    Text("Clear PIN", color = colors.error)
+                                }
+                            }
+                            SettingsRow(
+                                title = "Use Biometric / Device Credential",
+                                showDivider = false,
+                                trailingContent = {
+                                    Switch(
+                                        checked = state.preferences.biometricLockEnabled,
+                                        onCheckedChange = onToggleBiometric,
+                                    )
+                                },
+                            )
+                        }
+                    }
                 }
 
-                // 6. Durable Command History (collapsible)
+                // 5. Command History & Diagnostics (compact collapsible)
                 SettingsSectionCard(title = stringResource(R.string.settings_history_title)) {
                     if (state.recentReceipts.isEmpty()) {
                         SettingsRow(
@@ -382,26 +527,26 @@ fun ToolsSettingsScreen(
                             showDivider = false,
                         )
                     } else {
-                        val visible = if (expandHistory) state.recentReceipts.take(8) else state.recentReceipts.take(3)
+                        val visible = if (expandHistory) state.recentReceipts.take(8) else state.recentReceipts.take(2)
                         visible.forEachIndexed { idx, receipt ->
                             SettingsRow(
                                 title = "${receipt.deviceName} · ${receipt.actionLabel}",
                                 trailingText = receipt.statusLabel,
-                                showDivider = idx < visible.lastIndex || state.recentReceipts.size > 3,
+                                showDivider = idx < visible.lastIndex || state.recentReceipts.size > 2,
                             )
                         }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = Layout.space16, vertical = Layout.space8),
+                                .padding(horizontal = Layout.space16, vertical = Layout.space4),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            if (state.recentReceipts.size > 3) {
+                            if (state.recentReceipts.size > 2) {
                                 TextButton(
                                     onClick = { expandHistory = !expandHistory },
                                     modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
                                 ) {
-                                    Text(if (expandHistory) "Show less" else "Show all (${state.recentReceipts.size})")
+                                    Text(if (expandHistory) "Show less" else "Show (${state.recentReceipts.size})")
                                 }
                             }
                             TextButton(
@@ -414,7 +559,7 @@ fun ToolsSettingsScreen(
                     }
                 }
 
-                // 7. About & Notices
+                // 6. About & Permissions
                 SettingsSectionCard(title = stringResource(R.string.settings_about_title)) {
                     SettingsRow(
                         title = stringResource(R.string.settings_about_title),
@@ -445,7 +590,7 @@ fun ToolsSettingsScreen(
                         "Protocol specs referenced: IRremoteESP8266 (LGPL-3.0) · tinytuya protocol reference (MIT).\n" +
                         "AndroidX (Compose, Room, WorkManager, Biometric), Kotlinx, LiteRT-LM: Apache-2.0.\n" +
                         "Rust crates: jni-sys (MIT / Apache-2.0).\n" +
-                        "Optional user-imported Gemma 4 E2B IT weights remain governed by Gemma Terms of Use.",
+                        "Gemma 4 E2B IT weights (litert-community/gemma-4-E2B-it-litert-lm): Apache-2.0 / Gemma Terms of Use.",
                 )
             },
             confirmButton = {

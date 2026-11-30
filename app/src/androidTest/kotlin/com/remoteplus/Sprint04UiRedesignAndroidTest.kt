@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.remoteplus.core.designsystem.RemotePlusTheme
@@ -43,6 +45,10 @@ class Sprint04UiRedesignAndroidTest {
     @Test
     fun homeEliminatesDoubleInsetVoidAndUsesAddDeviceCta() {
         compose.waitForIdle()
+        if (compose.onAllNodesWithText("Use App-Private Storage").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText("Use App-Private Storage").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("My Smart Home ▾").fetchSemanticsNodes().isNotEmpty() }
+        }
         val homeHeading = compose.onNodeWithText("My Smart Home ▾").assertIsDisplayed()
         val bounds = homeHeading.getUnclippedBoundsInRoot()
         assertTrue(
@@ -53,7 +59,7 @@ class Sprint04UiRedesignAndroidTest {
             "Misleading 'Add TV device' copy must be replaced with 'Add device'",
             compose.onAllNodesWithText("Add TV device").fetchSemanticsNodes().isEmpty(),
         )
-        compose.onNodeWithText("Add device").assertIsDisplayed()
+        compose.onNodeWithText("Add device").performScrollTo().assertIsDisplayed()
     }
 
     @Test

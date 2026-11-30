@@ -345,167 +345,6 @@ fun DevicesHomeScreen(
                     }
                 }
 
-                if (state.showEnergyCard) {
-                    Surface(
-                        onClick = onOpenEnergy,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        color = colors.primaryContainer,
-                        border = BorderStroke(1.dp, colors.outlineVariant),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Today's energy", style = typography.labelMedium, color = colors.onPrimaryContainer)
-                                Text(
-                                    text = "${"%.2f".format(state.todayEnergyKwh)} kWh",
-                                    style = typography.headlineMedium.merge(TabularNumeralStyle),
-                                    fontWeight = FontWeight.Bold,
-                                    color = colors.onPrimaryContainer,
-                                )
-                                Text(
-                                    text = "Current load: ${"%.1f".format(state.currentLoadWatts)} W · Energy dashboard >",
-                                    style = typography.bodySmall.merge(TabularNumeralStyle),
-                                    color = colors.onPrimaryContainer.copy(alpha = 0.85f),
-                                )
-                            }
-                            EnergyHomeSketch(modifier = Modifier.size(44.dp))
-                        }
-                    }
-                }
-
-                if (state.showIndoorEnvCard) {
-                    val hasLocalSensor = state.indoorTempC != null || state.indoorHumidityPct != null
-                    Surface(
-                        onClick = { if (!hasLocalSensor) onAddDevice() },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        color = colors.surfaceVariant,
-                        border = BorderStroke(1.dp, colors.outlineVariant),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space10),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Indoor Environment", style = typography.labelMedium, color = colors.onSurfaceVariant)
-                                if (hasLocalSensor) {
-                                    val metrics = buildList {
-                                        state.indoorTempC?.let { add("${"%.1f".format(it)} °C") }
-                                        state.indoorHumidityPct?.let { add("${"%.0f".format(it)}% RH") }
-                                    }.joinToString(" · ")
-                                    Text(
-                                        text = metrics,
-                                        style = typography.titleMedium.merge(TabularNumeralStyle),
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        text = "${state.indoorSensorName ?: "Local Sensor"} · Offline telemetry",
-                                        style = typography.bodySmall,
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                } else {
-                                    Text(
-                                        text = "No local sensor paired",
-                                        style = typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text(
-                                        text = "Pair a local sensor to view live indoor readings.",
-                                        style = typography.bodySmall,
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            TextButton(
-                                onClick = { showAddCardDialog = true },
-                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                            ) {
-                                Text("Cards")
-                            }
-                        }
-                    }
-                }
-
-                // Quick Local AI Assistant shortcut bar
-                Surface(
-                    onClick = onOpenAssistant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = Layout.minTouch),
-                    shape = MaterialTheme.shapes.medium,
-                    color = colors.surface,
-                    border = BorderStroke(1.dp, colors.outlineVariant),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space10),
-                        horizontalArrangement = Arrangement.spacedBy(Layout.space10),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RobotSketch(modifier = Modifier.size(30.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Ask Local AI", style = typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.primary)
-                            Text(
-                                text = "Control AC, bulbs, plugs, or scenes offline",
-                                style = typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text("Ask >", style = typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.primary)
-                    }
-                }
-
-                // Quick Scenes & Room Groups strip
-                if (state.showQuickScenesCard && (state.quickScenes.isNotEmpty() || state.deviceGroups.isNotEmpty() || state.allIotDevices.isNotEmpty() || state.allDevices.isNotEmpty())) {
-                    SectionHeader(
-                        title = "Groups & Quick Scenes",
-                        trailing = {
-                            Row(horizontalArrangement = Arrangement.spacedBy(Layout.space4)) {
-                                TextButton(
-                                    onClick = { showGroupDialog = true },
-                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                ) {
-                                    Text("+ Group")
-                                }
-                                TextButton(
-                                    onClick = onOpenSmart,
-                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                ) {
-                                    Text("Edit")
-                                }
-                            }
-                        },
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                    ) {
-                        state.deviceGroups.forEach { grp ->
-                            FilterChip(
-                                selected = false,
-                                onClick = { onOpenGroup(grp.id) },
-                                label = { Text("${grp.name} (${grp.memberDeviceIds.size})") },
-                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                            )
-                        }
-                        state.quickScenes.forEach { scene ->
-                            OutlinedButton(
-                                onClick = { onRunScene(scene.id) },
-                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                            ) {
-                                Text("▶ ${scene.name}")
-                            }
-                        }
-                    }
-                }
-
                 // Smart IoT Devices Grid
                 if (state.allIotDevices.isNotEmpty()) {
                     SectionHeader(title = "Smart Home Devices (${state.filteredIotDevices.size})")
@@ -686,6 +525,165 @@ fun DevicesHomeScreen(
                     onRequestRename = onRequestRename,
                     onDuplicate = onDuplicate,
                 )
+
+                if (state.showQuickScenesCard && (state.quickScenes.isNotEmpty() || state.deviceGroups.isNotEmpty() || state.allIotDevices.isNotEmpty() || state.allDevices.isNotEmpty())) {
+                    SectionHeader(
+                        title = "Groups & Quick Scenes",
+                        trailing = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(Layout.space4)) {
+                                TextButton(
+                                    onClick = { showGroupDialog = true },
+                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                ) {
+                                    Text("+ Group")
+                                }
+                                TextButton(
+                                    onClick = onOpenSmart,
+                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                ) {
+                                    Text("Edit")
+                                }
+                            }
+                        },
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                    ) {
+                        state.deviceGroups.forEach { grp ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { onOpenGroup(grp.id) },
+                                label = { Text("${grp.name} (${grp.memberDeviceIds.size})") },
+                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                            )
+                        }
+                        state.quickScenes.forEach { scene ->
+                            OutlinedButton(
+                                onClick = { onRunScene(scene.id) },
+                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                            ) {
+                                Text("▶ ${scene.name}")
+                            }
+                        }
+                    }
+                }
+
+                if (state.showEnergyCard) {
+                    Surface(
+                        onClick = onOpenEnergy,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = colors.primaryContainer,
+                        border = BorderStroke(1.dp, colors.outlineVariant),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Today's energy", style = typography.labelMedium, color = colors.onPrimaryContainer)
+                                Text(
+                                    text = "${"%.2f".format(state.todayEnergyKwh)} kWh",
+                                    style = typography.headlineMedium.merge(TabularNumeralStyle),
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.onPrimaryContainer,
+                                )
+                                Text(
+                                    text = "Current load: ${"%.1f".format(state.currentLoadWatts)} W · Energy dashboard >",
+                                    style = typography.bodySmall.merge(TabularNumeralStyle),
+                                    color = colors.onPrimaryContainer.copy(alpha = 0.85f),
+                                )
+                            }
+                            EnergyHomeSketch(modifier = Modifier.size(44.dp))
+                        }
+                    }
+                }
+
+                if (state.showIndoorEnvCard) {
+                    val hasLocalSensor = state.indoorTempC != null || state.indoorHumidityPct != null
+                    Surface(
+                        onClick = { if (!hasLocalSensor) onAddDevice() },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = colors.surfaceVariant,
+                        border = BorderStroke(1.dp, colors.outlineVariant),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space10),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Indoor Environment", style = typography.labelMedium, color = colors.onSurfaceVariant)
+                                if (hasLocalSensor) {
+                                    val metrics = buildList {
+                                        state.indoorTempC?.let { add("${"%.1f".format(it)} °C") }
+                                        state.indoorHumidityPct?.let { add("${"%.0f".format(it)}% RH") }
+                                    }.joinToString(" · ")
+                                    Text(
+                                        text = metrics,
+                                        style = typography.titleMedium.merge(TabularNumeralStyle),
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = "${state.indoorSensorName ?: "Local Sensor"} · Offline telemetry",
+                                        style = typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                } else {
+                                    Text(
+                                        text = "No local sensor paired",
+                                        style = typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = "Pair a local sensor to view live indoor readings.",
+                                        style = typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = { showAddCardDialog = true },
+                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                            ) {
+                                Text("Cards")
+                            }
+                        }
+                    }
+                }
+
+                Surface(
+                    onClick = onOpenAssistant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = Layout.minTouch),
+                    shape = MaterialTheme.shapes.medium,
+                    color = colors.surface,
+                    border = BorderStroke(1.dp, colors.outlineVariant),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space10),
+                        horizontalArrangement = Arrangement.spacedBy(Layout.space10),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RobotSketch(modifier = Modifier.size(30.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Ask Local AI", style = typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.primary)
+                            Text(
+                                text = "Control AC, bulbs, plugs, or scenes offline",
+                                style = typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text("Ask >", style = typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.primary)
+                    }
+                }
 
                 InfraredHardwarePanel(
                     capabilities = result?.infrared,

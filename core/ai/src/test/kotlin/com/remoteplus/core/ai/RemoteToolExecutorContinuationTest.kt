@@ -91,6 +91,8 @@ class RemoteToolExecutorContinuationTest {
                         DecodedIrSignal("Power", sampleFrame),
                         DecodedIrSignal("Mute", sampleFrame),
                         DecodedIrSignal("Vol_up", sampleFrame),
+                        DecodedIrSignal("Ch_next", sampleFrame),
+                        DecodedIrSignal("1", sampleFrame),
                     ),
                 )
             },
@@ -148,11 +150,11 @@ class RemoteToolExecutorContinuationTest {
             clockMs = { now },
         )
 
-        // Schema registry covers all 26 structured tools without loading litertlm bytecode on JVM
+        // Schema registry covers all 31 structured tools without loading litertlm bytecode on JVM
         val schemas = executor.registeredToolSchemas()
-        assertEquals(26, schemas.size)
+        assertEquals(31, schemas.size)
         assertEquals(
-            26,
+            31,
             schemas.mapNotNull { json.decodeFromString<JsonObject>(it)["name"]?.jsonPrimitive?.content }.toSet().size,
         )
 
@@ -211,6 +213,26 @@ class RemoteToolExecutorContinuationTest {
         assertEquals("DISPATCHED", tvMute.status)
         assertEquals("SENT_UNVERIFIED", tvMute.receiptStatus)
         assertEquals("UNSUPPORTED_COMMAND", executor.executeSendIrCommand("""{"target":"TV Ruang Tamu","signal_name":"DeployRocket"}""").status)
+
+        // 7b. set_tv_volume & set_tv_channel + tool schemas registered
+        now += 2_000L
+        val volUp = executor.executeSetTvVolume("""{"target":"TV Ruang Tamu","direction":"up","steps":2}""")
+        assertEquals("DISPATCHED", volUp.status)
+        assertTrue(volUp.message.contains("Vol_up"))
+        now += 2_000L
+        val chNext = executor.executeSetTvChannel("""{"target":"TV Ruang Tamu","channel":"next"}""")
+        assertEquals("DISPATCHED", chNext.status)
+        now += 2_000L
+        val ch11 = executor.executeSetTvChannel("""{"target":"TV Ruang Tamu","channel":"11"}""")
+        assertEquals("DISPATCHED", ch11.status)
+        val chBad = executor.executeSetTvChannel("""{"target":"TV Ruang Tamu","channel":"invalid"}""")
+        assertEquals("INVALID_PARAMETERS", chBad.status)
+        val updatedSchemas = executor.registeredToolSchemas()
+        assertTrue(updatedSchemas.any { it.contains("\"set_tv_volume\"") })
+        assertTrue(updatedSchemas.any { it.contains("\"set_tv_channel\"") })
+        assertTrue(updatedSchemas.any { it.contains("\"set_ac_fan\"") })
+        assertTrue(updatedSchemas.any { it.contains("\"find_remote_profiles\"") })
+        assertTrue(updatedSchemas.any { it.contains("\"get_energy_consumption\"") })
 
         // 8. search_ir_profiles finds bundled catalog & returns IR Lab route
         val searchHit = executor.executeSearchIrProfiles("""{"query":"LG","category":"AC"}""")

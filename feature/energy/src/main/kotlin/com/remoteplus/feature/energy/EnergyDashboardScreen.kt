@@ -1,6 +1,6 @@
 package com.remoteplus.feature.energy
 
-import androidx.activity.compose.rememberLauncherForActivityResult
+import com.remoteplus.core.designsystem.rememberSafeLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -63,10 +63,11 @@ fun EnergyDashboardRoute(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val exportLauncher = rememberLauncherForActivityResult(
+    val launchExportCsv = rememberSafeLauncher(
         contract = ActivityResultContracts.CreateDocument("text/csv"),
+        onLaunchError = { viewModel.reportExportStatus(it) },
     ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberSafeLauncher
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val csv = viewModel.buildExportCsv()
@@ -87,7 +88,7 @@ fun EnergyDashboardRoute(
         onPreviousPeriod = viewModel::previousPeriod,
         onNextPeriod = viewModel::nextPeriod,
         onRefreshMeters = viewModel::refreshAllMeters,
-        onExportCsv = { exportLauncher.launch("remoteplus-energy-${state.selectedPeriod.name.lowercase()}.csv") },
+        onExportCsv = { launchExportCsv("remoteplus-energy-${state.selectedPeriod.name.lowercase()}.csv") },
         onOpenDevice = onOpenDevice,
         onOpenSettings = onOpenSettings,
         onDismissBanner = viewModel::dismissBanner,

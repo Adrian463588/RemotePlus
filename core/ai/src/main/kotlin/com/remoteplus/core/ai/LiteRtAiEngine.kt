@@ -14,6 +14,9 @@ import com.remoteplus.core.model.RemoteTimeouts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -27,9 +30,15 @@ sealed interface AiTurnOutcome {
     data class Failed(val message: String) : AiTurnOutcome
 }
 
+sealed interface AiStreamEvent {
+    data class Delta(val accumulatedText: String) : AiStreamEvent
+    data class Completed(val outcome: AiTurnOutcome) : AiStreamEvent
+}
+
 interface LocalInferenceSession {
     fun initialize(modelPath: String, cacheDir: String, toolExecutor: RemoteToolExecutor, onTool: (ToolExecutionResult) -> Unit)
     fun sendPrompt(prompt: String): String
+    fun sendPromptStreaming(prompt: String): Flow<String> = flow { emit(sendPrompt(prompt)) }
     fun cancelActive()
     fun close()
 }
@@ -78,6 +87,29 @@ class LiteRtLmInferenceSession : LocalInferenceSession {
             .ifBlank { reply.toString() }
     }
 
+    override fun sendPromptStreaming(prompt: String): Flow<String> = flow {
+        val conv = conversation ?: throw IllegalStateException("Conversation not initialized")
+        val acc = StringBuilder()
+        conv.sendMessageAsync(Message.user(prompt), emptyMap()).collect { msg ->
+            val piece = msg.contents.contents
+                .filterIsInstance<Content.Text>()
+                .joinToString("") { it.text }
+            if (piece.isNotEmpty()) {
+                val accStr = acc.toString()
+                if (accStr.isNotEmpty() && piece.startsWith(accStr)) {
+                    acc.clear()
+                    acc.append(piece)
+                } else {
+                    acc.append(piece)
+                }
+                emit(acc.toString())
+            }
+        }
+        if (acc.isEmpty()) {
+            emit("")
+        }
+    }
+
     override fun cancelActive() {
         try {
             conversation?.cancelProcess()
@@ -102,7 +134,7 @@ class LiteRtLmInferenceSession : LocalInferenceSession {
     private companion object {
         const val SYSTEM_INSTRUCTION =
             "You are RemotePlus's offline Smart Home & IR assistant. Respond concisely in the user's language (Indonesian or English) without echoing raw JSON. " +
-                "Only discover or control devices, IR profiles, energy, schedules, or Smart Off via the provided tools (find_device, list_devices, get_room_devices, get_device_state, set_device_power, set_ac_temperature, set_ac_mode, set_ac_fan_speed, set_ac_swing, send_ir_command, search_ir_profiles, set_smart_off, start_pairing, get_current_power, get_energy_usage, run_scene, create_schedule, create_automation, set_child_lock). " +
+                "Only discover or control devices, IR profiles, energy, schedules, or Smart Off via the provided tools (find_device, list_devices, get_room_devices, get_device_state, set_device_power, set_ac_temperature, set_ac_mode, set_ac_fan, set_ac_fan_speed, set_ac_swing, set_tv_volume, set_tv_channel, send_ir_command, find_remote_profiles, search_ir_profiles, set_smart_off, start_pairing, get_current_power, get_energy_usage, get_energy_consumption, run_scene, create_schedule, create_automation, set_child_lock). " +
                 "Distinguish confirmed IoT readback from one-way IR transmission (SENT_UNVERIFIED). Never bypass App Child Lock."
     }
 }
@@ -182,6 +214,51 @@ class LiteRtAiEngine(
             AiTurnOutcome.Failed(ex.message ?: "Local inference error")
         }
     }
+
+    fun askStreaming(prompt: String): Flow<AiStreamEvent> = flow {
+        val trimmed = prompt.trim()
+        if (trimmed.isEmpty()) {
+            emit(AiStreamEvent.Completed(AiTurnOutcome.Failed("Prompt cannot be empty.")))
+            return@flow
+        }
+        val session = activeSession
+        if (session == null) {
+            emit(AiStreamEvent.Completed(AiTurnOutcome.ModelUnavailable("No local Gemma 4 model is currently loaded.")))
+            return@flow
+        }
+        synchronized(recordedToolResults) { recordedToolResults.clear() }
+        var latestText = ""
+        try {
+            val completed = withTimeoutOrNull(RemoteTimeouts.AI_TOTAL_RESPONSE_MS) {
+                session.sendPromptStreaming(trimmed).collect { chunk ->
+                    latestText = chunk
+                    if (chunk.isNotEmpty()) {
+                        emit(AiStreamEvent.Delta(chunk))
+                    }
+                }
+                true
+            }
+            if (completed == null) {
+                session.cancelActive()
+                emit(
+                    AiStreamEvent.Completed(
+                        AiTurnOutcome.TimedOut("Inference timed out after ${RemoteTimeouts.AI_TOTAL_RESPONSE_MS / 1000}s."),
+                    ),
+                )
+            } else {
+                val tools = synchronized(recordedToolResults) { recordedToolResults.toList() }
+                val finalText = latestText.ifBlank {
+                    tools.lastOrNull()?.message ?: "Done."
+                }
+                emit(AiStreamEvent.Completed(AiTurnOutcome.Reply(text = finalText, toolResults = tools)))
+            }
+        } catch (cancel: CancellationException) {
+            session.cancelActive()
+            throw cancel
+        } catch (ex: Exception) {
+            emit(AiStreamEvent.Completed(AiTurnOutcome.Failed(ex.message ?: "Local inference error")))
+        }
+    }.flowOn(ioDispatcher)
 
     fun cancelActive() {
         activeSession?.cancelActive()

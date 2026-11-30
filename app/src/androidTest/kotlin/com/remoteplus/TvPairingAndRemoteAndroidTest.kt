@@ -66,6 +66,10 @@ class TvPairingAndRemoteAndroidTest {
         val noEmitterTitle = activity.getString(com.remoteplus.core.remote.R.string.receipt_no_emitter_title)
         val saveLabel = activity.getString(com.remoteplus.feature.devices.R.string.pair_save)
 
+        compose.waitForIdle()
+        if (compose.onAllNodesWithText("Use App-Private Storage").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText("Use App-Private Storage").performClick()
+        }
         awaitText(addButtonText)
         compose.onNodeWithText(addButtonText).performScrollTo().performClick()
 

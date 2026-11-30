@@ -1,0 +1,33 @@
+## Why
+
+Physical testing on POCO X7 Pro (`QSWSEMRKNFZ9LJRC`) and live screenshot/logcat audits uncovered critical production defects and UX regressions in RemotePlus:
+
+1. **FragmentActivity 16-bit `requestCode` Crash (P0):** `androidx.biometric:biometric:1.1.0` pulls legacy `androidx.fragment:fragment:1.2.5`, causing `IllegalArgumentException: Can only use lower 16 bits for requestCode` whenever Compose `ActivityResultLauncher`s (`Select .litertlm file`, SAF folder picker, permission prompts) launch on `MainActivity`.
+2. **Missing SAF Folder Workspace & Persistence (P0):** Devices, settings, automation, energy snapshots, AI sessions, and downloaded models live only in internal app storage; app reinstall or storage cleanup loses user configuration and AI models (`gemma-4-E2B-it.litertlm`), and first launch lacks structured `RemotePlus/` folder initialization & restore.
+3. **Saved Devices Not Appearing on Home & Stale Filter Trap (P0):** Saving a paired IR device (e.g., `LG Bedroom`) navigates into the remote screen instead of returning to Home, leaves room/favorites/search filters stale, and stacks tall Smart Home cards above `Saved devices`, pushing saved cards off the initial viewport.
+4. **Cross-Brand IR Profile Jumping & Duplicate Navigation Controls (P0):** `UniversalDeviceCatalog.candidateProfileIdsFor` appends other brands (e.g., jumping from `LG` AC to `Daikin`), while `PairDeviceScreen` renders redundant icon and text Prev/Next controls.
+5. **Broken One-Click Local AI Onboarding & Incomplete Tool Execution (P0/P1):** Clicking the AI model picker crashes without `fragment:1.8.6`, there is no one-click resumable in-app `Download AI Model` workflow, manual SAF import is exposed prominently on the chat screen instead of Settings, TV D-pad `*_arrow` keys (e.g., Sony Bravia) fall back to raw extra keys, `LG.ir` 6-button stub ranks above full LG TV profiles, and the 18-category IR catalog needs richer validated `CC0-1.0` coverage without synthetic duplicates.
+6. **UI Visual Overload / AI-Slop Clutter (P1/P2):** Home, Energy, Smart, AI, Settings, AC Remote, and TV Remote contain permanent banners, debug panels, redundant stats, and unpolished layouts.
+
+## What Changes
+
+- **Sprint 05 (`sprint-05-critical-fixes-saf-ai-ui`)** delivers canonical fixes (`FR-501..FR-512`, verified by `TC-01..TC-20`) across `:app`, `:core:model`, `:core:database`, `:core:remote`, `:core:ai`, `:core:designsystem`, and `:feature:{devices,remote,energy,automation,assistant,settings}` while preserving the 5-tab architecture (`Home`, `Energy`, `Smart`, `AI`, `Settings`), Rust JNI ABI `v1`, and `GPL-3.0-or-later`.
+- **P0 Crash & Lifecycle Fix:** Pin `androidx.fragment:fragment-ktx:1.8.6` across dependency resolution so all `ActivityResultLauncher`s work without `requestCode` overflow while retaining `FragmentActivity` for `BiometricPrompt`.
+- **SAF Workspace & Recovery:** Add first-launch Storage Onboarding (`Select Storage Folder` via `OpenDocumentTree` + app-private fallback), persistable URI permissions, structured `RemotePlus/` subfolders (`models/`, `devices/{infrared,smart_home}`, `profiles/{ac,tv,others}`, `automation/`, `energy/`, `ai/sessions/`, `settings/`, `backups/`), versioned JSON sync/restore/merge (Room `v6` + `AiSessionEntity`), and Settings `Workspace folder` + `Backup & restore`. Sensitive credentials remain encrypted inside Android Keystore (`CredentialStore`), never plaintext in SAF JSON.
+- **One-Click Local AI Model Download & Streaming Agentic Chat:** Implement resumable HTTP `Range` + SHA-256 verified WorkManager (`DATA_SYNC` foreground) download for pinned `litert-community/gemma-4-E2B-it-litert-lm` (`2,588,147,712` B, SHA-256 `181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c`), Pause/Resume/Cancel/Retry/storage preflight/auto-discovery, private mmap bridge alongside SAF `models/`, streaming `Conversation.sendMessageAsync` output, Stop/Regenerate/New chat/Clear session, complete deterministic AI tools (`list_devices`, `find_device`, `get_device_state`, `set_device_power`, `set_ac_temperature`, `set_ac_mode`, `set_ac_fan`, `send_ir_command`, `set_tv_volume`, `set_tv_channel`, `find_remote_profiles`, `create_automation`, `create_schedule`, `get_energy_consumption`) with disambiguation and compact risk confirmation, and clean minimalist AI UI.
+- **Strict Brand IR Pairing, Expanded CC0-1.0 Catalog & Controller Polish:** Restrict pairing candidates strictly to `(category + brand)` with a single `< [Test] >` stepper, fix `TvAction.fromSignalName` `*_arrow` mapping, expand curated Flipper-IRDB (`CC0-1.0`) multi-profile `.ir` assets validated by Rust `parse_flipper_ir` without duplicates, reset filters & return directly to Home on Save, and redesign `Home`, `Energy`, `Smart`, `AI`, `Settings`, `AC Remote`, and `TV Remote` in Clean Crayon Style.
+
+## Capabilities
+
+### New Capabilities
+- `saf-persistence`: Folder-based SAF workspace (`RemotePlus/`), atomic JSON sync/restore/merge, storage onboarding, permission/corruption recovery, and crash-free `ActivityResultLauncher` handling (`FR-501..FR-503`).
+- `local-ai-download`: One-click WorkManager resumable verified download of `gemma-4-E2B-it.litertlm`, auto-discovery, streaming `LiteRT-LM` chat, Room-backed session persistence, complete offline tool execution, and Settings model management (`FR-504..FR-506`).
+- `ir-database-pairing`: Strict brand-isolated pairing (`Profile X of N`), single `< [Test] >` flow, Save-to-Home visibility & filter reset, `TvAction` `*_arrow` mapping, and expanded Rust-verified `CC0-1.0` IR database (`FR-507..FR-509`).
+- `ui-redesign`: Clean Crayon Style overhaul of `Home`, `Energy`, `Smart`, `AI`, `Settings`, `AC Remote`, and `TV Remote` honoring WCAG 2.2 AA, `>=48dp` targets, Light/Dark, EN/ID, and 1.0x–2.0x font scale (`FR-510..FR-512`).
+- `permissions-stability`: Reusable native permission & Activity Result lifecycle handling (`Camera`, `Nearby Wi-Fi / Location`, `Bluetooth Scan/Connect`, `Microphone`, `SAF / Documents`, `Notifications`, `Exact Alarms`), safe Camera2/ZXing QR frame decoding & lifecycle release, and exception-guarded launcher execution (`FR-513`, `TC-21..TC-23`).
+
+## Impact
+
+- Dependencies: `+fragment-ktx:1.8.6` alignment in `gradle/libs.versions.toml` and affected modules; no proprietary runtime dependencies.
+- Database: Room schema bumped cleanly `v5 -> v6` with `MIGRATION_5_6` (`ai_sessions` + `ai_messages` tables) and schema export + migration test.
+- Manifest: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS` (only requested when starting background download, never forced cold on startup), and WorkManager `SystemForegroundService` `dataSync` declaration.
