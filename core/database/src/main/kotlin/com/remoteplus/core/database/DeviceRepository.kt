@@ -39,6 +39,8 @@ interface DeviceRepository {
     suspend fun savePairedDevice(device: PairedDevice): SaveDeviceResult
     suspend fun updateDeviceMetadata(id: Long, name: String, room: String): Boolean = false
     suspend fun setDeviceFavorite(id: Long, isFavorite: Boolean): Boolean = false
+    suspend fun duplicateDevice(id: Long, newPairingId: String, copySuffix: String = "Copy"): SaveDeviceResult =
+        SaveDeviceResult.Failed("Unsupported")
     suspend fun deleteDevice(id: Long): Boolean
 
     fun observeCustomProfiles(): Flow<List<CustomProfile>> = flowOf(emptyList())
@@ -119,6 +121,23 @@ class RoomDeviceRepository(
                 dao.updateFavorite(id, isFavorite) > 0
             }
         } == true
+    }
+
+    override suspend fun duplicateDevice(id: Long, newPairingId: String, copySuffix: String): SaveDeviceResult {
+        val original = getDevice(id) ?: return SaveDeviceResult.Failed("Device not found")
+        val copy = original.copy(
+            id = 0L,
+            pairingId = newPairingId,
+            name = "${original.name} ($copySuffix)",
+            createdAtEpochMs = System.currentTimeMillis(),
+        )
+        val saved = savePairedDevice(copy)
+        if (saved is SaveDeviceResult.Saved) {
+            getDesiredAcState(id)?.let { acState ->
+                saveDesiredAcState(acState.copy(deviceId = saved.id))
+            }
+        }
+        return saved
     }
 
     override suspend fun deleteDevice(id: Long): Boolean {

@@ -74,12 +74,12 @@
     <string name="pair_hardware_unsupported_carrier">Phone emitter does not support this profile’s %1$,d Hz carrier.</string>
     <string name="pair_test_power">Test Power</string>
     <string name="pair_testing_power">Sending power test…</string>
-    <string name="pair_confirm_heading">Did your TV respond?</string>
+    <string name="pair_confirm_heading">Did your device respond?</string>
     <string name="pair_confirm_countdown">Confirm within %1$d s to unlock saving.</string>
     <string name="pair_confirm_yes">Yes, it worked</string>
     <string name="pair_confirm_no">No</string>
     <string name="pair_confirm_timed_out">Confirmation window expired (10 s). Test Power again when ready.</string>
-    <string name="pair_confirm_rejected">TV did not respond. Saving stays locked until a test works.</string>
+    <string name="pair_confirm_rejected">Device did not respond. Saving stays locked until a test works.</string>
     <string name="pair_confirmed_heading">Confirmed by you · Name and save</string>
     <string name="pair_name_label">Device name</string>
     <string name="pair_room_label">Room</string>
@@ -107,4 +107,24 @@
     <string name="ir_lab_save_action">Save Custom Remote</string>
     <string name="ir_lab_usb_title">External IR Learning (USB)</string>
     <string name="ir_lab_usb_not_attached">Unsupported on current hardware — no verified USB IR capture adapter attached.</string>
+
+    <string name="devices_duplicate">Duplicate</string>
+    <string name="devices_copy_suffix">Copy</string>
+    <string name="devices_more_actions">More actions</string>
+    <string name="devices_favorite_on">Unfavorite</string>
+    <string name="devices_favorite_off">Favorite</string>
+
+    <string name="add_categories_heading">Select infrared device category</string>
+    <string name="add_all_brands">All brands</string>
+    <string name="add_change_category">All categories</string>
+    <string name="add_profiles_count">%1$d profiles</string>
+
+    <string name="pair_title_device">Pair %1$s</string>
+    <string name="pair_profile_counter">Profile %1$d of %2$d</string>
+    <string name="pair_prev_profile">Previous profile</string>
+    <string name="pair_next_profile">Try next profile</string>
+    <string name="pair_cancel">Cancel pairing</string>
+    <string name="pair_additional_heading">Optional: Test additional commands</string>
+    <string name="pair_additional_warning">If commands do not match, switch to another profile before saving.</string>
+    <string name="pair_open_manual_lab">Open Manual IR Lab</string>
 </resources>

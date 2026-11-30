@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,9 +45,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.remoteplus.core.designsystem.CategorySketch
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
 import com.remoteplus.core.designsystem.RemotePlusTheme
@@ -92,6 +97,7 @@ fun AddDeviceRoute(
         onSelectProfile = viewModel::selectProfile,
         onDismissError = viewModel::dismissError,
         onSelectCategory = viewModel::onSelectCategory,
+        onSelectBrand = viewModel::onSelectBrand,
         onSelectAcProfile = viewModel::selectAcProfile,
         onOpenManualIrLab = onOpenManualIrLab,
         onSelectMode = viewModel::setMode,
@@ -113,6 +119,7 @@ fun AddDeviceScreen(
     onSelectProfile: (String) -> Unit,
     onDismissError: () -> Unit,
     onSelectCategory: (DeviceCategory?) -> Unit = {},
+    onSelectBrand: (String?) -> Unit = {},
     onSelectAcProfile: (String) -> Unit = {},
     onOpenManualIrLab: () -> Unit = {},
     onSelectMode: (AddDeviceMode) -> Unit = {},
@@ -190,38 +197,6 @@ fun AddDeviceScreen(
                             label = { Text(stringResource(R.string.add_search_hint)) },
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        if (state.showCategoryFilters) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                                verticalArrangement = Arrangement.spacedBy(Layout.space4),
-                            ) {
-                                FilterChip(
-                                    selected = state.selectedCategory == null,
-                                    onClick = { onSelectCategory(null) },
-                                    label = { Text(stringResource(R.string.devices_filter_all)) },
-                                )
-                                DeviceCategory.entries.filter { it.supportsIrCatalog }.forEach { category ->
-                                    FilterChip(
-                                        selected = state.selectedCategory == category,
-                                        onClick = { onSelectCategory(category) },
-                                        label = { Text(category.labelEn) },
-                                    )
-                                }
-                            }
-                        } else {
-                            Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = colors.primaryContainer,
-                                contentColor = colors.onPrimaryContainer,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.add_category_tv),
-                                    style = typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
-                                )
-                            }
-                        }
 
                         state.error?.let { error ->
                             val detailRes = when (error) {
@@ -243,50 +218,167 @@ fun AddDeviceScreen(
                             }
                         }
 
-                        if (state.entries.isEmpty() && state.acEntries.isEmpty()) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.medium,
-                                color = colors.surface,
-                                border = BorderStroke(1.dp, colors.outline),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(Layout.space16),
-                                    verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                        val showCategoryGrid =
+                            state.showCategoryFilters && state.searchQuery.isBlank() && state.selectedCategory == null
+
+                        if (showCategoryGrid) {
+                            Text(
+                                text = stringResource(R.string.add_categories_heading),
+                                style = typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            DeviceCategory.entries.filter { it.supportsIrCatalog }.chunked(2).forEach { rowCats ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.add_empty_title),
-                                        style = typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.add_empty_body),
-                                        style = typography.bodyMedium,
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                    OutlinedButton(
-                                        onClick = { onSearchQueryChange("") },
-                                        modifier = Modifier.heightIn(min = Layout.minTouch),
-                                    ) {
-                                        Text(stringResource(R.string.add_clear_search))
+                                    rowCats.forEach { category ->
+                                        Surface(
+                                            onClick = {
+                                                if (category == DeviceCategory.CUSTOM) {
+                                                    onOpenManualIrLab()
+                                                } else {
+                                                    onSelectCategory(category)
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 96.dp),
+                                            shape = MaterialTheme.shapes.medium,
+                                            color = colors.surface,
+                                            border = BorderStroke(1.dp, colors.outline),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(Layout.space12),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                                            ) {
+                                                CategorySketch(
+                                                    category = category,
+                                                    modifier = Modifier.size(44.dp),
+                                                )
+                                                Text(
+                                                    text = category.labelEn,
+                                                    style = typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (rowCats.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
                         } else {
-                            state.acEntries.forEach { acEntry ->
-                                AcCatalogCard(
-                                    entry = acEntry,
-                                    enabled = state.loadingProfileId == null,
-                                    onClick = { onSelectAcProfile(acEntry.id) },
-                                )
+                            if (state.showCategoryFilters && state.selectedCategory != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    TextButton(
+                                        onClick = { onSelectCategory(null) },
+                                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                    ) {
+                                        Text("← ${stringResource(R.string.add_change_category)}")
+                                    }
+                                    Text(
+                                        text = state.selectedCategory.labelEn,
+                                        style = typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                if (state.brands.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                    ) {
+                                        FilterChip(
+                                            selected = state.selectedBrand == null,
+                                            onClick = { onSelectBrand(null) },
+                                            label = { Text(stringResource(R.string.add_all_brands)) },
+                                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                        )
+                                        state.brands.forEach { summary ->
+                                            FilterChip(
+                                                selected = state.selectedBrand.equals(summary.brand, ignoreCase = true),
+                                                onClick = { onSelectBrand(summary.brand) },
+                                                label = { Text("${summary.brand} (${summary.profileCount})") },
+                                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (!state.showCategoryFilters) {
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = colors.primaryContainer,
+                                    contentColor = colors.onPrimaryContainer,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.add_category_tv),
+                                        style = typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
+                                    )
+                                }
                             }
-                            state.entries.forEach { entry ->
-                                CatalogProfileCard(
-                                    entry = entry,
-                                    isLoading = state.loadingProfileId == entry.id,
-                                    enabled = state.loadingProfileId == null,
-                                    onClick = { onSelectProfile(entry.id) },
-                                )
+
+                            if (state.entries.isEmpty() && state.acEntries.isEmpty()) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = colors.surface,
+                                    border = BorderStroke(1.dp, colors.outline),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(Layout.space16),
+                                        verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.add_empty_title),
+                                            style = typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.add_empty_body),
+                                            style = typography.bodyMedium,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                        OutlinedButton(
+                                            onClick = {
+                                                onSearchQueryChange("")
+                                                onSelectBrand(null)
+                                            },
+                                            modifier = Modifier.heightIn(min = Layout.minTouch),
+                                        ) {
+                                            Text(stringResource(R.string.add_clear_search))
+                                        }
+                                    }
+                                }
+                            } else {
+                                state.acEntries.forEach { acEntry ->
+                                    AcCatalogCard(
+                                        entry = acEntry,
+                                        enabled = state.loadingProfileId == null,
+                                        onClick = { onSelectAcProfile(acEntry.id) },
+                                    )
+                                }
+                                state.entries.forEach { entry ->
+                                    CatalogProfileCard(
+                                        entry = entry,
+                                        isLoading = state.loadingProfileId == entry.id,
+                                        enabled = state.loadingProfileId == null,
+                                        onClick = { onSelectProfile(entry.id) },
+                                    )
+                                }
                             }
                         }
 

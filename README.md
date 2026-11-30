@@ -1,6 +1,6 @@
 # RemotePlus
 
-**Offline-first universal infrared remote, Manual IR Lab, Local Smart Home IoT controller (Tuya LAN / MQTT / Home Assistant), energy monitoring, bilingual speech-to-text, and local AI assistant (`Gemma 4 E2B IT`) for Android.**
+**Offline-first universal infrared remote (18 IR categories, 9 clean-room A/C engines), Manual IR Lab, Local Smart Home IoT controller (Tuya LAN / MQTT / Home Assistant), energy monitoring, bilingual speech-to-text, and local AI assistant (`Gemma 4 E2B IT`) for Android.**
 
 [![License: GPL v3+](https://img.shields.io/badge/License-GPLv3%2B-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/Platform-Android%20(minSdk%2026%2C%20targetSdk%2036)-green.svg)
@@ -12,28 +12,27 @@ RemotePlus pairs a memory-safe Rust core (`native/ir-core` + `native/ir-jni`) wi
 
 ## Core Features
 
-1. **Universal Infrared Remote & Full-State A/C Checksums (15 Categories)**
-   - Covers all 15 PRD device categories (`AC`, `TV`, `Fan`, `Set-top Box`, `Projector`, `DVD / Blu-ray`, `AV Receiver`, `Soundbar`, `HDMI Switch`, `Camera`, `Smart Box`, `Lighting`, `Air Purifier`, `Heater / Water Heater`, and `Custom IR Remote`).
-   - Bundles 16 SHA-256 verified `CC0-1.0` starter profiles from `Lucaslhm/Flipper-IRDB` plus clean-room stateful Rust A/C encoders (`LG AC 28-bit` nibble checksum and `Coolix AC 24-bit` complementary bytes).
-   - Separates desired A/C state (`DesiredAcState`) from durable `command_receipts` (`SENT_UNVERIFIED` / `FAILED`).
+1. **Universal Infrared Remote & Full-State A/C Checksums (18 Categories)**
+   - Covers all 18 Mi Remote IR categories (`Mi TV / Mi Box`, `TV`, `Set-top Box`, `AC`, `Fan`, `Smart Box`, `A/V Receiver`, `DVD / Blu-ray`, `Projector`, `Chinese Satellite TV`, `Camera`, `Soundbar`, `Home Theater`, `HDMI Switch`, `Lighting`, `Air Purifier`, `Water Heater / Heater`, and `Custom IR Remote`).
+   - Bundles **48** SHA-256 verified `CC0-1.0` `.ir` profiles (`Lucaslhm/Flipper-IRDB`) plus **14** A/C catalog entries powered by **9 clean-room stateful Rust A/C encoders** (`LG 28-bit`, `Coolix 24-bit`, `Gree 64-bit`, `Daikin ARC433`, `Panasonic 27-byte Kaseikyo`, `Mitsubishi 144-bit`, `Sharp 13-byte`, `Samsung 14-byte`, `TCL/Hisense 112-bit`), alongside `NEC`/`NECext`, `Kaseikyo`, `Samsung32`, `Sony SIRC` (3-burst repeat), `Philips RC5/RC6`, `JVC`, and bounded `Raw`.
+   - Includes guided multi-profile pairing (`Test Power` -> `Profile 1 of N` switching -> secondary key test), capability-gated AC controls (`More AC Controls` + `Timer` sheets), Water Heater confirmation prompts, `IrDispatcher` rapid-tap debounce + async inter-frame cooldown, and Room `v4` state persistence.
 2. **Manual IR Lab & Calibration (`Easy` & `Advanced`)**
    - Accessible via **Settings → Open Manual IR Lab** or **+ Add → Infrared → Open Manual IR Lab**.
    - Reports `ConsumerIrManager.hasIrEmitter()`, exact disjoint carrier intervals in Hz, and explicitly discloses `Optical wavelength: Not measured or configurable via Android APIs`.
-   - Includes Easy Mode (1s cooldown, 20-test session cap), Advanced Mode (disjoint-validated carrier slider + 8 protocols/Raw + live `µs` waveform canvas + SAF JSON import/export), and honest `UsbManager` IR-receiver gating.
+   - Includes Easy Mode, Advanced Mode (disjoint-validated carrier slider + protocol encoder + live `µs` waveform canvas + SAF JSON import/export), and honest `UsbManager` IR-receiver gating.
 3. **Local Smart Home IoT Control (`Tuya LAN v3.1–v3.5`, `MQTT`, `Home Assistant LAN`)**
    - Bounded LAN discovery (`Tuya UDP 6666/6667`, `NSD/mDNS`, `SSDP`) and RFC1918/loopback validation (`LanAddressValidator`) blocking public internet hosts.
-   - `TuyaLocal` (`3.1`, `3.3`, `3.4` session HMAC-SHA256, `3.5` 6699 AES-GCM), verified DPS profiles (`TUYA_PLUG_METERING_V1`, `TUYA_PLUG_BASIC`, `TUYA_BULB_RGBCW`), and SAF JSON credential import.
-   - All `localKey` / broker secrets / bearer tokens are encrypted at rest with **Android Keystore AES-256-GCM** (`CredentialStore`) and never stored in Room SQLite.
-   - Multi-home / Room organization and **Device Groups** (e.g., controlling multiple Living Room bulbs together for ON/OFF, brightness, or dusk-to-dawn schedules).
+   - `TuyaLocal` (`3.1`, `3.3`, `3.4` session HMAC-SHA256, `3.5` 6699 AES-GCM) and SAF JSON credential import, with all `localKey` / broker secrets / bearer tokens encrypted at rest in **Android Keystore AES-256-GCM** (`CredentialStore`) and never stored in Room SQLite.
+   - Multi-home / Room organization and **Device Groups** for simultaneous multi-bulb/multi-device control and scheduling.
 4. **Energy Monitoring & Cost Estimation (`:feature:energy`)**
    - Displays live Watt (`W`), Voltage (`V`), Current (`mA`), and Cumulative `kWh` (non-metering plugs show `—`; never fabricated).
-   - Computes hardware cumulative deltas (safe counter-reset handling) or gap-aware trapezoidal Watt integration across **Day / Week / Month / Year** bar charts, user-configured IDR/kWh tariff estimates, submeter non-double-counting, and timezone-aware SAF CSV export.
+   - Computes hardware cumulative deltas or gap-aware trapezoidal Watt integration across **Day / Week / Month / Year** bar charts, user-configured IDR/kWh tariff estimates, submeter non-double-counting, and timezone-aware SAF CSV export.
 5. **Automation Engine & Defense-in-Depth Child Lock (`:feature:automation`)**
    - **Tap-to-Run Scenes** and persistent **Automation Rules** (`Schedule M–S`, `Countdown`, `Auto-Off`, `Circulate`, `Overcharge Cutoff <3W/40m`, `Power Overload Guard`) via `AlarmManager` + 15-min `WorkManager` reconciliation + `BOOT_COMPLETED` recovery and `SKIP_STALE_ON` guard.
    - **Child Lock Security:** Distinct **Physical Button Lock** (Tuya DP 41), **App Child Lock** (`BiometricPrompt` + salted SHA-256 PIN across UI, Scenes, and AI), and **Anti Rapid-Tap** per-plug cooldown.
 6. **Local Agentic AI (`Gemma 4 E2B IT`) & Bilingual Push-to-Talk (`ID / EN`)**
    - Uses `com.google.ai.edge.litertlm:litertlm-android` (`0.13.1`) with SAF `.litertlm` model import (no weights bundled in repo/APK).
-   - 11-tool allowlisted `RemoteToolExecutor` supports IR, Smart Plugs, Room Groups, live wattage, energy usage queries, scenes, and schedule proposals requiring explicit user confirmation in UI (AI is strictly blocked from disabling Child Lock).
+   - Allowlisted `RemoteToolExecutor` supports all 9 AC protocols, IR key normalization, Water Heater safety confirmation, Smart Plugs, Room Groups, live wattage, energy usage queries, scenes, and schedule proposals requiring explicit user confirmation in UI.
 7. **Release Hardening & Security**
    - Zero startup runtime permission popups; zero automatic App Settings redirects.
    - `networkSecurityConfig` enforces `cleartextTrafficPermitted="false"`; R8 minification & resource shrinking verified on physical Android 16 ARM64 hardware (`16 KB` ELF `PT_LOAD` and `zipalign -P 16` aligned).
@@ -44,35 +43,35 @@ RemotePlus pairs a memory-safe Rust core (`native/ir-core` + `native/ir-jni`) wi
 
 Captured on physical **POCO X7 Pro (`2412DPC0AG`, Android 16, `arm64-v8a`)**:
 
-| Home Dashboard | Energy Monitor | Smart Automation |
-| :---: | :---: | :---: |
-| ![Home](output/sprint-03/revision-01/evidence/01-home-dashboard.png) | ![Energy](output/sprint-03/revision-01/evidence/02-energy-monitor.png) | ![Smart](output/sprint-03/revision-01/evidence/03-smart-automation.png) |
-
-| Local AI Assistant | Tools & Settings | Wi-Fi / LAN Add Device | Manual IR Lab (Live IR Hardware) |
+| 18-Category Add Grid | Multi-Profile Pairing | AC Remote (9 Rust Engines) | More AC Sheet (Capability-Gated) |
 | :---: | :---: | :---: | :---: |
-| ![AI](output/sprint-03/revision-01/evidence/04-ai-assistant.png) | ![Settings](output/sprint-03/revision-01/evidence/05-tools-settings.png) | ![Add IoT](output/sprint-03/revision-01/evidence/06-add-device-iot-lan.png) | ![Manual IR Lab](output/sprint-03/revision-01/evidence/07-manual-ir-lab.png) |
+| ![Add 18 Categories](output/sprint-03/revision-02/evidence/01-add-18-categories.png) | ![Pair Multi-Profile](output/sprint-03/revision-02/evidence/02-pair-multi-profile.png) | ![AC Remote](output/sprint-03/revision-02/evidence/03-ac-remote-main.png) | ![AC More Sheet](output/sprint-03/revision-02/evidence/04-ac-remote-more-sheet.png) |
+
+| Saved Remotes 2-Col Grid | Category Remote (`LG TV`) | Manual IR Lab (18 Categories) | Smart Home Dashboard |
+| :---: | :---: | :---: | :---: |
+| ![Home Grid](output/sprint-03/revision-02/evidence/05-home-saved-remotes-grid.png) | ![LG TV](output/sprint-03/revision-02/evidence/06-category-remote-tv.png) | ![Manual IR Lab](output/sprint-03/revision-02/evidence/07-manual-ir-lab.png) | ![Home](output/sprint-03/revision-01/evidence/01-home-dashboard.png) |
 
 ---
 
-## Architecture & Room v3 Schema
+## Architecture & Room v4 Schema
 
 ```mermaid
 flowchart TD
     UI["Jetpack Compose 5-Tab UI (Home / Energy / Smart / AI / Settings)"] --> VM["ViewModels & StateFlow"]
-    VM --> AI["core:ai (LiteRtAiEngine + 11-Tool RemoteToolExecutor)"]
+    VM --> AI["core:ai (LiteRtAiEngine + RemoteToolExecutor)"]
     VM --> STT["core:speech (ID / EN Push-to-Talk)"]
     VM --> IOT["core:iot (UniversalDeviceDispatcher, Tuya LAN 3.1-3.5, EnergyEngine, AutomationScheduler, Keystore Vault)"]
-    VM --> IR["core:remote (IrDispatcher + 15-Category Flipper-IRDB Catalog)"]
-    VM --> DB["core:database (Room v3 + DataStore Preferences)"]
+    VM --> IR["core:remote (IrDispatcher + 48 Flipper-IRDB + 14 AC Catalog)"]
+    VM --> DB["core:database (Room v4 + DataStore Preferences)"]
     AI --> IOT
     AI --> IR
     IOT --> IR
-    IR --> BRIDGE["core:nativebridge (JNI ABI v1)"]
+    IR --> BRIDGE["core:nativebridge (JNI ABI v1 / EncodeAcStateV2)"]
     IOT --> BRIDGE
-    BRIDGE --> RUST["native/ir-jni + ir-core (IR Encoders, Tuya CRC32/Frame Validator, Energy Integrator)"]
+    BRIDGE --> RUST["native/ir-jni + ir-core (9 AC Encoders, Kaseikyo/SIRC/JVC, Tuya CRC32/Frame Validator, Energy Integrator)"]
 ```
 
-Room `v3` (`Migration(2, 3)` in `core/database/schemas/.../3.json`) extends `v2` (`paired_devices`, `custom_profiles`, `desired_states`, `command_receipts`, `model_metadata`) with `homes`, `home_rooms`, `device_groups`, `iot_devices` (alias `credential_ref` only — zero plaintext keys), `iot_device_states`, `energy_samples`, `energy_aggregates`, `automation_rules`, `scenes`, and `execution_logs`.
+Room `v4` (`MIGRATION_3_4` in `core/database/schemas/.../4.json`) extends `v3` by persisting full AC desired state columns (`horizontal_swing`, `airflow_direction`, `timer_minutes`, `sleep_mode`, `turbo_mode`, `eco_mode`, `quiet_mode`, `display_led_on`, `last_commanded_summary`) on `desired_states` alongside all Smart Home / Energy / Automation tables.
 
 ---
 
@@ -106,24 +105,26 @@ $env:ANDROID_SERIAL="QSWSEMRKNFZ9LJRC"
 
 ## Documentation, Security & Verification Reports
 
-- **Sprint 03 Rev 01 Guide & Reports:**
-  - [output/sprint-03/revision-01/summary.md](output/sprint-03/revision-01/summary.md)
-  - [output/sprint-03/revision-01/checklist.md](output/sprint-03/revision-01/checklist.md)
-  - [output/sprint-03/revision-01/test-results.md](output/sprint-03/revision-01/test-results.md)
-  - [output/sprint-03/revision-01/device-compatibility.md](output/sprint-03/revision-01/device-compatibility.md)
-  - [output/sprint-03/revision-01/screen-coverage.md](output/sprint-03/revision-01/screen-coverage.md)
-  - [output/sprint-03/revision-01/MANUAL_GUIDE.md](output/sprint-03/revision-01/MANUAL_GUIDE.md)
-- **Sprint 03 IR Baseline Summary:** [output/sprint-03/summary.md](output/sprint-03/summary.md)
+- **Sprint 03 Rev 02 (Mi Remote IR Parity):**
+  - [output/sprint-03/revision-02/summary.md](output/sprint-03/revision-02/summary.md)
+  - [output/sprint-03/revision-02/checklist.md](output/sprint-03/revision-02/checklist.md)
+  - [output/sprint-03/revision-02/test-results.md](output/sprint-03/revision-02/test-results.md)
+  - [output/sprint-03/revision-02/feature-parity-matrix.md](output/sprint-03/revision-02/feature-parity-matrix.md)
+  - [output/sprint-03/revision-02/device-compatibility.md](output/sprint-03/revision-02/device-compatibility.md)
+  - [output/sprint-03/revision-02/screen-coverage.md](output/sprint-03/revision-02/screen-coverage.md)
+  - [output/sprint-03/revision-02/MANUAL_GUIDE.md](output/sprint-03/revision-02/MANUAL_GUIDE.md)
+- **Sprint 03 Rev 01 (Smart Home IoT Baseline):** [output/sprint-03/revision-01/summary.md](output/sprint-03/revision-01/summary.md)
+- **Sprint 03 IR Baseline:** [output/sprint-03/summary.md](output/sprint-03/summary.md)
 - **Security Policy & Notices:** [SECURITY.md](SECURITY.md) | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 ---
 
 ## Current Verification Status
 
-- **Offline Unit Tests, Rust Tests/Clippy, Room `v1->v2->v3`, Keystore AES-GCM, Consumer IR Emitter & 5-Tab UI on POCO X7 Pro, R8 Release (`485 ms` launch / `0` crashes / `16 KB` ELF aligned):** `PASS`
-- **Live Physical Tuya Smart Plug / Bulb LAN Actuation:** `BLOCKED` pending physical Tuya LAN endpoint in local hardware testbench (codec & V3.4 loopback verified `PASS`).
+- **Offline Rust (`18` `ir-core` + `2` `ir-jni` = `20`), JVM Unit Tests (`82` debug + `82` release), OpenSpec (`5/5`), Room `v1->v4` (`5/5`), Keystore AES-GCM (`1/1`), POCO X7 Pro Consumer IR & Mi Remote 18-Category UI (`13` passed, `1` non-IR skipped), and R8 Release (`889 ms` cold launch / `0` crashes / `16 KB` ELF aligned):** `PASS`
+- **External Physical Appliance IR Reception & Physical Tuya Smart Plug / Bulb LAN Actuation:** `BLOCKED` pending physical external receivers and Tuya LAN hardware endpoints in testbench.
 - **On-Device `.litertlm` Token Generation:** `BLOCKED` until external model bundle is imported on physical phone.
-- **Public GitHub Push / Release Signing:** Requires explicit user authorization and release keystore credentials.
+- **Play Store / Signed Public Release Distribution:** Excluded from scope; release APK verification performed with temporary debug keystore deleted after smoke test.
 
 ---
 

@@ -67,4 +67,32 @@ class DevicesHomeViewModelTest {
 
         collector.cancel()
     }
+
+    @Test
+    fun duplicatesDeviceAndTogglesFavorite() = runTest(dispatcher) {
+        val repo = FakeDeviceRepository()
+        val ac = PairedDevice(1L, "p1", "ac-lg-standard-28", "LG", "Dual Inverter", "LG AC", "Living Room", 1L)
+        repo.saved.value = listOf(ac)
+
+        val vm = DevicesHomeViewModel(
+            detectInfrared = { IrCapabilities.Ready(listOf(CarrierRange(30_000, 56_000))) },
+            checkNativeBridge = { NativeBridgeStatus.Ready(1) },
+            repository = repo,
+            infraredWorker = dispatcher,
+            nativeWorker = dispatcher,
+        )
+        val collector = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        vm.toggleFavorite(ac)
+        advanceUntilIdle()
+        assertEquals(true, vm.uiState.value.allDevices.single().isFavorite)
+
+        vm.duplicateDevice(vm.uiState.value.allDevices.single())
+        advanceUntilIdle()
+        assertEquals(2, vm.uiState.value.allDevices.size)
+        assertEquals("LG AC (Copy)", vm.uiState.value.allDevices.last().name)
+
+        collector.cancel()
+    }
 }

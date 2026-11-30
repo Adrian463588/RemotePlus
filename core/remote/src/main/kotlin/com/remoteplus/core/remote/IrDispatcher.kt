@@ -11,6 +11,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -27,6 +28,7 @@ enum class IrSendReceipt {
     UNSUPPORTED_CARRIER,
     OUTCOME_UNKNOWN,
     DUPLICATE,
+    COOLDOWN_DEBOUNCED,
     BUSY,
     QUEUE_TIMEOUT,
 }
@@ -45,25 +47,46 @@ class AndroidIrTransport(context: Context) : IrTransport {
 }
 
 /**
- * Serializes hardware IR transmissions through a bounded queue with duplicate-ID suppression.
+ * Serializes hardware IR transmissions through a bounded queue with duplicate-ID suppression,
+ * rapid-tap debounce, and async inter-frame cooldown.
  */
 class IrDispatcher(
     private val transport: IrTransport,
     private val workerDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val minInterFrameCooldownMs: Long = 0L,
+    private val debounceWindowMs: Long = 0L,
+    private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     private val stateLock = Any()
     private var laneActive = false
     private val waiters = ArrayDeque<CompletableDeferred<Unit>>(MAX_QUEUED_REQUESTS)
     private val queuedRequestIds = HashSet<String>()
     private val acceptedRequestIds = LinkedHashSet<String>()
+    private val recentSignatures = HashMap<String, Long>()
+    private var lastTransmitEndMs: Long = 0L
 
-    suspend fun send(requestId: String, frame: IrFrame): IrSendReceipt {
+    suspend fun send(
+        requestId: String,
+        frame: IrFrame,
+        signatureKey: String? = null,
+    ): IrSendReceipt {
         if (requestId.isBlank()) return IrSendReceipt.CAPABILITIES_UNAVAILABLE
 
         var waiter: CompletableDeferred<Unit>? = null
         synchronized(stateLock) {
             if (requestId in acceptedRequestIds || requestId in queuedRequestIds) {
                 return IrSendReceipt.DUPLICATE
+            }
+            if (!signatureKey.isNullOrBlank() && debounceWindowMs > 0L) {
+                val now = clockMs()
+                val prevAt = recentSignatures[signatureKey]
+                if (prevAt != null && (now - prevAt) in 0 until debounceWindowMs) {
+                    return IrSendReceipt.COOLDOWN_DEBOUNCED
+                }
+                if (recentSignatures.size > MAX_REMEMBERED_REQUEST_IDS) {
+                    recentSignatures.entries.removeIf { (now - it.value) >= debounceWindowMs }
+                }
+                recentSignatures[signatureKey] = now
             }
             if (!laneActive) {
                 laneActive = true
@@ -106,7 +129,20 @@ class IrDispatcher(
 
         return withContext(workerDispatcher + NonCancellable) {
             try {
-                executeOnTransport(frame)
+                if (minInterFrameCooldownMs > 0L) {
+                    val lastEnd = synchronized(stateLock) { lastTransmitEndMs }
+                    if (lastEnd > 0L) {
+                        val elapsed = clockMs() - lastEnd
+                        if (elapsed in 0 until minInterFrameCooldownMs) {
+                            delay(minInterFrameCooldownMs - elapsed)
+                        }
+                    }
+                }
+                val receipt = executeOnTransport(frame)
+                synchronized(stateLock) {
+                    lastTransmitEndMs = clockMs()
+                }
+                receipt
             } finally {
                 synchronized(stateLock) {
                     releaseLaneLocked()

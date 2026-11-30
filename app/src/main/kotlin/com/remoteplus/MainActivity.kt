@@ -413,9 +413,12 @@ internal fun RemotePlusNavHost(
                     PairDeviceRoute(
                         viewModel = viewModel,
                         onBack = { navController.popBackStack() },
-                        onSaved = {
-                            navController.popBackStack(RemoteRoutes.DEVICES, inclusive = false)
+                        onSaved = { savedDeviceId ->
+                            navController.navigate(RemoteRoutes.remote(savedDeviceId)) {
+                                popUpTo(RemoteRoutes.DEVICES) { inclusive = false }
+                            }
                         },
+                        onOpenManualIrLab = { navController.navigate(RemoteRoutes.IR_LAB) },
                     )
                 }
 
@@ -447,6 +450,7 @@ internal fun RemotePlusNavHost(
                                 viewModel = acVm,
                                 onBack = { navController.popBackStack() },
                                 onOpenAssistant = { navController.navigate(RemoteRoutes.ASSISTANT) },
+                                onDeleted = { navController.popBackStack() },
                             )
                         }
                         else -> {
@@ -467,6 +471,7 @@ internal fun RemotePlusNavHost(
                             TvRemoteRoute(
                                 viewModel = tvVm,
                                 onBack = { navController.popBackStack() },
+                                onDeleted = { navController.popBackStack() },
                             )
                         }
                     }

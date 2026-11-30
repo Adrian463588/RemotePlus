@@ -6,11 +6,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,11 +24,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,15 +53,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.remoteplus.core.designsystem.CategorySketch
 import com.remoteplus.core.designsystem.EnergyHomeSketch
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
@@ -95,6 +108,7 @@ fun DevicesHomeRoute(
         onRenameRoomChange = viewModel::onRenameRoomChange,
         onCancelRename = viewModel::cancelRename,
         onConfirmRename = viewModel::confirmRename,
+        onDuplicate = viewModel::duplicateDevice,
         onOpenSmartPlug = onOpenSmartPlug,
         onOpenSmartBulb = onOpenSmartBulb,
         onOpenGroup = onOpenGroup,
@@ -138,6 +152,7 @@ fun DevicesHomeScreen(
     onRenameRoomChange: (String) -> Unit = {},
     onCancelRename: () -> Unit = {},
     onConfirmRename: () -> Unit = {},
+    onDuplicate: (PairedDevice) -> Unit = {},
     onOpenSmartPlug: (Long) -> Unit = {},
     onOpenSmartBulb: (Long) -> Unit = {},
     onOpenGroup: (Long) -> Unit = {},
@@ -380,6 +395,7 @@ fun DevicesHomeScreen(
                     onRequestDelete = onRequestDelete,
                     onToggleFavorite = onToggleFavorite,
                     onRequestRename = onRequestRename,
+                    onDuplicate = onDuplicate,
                 )
 
                 InfraredHardwarePanel(
@@ -626,6 +642,7 @@ private fun SavedDevicesSection(
     onRequestDelete: (PairedDevice) -> Unit,
     onToggleFavorite: (PairedDevice) -> Unit,
     onRequestRename: (PairedDevice) -> Unit,
+    onDuplicate: (PairedDevice) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -680,7 +697,9 @@ private fun SavedDevicesSection(
 
             if (state.rooms.isNotEmpty()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(Layout.space8),
                 ) {
                     FilterChip(
@@ -721,14 +740,26 @@ private fun SavedDevicesSection(
                     }
                 }
             } else {
-                state.filteredDevices.forEach { device ->
-                    SavedDeviceCard(
-                        device = device,
-                        onOpen = { onOpenRemote(device.id) },
-                        onDelete = { onRequestDelete(device) },
-                        onToggleFavorite = { onToggleFavorite(device) },
-                        onRename = { onRequestRename(device) },
-                    )
+                state.filteredDevices.chunked(2).forEach { rowDevices ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                    ) {
+                        rowDevices.forEach { device ->
+                            SavedDeviceCard(
+                                device = device,
+                                modifier = Modifier.weight(1f),
+                                onOpen = { onOpenRemote(device.id) },
+                                onDelete = { onRequestDelete(device) },
+                                onToggleFavorite = { onToggleFavorite(device) },
+                                onRename = { onRequestRename(device) },
+                                onDuplicate = { onDuplicate(device) },
+                            )
+                        }
+                        if (rowDevices.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
         }
@@ -751,17 +782,24 @@ private fun SavedDeviceCard(
     onDelete: () -> Unit,
     onToggleFavorite: () -> Unit,
     onRename: () -> Unit,
+    onDuplicate: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier
+            .heightIn(min = 124.dp)
+            .clickable { onOpen() },
         shape = MaterialTheme.shapes.medium,
         color = colors.secondaryContainer,
         contentColor = colors.onSecondaryContainer,
+        border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.65f)),
     ) {
         Column(
-            modifier = Modifier.padding(Layout.space16),
+            modifier = Modifier.padding(Layout.space12),
             verticalArrangement = Arrangement.spacedBy(Layout.space8),
         ) {
             Row(
@@ -769,53 +807,101 @@ private fun SavedDeviceCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = device.name,
-                    style = typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
+                CategorySketch(
+                    category = device.category,
+                    modifier = Modifier.size(36.dp),
                 )
-                TextButton(
-                    onClick = onToggleFavorite,
-                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                ) {
-                    Text(if (device.isFavorite) "★" else "☆", style = typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                    ) {
+                        Icon(
+                            imageVector = if (device.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                            contentDescription = stringResource(R.string.devices_favorite_toggle),
+                            tint = if (device.isFavorite) Color(0xFFD99A1E) else colors.onSecondaryContainer.copy(alpha = 0.65f),
+                        )
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.MoreVert,
+                                contentDescription = stringResource(R.string.devices_more_actions),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.devices_open_remote)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpen()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.devices_rename)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onRename()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.devices_duplicate)) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDuplicate()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(
+                                            if (device.isFavorite) R.string.devices_favorite_on else R.string.devices_favorite_off,
+                                        ),
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    onToggleFavorite()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.devices_remove), color = colors.error) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDelete()
+                                },
+                            )
+                        }
+                    }
                 }
             }
             Text(
-                text = stringResource(R.string.devices_meta_line, device.brand, device.model, device.room),
-                style = typography.bodyMedium,
+                text = device.name,
+                style = typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-            ) {
-                Button(
-                    onClick = onOpen,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = Layout.minTouch),
-                ) {
-                    Text(stringResource(R.string.devices_open_remote))
-                }
-                OutlinedButton(
-                    onClick = onRename,
-                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                ) {
-                    Text("Edit")
-                }
-                OutlinedButton(
-                    onClick = onDelete,
-                    border = BorderStroke(1.dp, colors.error),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = colors.surface,
-                        contentColor = colors.error,
-                    ),
-                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                ) {
-                    Text(stringResource(R.string.devices_remove))
-                }
-            }
+            Text(
+                text = "${device.brand} · ${device.room}",
+                style = typography.bodySmall,
+                color = colors.onSecondaryContainer.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = device.category.labelEn,
+                style = typography.labelSmall,
+                color = colors.onSecondaryContainer.copy(alpha = 0.7f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

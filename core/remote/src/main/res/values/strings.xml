@@ -13,6 +13,8 @@
     <string name="receipt_outcome_unknown_detail">The Android IR call did not complete cleanly. No automatic retry was sent.</string>
     <string name="receipt_duplicate_title">Duplicate request ignored</string>
     <string name="receipt_duplicate_detail">This request ID was already accepted; no repeat signal was sent.</string>
+    <string name="receipt_cooldown_debounced_title">Rapid tap debounced</string>
+    <string name="receipt_cooldown_debounced_detail">Repeated identical infrared taps within cooldown were safely ignored.</string>
     <string name="receipt_busy_title">Transmitter busy</string>
     <string name="receipt_busy_detail">Too many infrared requests are waiting. Please wait before tapping again.</string>
     <string name="receipt_queue_timeout_title">IR queue timed out</string>

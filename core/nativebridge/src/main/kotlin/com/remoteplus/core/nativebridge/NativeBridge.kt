@@ -72,12 +72,12 @@ object NativeBridge {
         encodeNative = ::nativeEncodeManualSignal,
     )
 
-    fun encodeAcState(protocol: AcProtocol, state: DesiredAcState): NativeEncodeResult = encodeAcStateWith(
+    fun encodeAcState(protocol: AcProtocol, state: DesiredAcState): NativeEncodeResult = encodeAcStateV2With(
         protocol = protocol,
         state = state,
         loadLibrary = ::ensureLoaded,
         readAbiVersion = ::nativeAbiVersion,
-        encodeNative = ::nativeEncodeAcState,
+        encodeNative = ::nativeEncodeAcStateV2,
     )
 
     fun tuyaCrc32(bytes: ByteArray): Int? = tuyaCrc32With(
@@ -117,6 +117,17 @@ object NativeBridge {
         modeId: Int,
         fanId: Int,
         swing: Boolean,
+    ): IntArray?
+    private external fun nativeEncodeAcStateV2(
+        protocolId: Int,
+        power: Boolean,
+        tempC: Int,
+        modeId: Int,
+        fanId: Int,
+        flags: Int,
+        airflowId: Int,
+        timerMinutes: Int,
+        triggerId: Int,
     ): IntArray?
     private external fun nativeTuyaCrc32(data: ByteArray): Int
     private external fun nativeValidateTuya55aaFrame(frame: ByteArray): IntArray?
@@ -269,6 +280,44 @@ internal fun encodeAcStateWith(
             state.mode.nativeId,
             state.fanSpeed.nativeId,
             state.swing,
+        )
+    } catch (_: UnsatisfiedLinkError) {
+        return NativeEncodeResult.BridgeUnavailable
+    } catch (_: SecurityException) {
+        return NativeEncodeResult.BridgeUnavailable
+    } ?: return NativeEncodeResult.Rejected
+
+    return unpackSingleFrame(rawOutput, hasWord = true) ?: NativeEncodeResult.Rejected
+}
+
+internal fun encodeAcStateV2With(
+    protocol: AcProtocol,
+    state: DesiredAcState,
+    loadLibrary: () -> Unit,
+    readAbiVersion: () -> Int,
+    encodeNative: (Int, Boolean, Int, Int, Int, Int, Int, Int, Int) -> IntArray?,
+): NativeEncodeResult {
+    if (checkNativeBridge(loadLibrary, readAbiVersion) !is NativeBridgeStatus.Ready) {
+        return NativeEncodeResult.BridgeUnavailable
+    }
+    val flags = (if (state.swing) 1 shl 0 else 0) or
+        (if (state.horizontalSwing) 1 shl 1 else 0) or
+        (if (state.sleepMode) 1 shl 2 else 0) or
+        (if (state.turboMode) 1 shl 3 else 0) or
+        (if (state.ecoMode) 1 shl 4 else 0) or
+        (if (state.quietMode) 1 shl 5 else 0) or
+        (if (state.displayLedOn) 1 shl 6 else 0)
+    val rawOutput = try {
+        encodeNative(
+            protocol.nativeId,
+            state.powerOn,
+            state.temperatureC,
+            state.mode.nativeId,
+            state.fanSpeed.nativeId,
+            flags,
+            state.airflowDirection.nativeId,
+            state.timerMinutes,
+            state.trigger.nativeId,
         )
     } catch (_: UnsatisfiedLinkError) {
         return NativeEncodeResult.BridgeUnavailable

@@ -66,12 +66,23 @@ data class PairDeviceUiState(
     val roomName: String = "Living Room",
     val isSaving: Boolean = false,
     val saveError: PairSaveError? = null,
+    val candidateProfileIds: List<String> = emptyList(),
+    val currentProfileIndex: Int = 0,
+    val additionalTestSignals: List<TvSignal> = emptyList(),
+    val additionalTestReceipt: Pair<String, IrSendReceipt>? = null,
+    val isTestingAdditional: Boolean = false,
 ) {
     val canTestPower: Boolean
         get() = !loadingProfile && profile != null && !missingPowerCommand && !isSendingTest && !isSaving
 
     val canSave: Boolean
         get() = confirmationPhase == ConfirmationPhase.CONFIRMED && !isSaving && !isSendingTest && profile != null
+
+    val hasPreviousProfile: Boolean
+        get() = currentProfileIndex > 0
+
+    val hasNextProfile: Boolean
+        get() = currentProfileIndex + 1 < candidateProfileIds.size
 }
 
 class PairDeviceViewModel(
@@ -93,24 +104,80 @@ class PairDeviceViewModel(
     private val mutableSavedEvents = MutableSharedFlow<Long>(extraBufferCapacity = 1)
     val savedEvents = mutableSavedEvents.asSharedFlow()
 
+    private var loadJob: Job? = null
     private var sendJob: Job? = null
     private var timerJob: Job? = null
+    private var additionalJob: Job? = null
     private var saveJob: Job? = null
     private var activePairingId: String = idGenerator()
+    private val candidateIds: List<String> =
+        (universalCatalog?.candidateProfileIdsFor(profileId) ?: listOf(profileId)).ifEmpty { listOf(profileId) }
+    private var activeProfileId: String = profileId
 
     init {
-        loadInitial()
+        loadProfile(profileId)
     }
 
-    private fun loadInitial() {
-        viewModelScope.launch {
-            val acEntry = universalCatalog?.findAcEntry(profileId)
+    fun nextProfile() {
+        val idx = candidateIds.indexOf(activeProfileId)
+        if (idx >= 0 && idx + 1 < candidateIds.size) {
+            loadProfile(candidateIds[idx + 1])
+        }
+    }
+
+    fun previousProfile() {
+        val idx = candidateIds.indexOf(activeProfileId)
+        if (idx > 0) {
+            loadProfile(candidateIds[idx - 1])
+        }
+    }
+
+    private fun loadProfile(targetId: String) {
+        loadJob?.cancel()
+        sendJob?.cancel()
+        timerJob?.cancel()
+        additionalJob?.cancel()
+        activeProfileId = targetId
+        activePairingId = idGenerator()
+        val idx = candidateIds.indexOf(targetId).let { if (it >= 0) it else 0 }
+
+        mutableUiState.value = PairDeviceUiState(
+            loadingProfile = true,
+            candidateProfileIds = candidateIds,
+            currentProfileIndex = idx,
+        )
+
+        loadJob = viewModelScope.launch {
+            val acEntry = universalCatalog?.findAcEntry(targetId)
             if (acEntry != null) {
-                val (encoded, caps) = withContext(ioDispatcher) {
-                    val sampleState = DesiredAcState(0L, acEntry.protocol, powerOn = true, temperatureC = 24, mode = AcMode.COOL, fanSpeed = AcFanSpeed.AUTO)
-                    encodeAcState(acEntry.protocol, sampleState) to probeCapabilities()
+                val (powerRes, temp22Res, offRes, caps) = withContext(ioDispatcher) {
+                    val onState = DesiredAcState(
+                        0L,
+                        acEntry.protocol,
+                        powerOn = true,
+                        temperatureC = 24.coerceIn(acEntry.protocol.minTempC, acEntry.protocol.maxTempC),
+                        mode = AcMode.COOL,
+                        fanSpeed = AcFanSpeed.AUTO,
+                    )
+                    val cool22State = onState.copy(temperatureC = 22.coerceIn(acEntry.protocol.minTempC, acEntry.protocol.maxTempC))
+                    val offState = onState.copy(powerOn = false)
+                    Quad(
+                        encodeAcState(acEntry.protocol, onState),
+                        encodeAcState(acEntry.protocol, cool22State),
+                        encodeAcState(acEntry.protocol, offState),
+                        probeCapabilities(),
+                    )
                 }
-                if (encoded is NativeEncodeResult.Ready) {
+                if (powerRes is NativeEncodeResult.Ready) {
+                    val powerSig = TvSignal("Power", TvAction.POWER, powerRes.frame)
+                    val extras = buildList {
+                        if (temp22Res is NativeEncodeResult.Ready) {
+                            add(TvSignal("Cool ${22.coerceIn(acEntry.protocol.minTempC, acEntry.protocol.maxTempC)}°C", TvAction.TEMP_DOWN, temp22Res.frame))
+                        }
+                        if (offRes is NativeEncodeResult.Ready) {
+                            add(TvSignal("Power OFF", null, offRes.frame))
+                        }
+                    }
                     val profile = TvProfile(
                         entry = TvCatalogEntry(
                             id = acEntry.id,
@@ -120,14 +187,14 @@ class PairDeviceViewModel(
                             protocolLabel = acEntry.protocol.label,
                             provenance = IrProfileProvenance(
                                 sourceRepo = "RemotePlus Rust ir-core",
-                                sourcePath = "native/ir-core/src/lib.rs",
+                                sourcePath = "native/ir-core/src/ac_protocols.rs",
                                 commitSha = "local-sprint03",
                                 sha256 = "checksum-verified",
                                 licenseSpdx = "GPL-3.0-or-later",
                             ),
                             category = DeviceCategory.AC,
                         ),
-                        signals = listOf(TvSignal("Power", TvAction.POWER, encoded.frame)),
+                        signals = listOf(powerSig),
                     )
                     mutableUiState.update {
                         it.copy(
@@ -137,6 +204,7 @@ class PairDeviceViewModel(
                             missingPowerCommand = false,
                             hardwareCapabilities = caps,
                             deviceName = "${acEntry.brand} AC",
+                            additionalTestSignals = extras,
                         )
                     }
                     return@launch
@@ -144,12 +212,29 @@ class PairDeviceViewModel(
             }
 
             val (loadResult, caps) = withContext(ioDispatcher) {
-                (universalCatalog?.loadIrProfile(profileId) ?: catalog.loadProfile(profileId)) to probeCapabilities()
+                (universalCatalog?.loadIrProfile(targetId) ?: catalog.loadProfile(targetId)) to probeCapabilities()
             }
             when (loadResult) {
                 is TvProfileLoadResult.Ready -> {
                     val profile = loadResult.profile
                     val power = findPowerSignal(profile)
+                    val preferredActions = listOf(
+                        TvAction.VOL_UP,
+                        TvAction.MUTE,
+                        TvAction.MENU,
+                        TvAction.SPEED_UP,
+                        TvAction.INPUT,
+                        TvAction.PLAY_PAUSE,
+                        TvAction.TEMP_DOWN,
+                        TvAction.BRIGHTNESS_UP,
+                    )
+                    val preferredSignals = preferredActions.mapNotNull { action ->
+                        profile.findSignal(action)?.takeIf { it.name != power?.name }
+                    }
+                    val fallbackSignals = profile.signals.filter { sig ->
+                        sig.name != power?.name && preferredSignals.none { it.name == sig.name }
+                    }
+                    val additional = (preferredSignals + fallbackSignals).take(3)
                     val categoryLabel = if (profile.entry.category == DeviceCategory.TV) "TV" else profile.entry.category.labelEn
                     mutableUiState.update {
                         it.copy(
@@ -159,6 +244,7 @@ class PairDeviceViewModel(
                             missingPowerCommand = power == null,
                             hardwareCapabilities = caps,
                             deviceName = "${profile.entry.brand} $categoryLabel",
+                            additionalTestSignals = additional,
                         )
                     }
                 }
@@ -179,8 +265,12 @@ class PairDeviceViewModel(
             ?: profile.signals.firstOrNull {
                 it.name.contains("power", ignoreCase = true) ||
                     it.name.contains("on_off", ignoreCase = true) ||
-                    it.name.contains("shutter", ignoreCase = true)
+                    it.name.equals("open", ignoreCase = true) ||
+                    it.name.contains("shutter", ignoreCase = true) ||
+                    (profile.entry.category == DeviceCategory.CAMERA && it.name.equals("t", ignoreCase = true))
             }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     fun testPower() {
         val current = mutableUiState.value
@@ -277,6 +367,23 @@ class PairDeviceViewModel(
         }
     }
 
+    fun testAdditionalSignal(signal: TvSignal) {
+        val current = mutableUiState.value
+        val profile = current.profile ?: return
+        if (current.isTestingAdditional || current.isSendingTest || current.isSaving) return
+        mutableUiState.update { it.copy(isTestingAdditional = true) }
+        val requestId = "pair-extra-${profile.entry.id}-${signal.name}-${idGenerator()}"
+        additionalJob = viewModelScope.launch {
+            val receipt = dispatcher.send(requestId, signal.frame)
+            mutableUiState.update {
+                it.copy(
+                    isTestingAdditional = false,
+                    additionalTestReceipt = signal.name to receipt,
+                )
+            }
+        }
+    }
+
     fun onDeviceNameChange(name: String) {
         mutableUiState.update { it.copy(deviceName = name, saveError = null) }
     }
@@ -312,17 +419,13 @@ class PairDeviceViewModel(
             when (val result = repository.savePairedDevice(device)) {
                 is SaveDeviceResult.Saved -> {
                     if (device.category == DeviceCategory.AC) {
-                        val protocol = if (device.profileId.contains("coolix", ignoreCase = true)) {
-                            AcProtocol.COOLIX_24BIT
-                        } else {
-                            AcProtocol.LG_28BIT
-                        }
+                        val protocol = AcProtocol.fromProfileId(device.profileId)
                         repository.saveDesiredAcState(
                             DesiredAcState(
                                 deviceId = result.id,
                                 protocol = protocol,
                                 powerOn = true,
-                                temperatureC = 24,
+                                temperatureC = 24.coerceIn(protocol.minTempC, protocol.maxTempC),
                                 mode = AcMode.COOL,
                                 fanSpeed = AcFanSpeed.AUTO,
                                 updatedAtEpochMs = clockMs(),

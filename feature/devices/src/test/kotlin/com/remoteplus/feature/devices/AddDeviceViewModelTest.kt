@@ -3,12 +3,14 @@ package com.remoteplus.feature.devices
 import com.remoteplus.core.database.DeviceRepository
 import com.remoteplus.core.database.SaveDeviceResult
 import com.remoteplus.core.model.CarrierRange
+import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.IrCapabilities
 import com.remoteplus.core.model.IrFrame
 import com.remoteplus.core.model.PairedDevice
 import com.remoteplus.core.nativebridge.DecodedIrSignal
 import com.remoteplus.core.nativebridge.IrProfileDecodeResult
 import com.remoteplus.core.remote.BundledTvCatalog
+import com.remoteplus.core.remote.UniversalDeviceCatalog
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -86,6 +88,44 @@ class AddDeviceViewModelTest {
         assertNull(vm.uiState.value.error)
     }
 
+    @Test
+    fun universalCatalogSupportsAll18IrCategoriesAndBrandFilter() = runTest(dispatcher) {
+        val assetRoots = findAllAssetRoots()
+        val uCatalog = UniversalDeviceCatalog(
+            readAssetBytes = { path -> assetRoots.map { File(it, path) }.firstOrNull(File::exists)?.readBytes() },
+            decodeProfileBytes = { IrProfileDecodeResult.Ready(listOf(DecodedIrSignal("Power", sampleFrame))) },
+        )
+        val vm = AddDeviceViewModel(
+            catalog = BundledTvCatalog(readAssetBytes = { null }),
+            ioDispatcher = dispatcher,
+            universalCatalog = uCatalog,
+        )
+        assertEquals(18, DeviceCategory.entries.count { it.supportsIrCatalog })
+        vm.onSelectCategory(DeviceCategory.TV)
+        assertTrue(vm.uiState.value.brands.any { it.brand == "LG" && it.profileCount == 2 })
+
+        vm.onSelectBrand("LG")
+        assertEquals(2, vm.uiState.value.entries.size)
+        assertTrue(vm.uiState.value.entries.all { it.brand == "LG" })
+
+        vm.onSelectCategory(DeviceCategory.AC)
+        assertNull(vm.uiState.value.selectedBrand)
+        assertEquals(14, vm.uiState.value.acEntries.size)
+
+        vm.onSelectBrand("Daikin")
+        assertTrue(vm.uiState.value.acEntries.isNotEmpty())
+        assertTrue(vm.uiState.value.acEntries.all { it.brand == "Daikin" })
+    }
+
+    private fun findAllAssetRoots(): List<File> = listOf(
+        File("core/remote/src/main/assets"),
+        File("../core/remote/src/main/assets"),
+        File("../../core/remote/src/main/assets"),
+        File("app/src/main/assets"),
+        File("../app/src/main/assets"),
+        File("../../app/src/main/assets"),
+    ).filter { it.isDirectory }
+
     private fun findAssetsDir(): File = listOf(
         File("app/src/main/assets"),
         File("../app/src/main/assets"),
@@ -126,6 +166,43 @@ internal class FakeDeviceRepository(
         val before = saved.value.size
         saved.value = saved.value.filterNot { it.id == id }
         return saved.value.size < before
+    }
+
+    override suspend fun setDeviceFavorite(id: Long, isFavorite: Boolean): Boolean {
+        var found = false
+        saved.value = saved.value.map {
+            if (it.id == id) {
+                found = true
+                it.copy(isFavorite = isFavorite)
+            } else {
+                it
+            }
+        }
+        return found
+    }
+
+    override suspend fun updateDeviceMetadata(id: Long, name: String, room: String): Boolean {
+        var found = false
+        saved.value = saved.value.map {
+            if (it.id == id) {
+                found = true
+                it.copy(name = name, room = room)
+            } else {
+                it
+            }
+        }
+        return found
+    }
+
+    override suspend fun duplicateDevice(id: Long, newPairingId: String, copySuffix: String): SaveDeviceResult {
+        val source = saved.value.firstOrNull { it.id == id } ?: return SaveDeviceResult.Failed("Not found")
+        val copy = source.copy(
+            id = nextId++,
+            pairingId = newPairingId,
+            name = "${source.name} ($copySuffix)",
+        )
+        saved.value = saved.value + copy
+        return SaveDeviceResult.Saved(copy.id)
     }
 }
 

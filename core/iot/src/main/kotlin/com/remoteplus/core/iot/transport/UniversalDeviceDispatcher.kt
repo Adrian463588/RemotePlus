@@ -326,15 +326,14 @@ class UniversalDeviceDispatcher(
         val resolvedFrame: IrFrame? = when {
             command.irFrame != null -> command.irFrame
             device.category == DeviceCategory.AC -> {
-                val acProto = AcProtocol.entries.firstOrNull {
-                    device.profileId.contains("coolix", ignoreCase = true) && it == AcProtocol.COOLIX_24BIT
-                } ?: AcProtocol.LG_28BIT
+                val acProto = AcProtocol.fromProfileId(device.profileId)
                 val prevAc = deviceRepo.getDesiredAcState(id) ?: DesiredAcState(deviceId = id, protocol = acProto)
-                val targetAc = command.acState ?: prevAc.copy(
+                val targetAc = (command.acState ?: prevAc).copy(
+                    protocol = acProto,
                     powerOn = when (command.action) {
                         UniversalActionType.POWER_ON -> true
                         UniversalActionType.POWER_OFF -> false
-                        else -> prevAc.powerOn
+                        else -> (command.acState ?: prevAc).powerOn
                     },
                     updatedAtEpochMs = clockMs(),
                 )
@@ -348,8 +347,9 @@ class UniversalDeviceDispatcher(
             }
             else -> {
                 val signalName = when (command.action) {
-                    UniversalActionType.POWER_ON, UniversalActionType.POWER_OFF, UniversalActionType.TOGGLE_POWER -> "Power"
-                    else -> command.strParam ?: "Power"
+                    UniversalActionType.POWER_ON, UniversalActionType.POWER_OFF, UniversalActionType.TOGGLE_POWER ->
+                        command.strParam?.takeIf { it.isNotBlank() } ?: "Power"
+                    else -> command.strParam?.takeIf { it.isNotBlank() } ?: command.action.name
                 }
                 when (val bundled = irCatalog.loadIrProfile(device.profileId)) {
                     is TvProfileLoadResult.Ready -> {
@@ -357,7 +357,8 @@ class UniversalDeviceDispatcher(
                         (tvAct?.let { bundled.profile.findSignal(it) } ?: bundled.profile.findSignalByName(signalName))?.frame
                     }
                     else -> deviceRepo.getCustomProfile(device.profileId)?.signals?.firstOrNull {
-                        it.name.equals(signalName, ignoreCase = true)
+                        it.name.equals(signalName, ignoreCase = true) ||
+                            (TvAction.fromSignalName(signalName) != null && TvAction.fromSignalName(it.name) == TvAction.fromSignalName(signalName))
                     }?.let { IrFrame(it.carrierHz, it.timingsUs.toIntArray()) }
                 }
             }
@@ -371,12 +372,16 @@ class UniversalDeviceDispatcher(
                 deviceName = device.name,
             )
         }
-        val receipt = irDispatcher.send(command.requestId, resolvedFrame)
+        val receipt = irDispatcher.send(
+            requestId = command.requestId,
+            frame = resolvedFrame,
+            signatureKey = "$irTarget:${resolvedFrame.carrierHz}:${resolvedFrame.copyTimingsUs().contentHashCode()}",
+        )
         val status = when (receipt) {
             IrSendReceipt.SENT_UNVERIFIED -> UniversalDispatchStatus.SENT_UNVERIFIED
             IrSendReceipt.NO_EMITTER, IrSendReceipt.UNSUPPORTED_CARRIER -> UniversalDispatchStatus.UNSUPPORTED
             IrSendReceipt.DUPLICATE -> UniversalDispatchStatus.DUPLICATE
-            IrSendReceipt.BUSY -> UniversalDispatchStatus.RATE_LIMITED
+            IrSendReceipt.BUSY, IrSendReceipt.COOLDOWN_DEBOUNCED -> UniversalDispatchStatus.RATE_LIMITED
             IrSendReceipt.QUEUE_TIMEOUT -> UniversalDispatchStatus.TIMEOUT
             else -> UniversalDispatchStatus.FAILED
         }

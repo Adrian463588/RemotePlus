@@ -21,6 +21,7 @@ import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
 import com.remoteplus.core.iot.tuya.TuyaLanTransport
 import com.remoteplus.core.model.ExternalIrReceiverStatus
 import com.remoteplus.core.model.IrCapabilities
+import com.remoteplus.core.model.RemoteTimeouts
 import com.remoteplus.core.nativebridge.NativeBridge
 import com.remoteplus.core.nativebridge.NativeBridgeStatus
 import com.remoteplus.core.remote.AndroidIrCapabilityProbe
@@ -63,7 +64,11 @@ class RemotePlusContainer(context: Context) {
     }
 
     val irDispatcher: IrDispatcher by lazy {
-        IrDispatcher(AndroidIrTransport(appContext))
+        IrDispatcher(
+            transport = AndroidIrTransport(appContext),
+            minInterFrameCooldownMs = RemoteTimeouts.IR_MIN_INTER_FRAME_COOLDOWN_MS,
+            debounceWindowMs = RemoteTimeouts.IR_RAPID_TAP_DEBOUNCE_MS,
+        )
     }
 
     val energyEngine: EnergyEngine by lazy {
