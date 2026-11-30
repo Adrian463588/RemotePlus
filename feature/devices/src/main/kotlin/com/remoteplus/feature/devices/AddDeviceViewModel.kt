@@ -171,7 +171,9 @@ class AddDeviceViewModel(
         val irList = universalCatalog.searchIrEntries(query, category, brand)
         val acList = if (category == null || category == DeviceCategory.AC) {
             universalCatalog.searchAcEntries(query).filter { ac ->
-                brand == null || ac.brand.equals(brand, ignoreCase = true)
+                brand == null ||
+                    ac.brand.equals(brand, ignoreCase = true) ||
+                    ac.brand.substringBefore('/').trim().equals(brand, ignoreCase = true)
             }
         } else {
             emptyList()

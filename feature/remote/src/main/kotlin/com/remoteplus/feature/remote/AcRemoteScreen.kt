@@ -53,6 +53,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -171,8 +173,21 @@ fun AcRemoteScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var renameName by remember { mutableStateOf("") }
     var renameRoom by remember { mutableStateOf("") }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val readyReceipt = (state as? AcRemoteUiState.Ready)?.lastReceipt
+    val receiptLabel = readyReceipt?.let { rec ->
+        "${rec.signalName} · ${stringResource(rec.receipt.titleResId)}"
+    }
+    LaunchedEffect(readyReceipt) {
+        if (receiptLabel != null) {
+            snackbarHostState.showSnackbar(receiptLabel)
+        }
+    }
 
-    Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { insets ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -596,14 +611,6 @@ fun AcRemoteScreen(
 
                         state.errorBanner?.let { err ->
                             ReceiptBanner(title = state.device.name, detail = err, isPositive = false)
-                        }
-
-                        state.lastReceipt?.let { receipt ->
-                            ReceiptBanner(
-                                title = stringResource(R.string.remote_receipt_header, receipt.signalName, stringResource(receipt.receipt.titleResId)),
-                                detail = stringResource(receipt.receipt.detailResId),
-                                isPositive = receipt.receipt.isTransmitted,
-                            )
                         }
 
                         FilledTonalButton(

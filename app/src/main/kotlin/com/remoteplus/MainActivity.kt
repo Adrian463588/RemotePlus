@@ -88,11 +88,13 @@ import com.remoteplus.feature.remote.SmartBulbRemoteRoute
 import com.remoteplus.feature.remote.SmartBulbRemoteViewModel
 import com.remoteplus.feature.remote.TvRemoteRoute
 import com.remoteplus.feature.remote.TvRemoteViewModel
+import com.remoteplus.feature.settings.StorageOnboardingRoute
 import com.remoteplus.feature.settings.ToolsSettingsRoute
 import com.remoteplus.feature.settings.ToolsSettingsViewModel
 import java.util.Locale
 
 private object RemoteRoutes {
+    const val STORAGE_ONBOARDING = "storage_onboarding"
     const val DEVICES = "devices"
     const val ENERGY = "energy"
     const val SMART = "smart"
@@ -133,9 +135,10 @@ class MainActivity : FragmentActivity() {
         val container = RemotePlusContainer(applicationContext)
         val lockCoordinator = AppLockCoordinator(this, container.preferencesRepository)
         setContent {
-            val prefs by container.preferencesRepository.preferences.collectAsStateWithLifecycle(
-                initialValue = UserPreferences(),
+            val prefsState by container.preferencesRepository.preferences.collectAsStateWithLifecycle(
+                initialValue = null,
             )
+            val prefs = prefsState ?: UserPreferences()
             val baseContext = LocalContext.current
             val baseConfig = LocalConfiguration.current
             val localizedContext = remember(prefs.language, baseContext) {
@@ -153,7 +156,22 @@ class MainActivity : FragmentActivity() {
             }
             CompositionLocalProvider(LocalContext provides localizedContext) {
                 RemotePlusTheme(darkTheme = darkTheme) {
-                    RemotePlusNavHost(container, lockCoordinator, prefs)
+                    val loadedPrefs = prefsState
+                    if (loadedPrefs != null) {
+                        val startRoute = remember(loadedPrefs.storageOnboardingCompleted) {
+                            if (loadedPrefs.storageOnboardingCompleted) {
+                                RemoteRoutes.DEVICES
+                            } else {
+                                RemoteRoutes.STORAGE_ONBOARDING
+                            }
+                        }
+                        RemotePlusNavHost(
+                            container = container,
+                            lockCoordinator = lockCoordinator,
+                            prefs = loadedPrefs,
+                            initialStartDestination = startRoute,
+                        )
+                    }
                 }
             }
         }
@@ -165,9 +183,15 @@ internal fun RemotePlusNavHost(
     container: RemotePlusContainer,
     lockCoordinator: AppLockCoordinator? = null,
     prefs: UserPreferences = UserPreferences(),
+    initialStartDestination: String = RemoteRoutes.DEVICES,
 ) {
     val navController = rememberNavController()
     val sharedContainer = remember(container) { container }
+    LaunchedEffect(sharedContainer) {
+        sharedContainer.safWorkspaceManager.startAutoSyncObserver()
+        sharedContainer.safWorkspaceManager.restoreNow()
+        sharedContainer.modelManager.refreshFromStorage()
+    }
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     var pendingPinPrompt by remember { mutableStateOf<PendingPinPrompt?>(null) }
@@ -255,7 +279,7 @@ internal fun RemotePlusNavHost(
         ) {
             NavHost(
                 navController = navController,
-                startDestination = RemoteRoutes.DEVICES,
+                startDestination = initialStartDestination,
                 enterTransition = {
                     if (reducedMotion) EnterTransition.None else fadeIn(tween(RemotePlusMotion.standardMs))
                 },
@@ -269,7 +293,20 @@ internal fun RemotePlusNavHost(
                     if (reducedMotion) ExitTransition.None else fadeOut(tween(RemotePlusMotion.fastMs))
                 },
             ) {
-                composable(RemoteRoutes.DEVICES) {
+                composable(RemoteRoutes.STORAGE_ONBOARDING) {
+                    StorageOnboardingRoute(
+                        safWorkspaceManager = sharedContainer.safWorkspaceManager,
+                        preferencesRepository = sharedContainer.preferencesRepository,
+                        onRefreshModelStorage = { sharedContainer.modelManager.refreshFromStorage() },
+                        onCompleted = {
+                            navController.navigate(RemoteRoutes.DEVICES) {
+                                popUpTo(RemoteRoutes.STORAGE_ONBOARDING) { inclusive = true }
+                            }
+                        },
+                    )
+                }
+
+                composable(RemoteRoutes.DEVICES) { backEntry ->
                     val viewModel: DevicesHomeViewModel = viewModel(
                         factory = viewModelFactory {
                             initializer {
@@ -286,6 +323,15 @@ internal fun RemotePlusNavHost(
                             }
                         },
                     )
+                    val shouldResetOnSave by backEntry.savedStateHandle
+                        .getStateFlow("clear_filters_on_save", false)
+                        .collectAsStateWithLifecycle()
+                    LaunchedEffect(shouldResetOnSave) {
+                        if (shouldResetOnSave) {
+                            viewModel.onDeviceSaved()
+                            backEntry.savedStateHandle["clear_filters_on_save"] = false
+                        }
+                    }
                     DevicesHomeRoute(
                         viewModel = viewModel,
                         onAddDevice = { navController.navigate(RemoteRoutes.add()) },
@@ -357,6 +403,8 @@ internal fun RemotePlusNavHost(
                                     smartRepo = sharedContainer.smartHomeRepository,
                                     scheduler = sharedContainer.automationScheduler,
                                     deviceRepository = sharedContainer.repository,
+                                    aiChatRepository = sharedContainer.aiChatRepository,
+                                    preferencesRepository = sharedContainer.preferencesRepository,
                                 )
                             }
                         },
@@ -383,6 +431,7 @@ internal fun RemotePlusNavHost(
                                     aiEngine = sharedContainer.aiEngine,
                                     smartRepo = sharedContainer.smartHomeRepository,
                                     scheduler = sharedContainer.automationScheduler,
+                                    workspaceManager = sharedContainer.safWorkspaceManager,
                                 )
                             }
                         },
@@ -468,10 +517,13 @@ internal fun RemotePlusNavHost(
                     PairDeviceRoute(
                         viewModel = viewModel,
                         onBack = { navController.popBackStack() },
-                        onSaved = { savedDeviceId ->
-                            navController.navigate(RemoteRoutes.remote(savedDeviceId)) {
-                                popUpTo(RemoteRoutes.DEVICES) { inclusive = false }
+                        onSaved = { _ ->
+                            runCatching {
+                                navController.getBackStackEntry(RemoteRoutes.DEVICES)
+                                    .savedStateHandle["clear_filters_on_save"] = true
                             }
+                            sharedContainer.safWorkspaceManager.scheduleSync()
+                            navController.popBackStack(RemoteRoutes.DEVICES, inclusive = false)
                         },
                         onOpenManualIrLab = { navController.navigate(RemoteRoutes.IR_LAB) },
                     )

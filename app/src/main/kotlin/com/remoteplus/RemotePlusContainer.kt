@@ -4,9 +4,12 @@ import android.content.Context
 import com.remoteplus.core.ai.LiteRtAiEngine
 import com.remoteplus.core.ai.RemoteToolExecutor
 import com.remoteplus.core.ai.SafModelManager
+import com.remoteplus.core.database.AiChatRepository
 import com.remoteplus.core.database.AppPreferencesRepository
 import com.remoteplus.core.database.DeviceRepository
+import com.remoteplus.core.database.SafWorkspaceManager
 import com.remoteplus.core.database.SmartHomeRepository
+import com.remoteplus.core.database.createAiChatRepository
 import com.remoteplus.core.database.createDeviceRepository
 import com.remoteplus.core.database.createSmartHomeRepository
 import com.remoteplus.core.iot.adapters.HomeAssistantLocalTransport
@@ -49,6 +52,20 @@ class RemotePlusContainer(context: Context) {
 
     val preferencesRepository: AppPreferencesRepository by lazy {
         AppPreferencesRepository(appContext)
+    }
+
+    val aiChatRepository: AiChatRepository by lazy {
+        createAiChatRepository(appContext)
+    }
+
+    val safWorkspaceManager: SafWorkspaceManager by lazy {
+        SafWorkspaceManager(
+            context = appContext,
+            deviceRepository = repository,
+            smartHomeRepository = smartHomeRepository,
+            aiChatRepository = aiChatRepository,
+            preferencesRepository = preferencesRepository,
+        )
     }
 
     val credentialStore: CredentialStore by lazy {
@@ -111,7 +128,7 @@ class RemotePlusContainer(context: Context) {
     }
 
     val modelManager: SafModelManager by lazy {
-        SafModelManager(appContext, repository)
+        SafModelManager(appContext, repository, safWorkspaceManager)
     }
 
     val toolExecutor: RemoteToolExecutor by lazy {

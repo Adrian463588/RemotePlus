@@ -51,6 +51,9 @@ data class TvCatalogEntry(
     val protocolLabel: String,
     val provenance: IrProfileProvenance,
     val category: DeviceCategory = DeviceCategory.TV,
+    val carrierFrequencyHz: Int = 38_000,
+    val supportedCommands: List<String> = emptyList(),
+    val encodingType: String = "Flipper-IR",
 )
 
 enum class TvAction {
@@ -140,18 +143,18 @@ enum class TvAction {
             val normalized = name.trim().lowercase().replace(normalizationRegex, "_").trim('_')
             return when (normalized) {
                 "power", "on_off", "power_toggle", "power_full", "full_on", "open" -> POWER
-                "input", "source", "sources", "hdmi", "src+", "tv_av", "av", "function" -> INPUT
+                "input", "source", "sources", "hdmi", "src+", "tv_av", "av", "function", "input_source" -> INPUT
                 "mute", "mutes" -> MUTE
                 "vol_up", "volume_up", "vol+", "vol_plus", "vol_more" -> VOL_UP
                 "vol_dn", "vol_down", "volume_down", "vol-", "vol_minus", "vol_less" -> VOL_DOWN
                 "ch_up", "ch_next", "channel_up", "ch+", "ch_plus" -> CH_UP
                 "ch_down", "ch_prev", "channel_down", "ch-", "ch_minus", "channel_dn" -> CH_DOWN
-                "up", "nav_up" -> UP
-                "down", "nav_down" -> DOWN
-                "left", "nav_left" -> LEFT
-                "right", "nav_right" -> RIGHT
-                "ok", "select", "enter" -> OK
-                "menu", "setup", "more", "hamberg" -> MENU
+                "up", "nav_up", "up_arrow", "arrow_up", "dpad_up", "cursor_up" -> UP
+                "down", "nav_down", "down_arrow", "arrow_down", "dpad_down", "cursor_down" -> DOWN
+                "left", "nav_left", "left_arrow", "arrow_left", "dpad_left", "cursor_left" -> LEFT
+                "right", "nav_right", "right_arrow", "arrow_right", "dpad_right", "cursor_right" -> RIGHT
+                "ok", "select", "enter", "center", "dpad_center", "confirm" -> OK
+                "menu", "setup", "more", "hamberg", "options", "tools" -> MENU
                 "home", "smarthub", "apps" -> HOME
                 "exit", "back", "return" -> EXIT
                 "settings" -> SETTINGS
@@ -168,7 +171,7 @@ enum class TvAction {
                 "sleep" -> SLEEP
                 "caption", "subtitle", "subtitles" -> CAPTION
                 "display" -> DISPLAY
-                "recall", "toggle_return" -> RECALL
+                "recall", "toggle_return", "prev_ch", "last_ch" -> RECALL
                 "reset" -> RESET
                 "v_guide" -> V_GUIDE
                 "guide", "epg", "program" -> EPG

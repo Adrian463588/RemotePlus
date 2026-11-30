@@ -1,20 +1,24 @@
 <resources>
-    <string name="tools_settings_title">Tools &amp; Settings</string>
+    <string name="tools_settings_title">Settings</string>
     <string name="tools_ir_lab_title">Manual IR Lab &amp; Calibration</string>
-    <string name="tools_ir_lab_desc">Guided discovery, manual carrier frequency &amp; protocol testing, waveform preview, and custom JSON profiles.</string>
+    <string name="tools_ir_lab_desc">Guided discovery, carrier frequency &amp; protocol testing, waveform preview, and custom JSON profiles.</string>
     <string name="tools_open_ir_lab">Open Manual IR Lab</string>
-    <string name="settings_model_title">Local AI Model Manager</string>
-    <string name="settings_model_absent">No .litertlm model imported (optional for Local Assistant).</string>
+    <string name="settings_model_title">Local AI</string>
+    <string name="settings_model_absent">No .litertlm model ready. Download in-app or import via SAF.</string>
     <string name="settings_model_remove">Delete model</string>
-    <string name="settings_backup_title">Custom Profiles SAF Backup</string>
+    <string name="settings_storage_title">Storage</string>
+    <string name="settings_workspace_folder">Workspace folder</string>
+    <string name="settings_backup_restore">Backup &amp; restore</string>
+    <string name="settings_backup_title">Custom Profiles &amp; Workspace SAF</string>
     <string name="settings_backup_export">Export JSON backup</string>
     <string name="settings_backup_import">Import JSON profile</string>
-    <string name="settings_history_title">Command Receipts History</string>
+    <string name="settings_history_title">Command Receipts &amp; Diagnostics</string>
     <string name="settings_history_empty">No IR dispatches recorded yet.</string>
     <string name="settings_history_clear">Clear history</string>
-    <string name="settings_prefs_title">Language &amp; Appearance</string>
-    <string name="settings_about_title">About RemotePlus &amp; Licenses</string>
-    <string name="settings_about_body">RemotePlus v0.3.0 · Copyright (c) 2026 Adrian Syah Abidin · GNU General Public License v3.0 or later (GPL-3.0-or-later).</string>
-    <string name="settings_notices_btn">Third-Party Notices</string>
+    <string name="settings_prefs_title">Appearance</string>
+    <string name="settings_devices_title">Devices &amp; Security</string>
+    <string name="settings_about_title">About</string>
+    <string name="settings_about_body">RemotePlus v0.5.0 · Copyright (c) 2026 Adrian Syah Abidin · GNU General Public License v3.0 or later (GPL-3.0-or-later).</string>
+    <string name="settings_notices_btn">Open-source licenses &amp; notices</string>
     <string name="settings_open_app_settings">App Permissions in System Settings</string>
 </resources>

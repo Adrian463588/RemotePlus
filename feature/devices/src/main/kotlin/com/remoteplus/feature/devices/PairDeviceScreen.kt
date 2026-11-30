@@ -317,32 +317,6 @@ fun PairDeviceScreen(
                             }
                         }
 
-                        if (state.candidateProfileIds.size > 1) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                            ) {
-                                OutlinedButton(
-                                    onClick = onPreviousProfile,
-                                    enabled = state.hasPreviousProfile && !state.isSendingTest && !state.isSaving,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = Layout.minTouch),
-                                ) {
-                                    Text(stringResource(R.string.pair_prev_profile))
-                                }
-                                OutlinedButton(
-                                    onClick = onNextProfile,
-                                    enabled = state.hasNextProfile && !state.isSendingTest && !state.isSaving,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = Layout.minTouch),
-                                ) {
-                                    Text(stringResource(R.string.pair_next_profile))
-                                }
-                            }
-                        }
-
                         if (state.isSendingTest) {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }

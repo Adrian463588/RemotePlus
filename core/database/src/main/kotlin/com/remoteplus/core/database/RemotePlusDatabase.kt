@@ -24,8 +24,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutomationRuleEntity::class,
         SceneEntity::class,
         ExecutionLogEntity::class,
+        AiSessionEntity::class,
+        AiMessageEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class RemotePlusDatabase : RoomDatabase() {
@@ -44,6 +46,7 @@ abstract class RemotePlusDatabase : RoomDatabase() {
     abstract fun automationRuleDao(): AutomationRuleDao
     abstract fun sceneDao(): SceneDao
     abstract fun executionLogDao(): ExecutionLogDao
+    abstract fun aiChatDao(): AiChatDao
 
     companion object {
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -157,6 +160,37 @@ abstract class RemotePlusDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_sessions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `created_at_epoch_ms` INTEGER NOT NULL,
+                        `updated_at_epoch_ms` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_messages` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `session_id` INTEGER NOT NULL,
+                        `from_user` INTEGER NOT NULL,
+                        `text` TEXT NOT NULL,
+                        `tool_results_json` TEXT NOT NULL,
+                        `origin_prompt` TEXT NOT NULL,
+                        `timestamp_epoch_ms` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_ai_messages_session_id_timestamp_epoch_ms` ON `ai_messages` (`session_id`, `timestamp_epoch_ms`)",
+                )
+            }
+        }
+
         @Volatile
         private var instance: RemotePlusDatabase? = null
 
@@ -166,7 +200,7 @@ abstract class RemotePlusDatabase : RoomDatabase() {
                     context.applicationContext,
                     RemotePlusDatabase::class.java,
                     "remoteplus.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .addCallback(
                         object : Callback() {
                             override fun onCreate(db: SupportSQLiteDatabase) {

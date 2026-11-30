@@ -33,7 +33,7 @@
 
     <string name="devices_saved_heading">Perangkat tersimpan</string>
     <string name="devices_search_hint">Cari perangkat atau ruangan tersimpan</string>
-    <string name="devices_filter_all">Semua</string>
+    <string name="devices_filter_all">Semua ruangan</string>
     <string name="devices_add_tv">Tambah perangkat</string>
     <string name="devices_open_remote">Buka remote</string>
     <string name="devices_remove">Hapus</string>

@@ -164,4 +164,94 @@ class AssistantViewModelSessionTest {
 
         collectJob.cancel()
     }
+
+    @Test
+    fun `model download controls and streaming newChat regenerate persist in AiChatRepository`() = runTest(testDispatcher) {
+        val devRepo = object : DeviceRepository {
+            override fun observeDevices(): Flow<List<PairedDevice>> = kotlinx.coroutines.flow.flowOf(emptyList())
+            override fun observeDevice(id: Long): Flow<PairedDevice?> = kotlinx.coroutines.flow.flowOf(null)
+            override suspend fun getDevice(id: Long): PairedDevice? = null
+            override suspend fun savePairedDevice(device: PairedDevice) = SaveDeviceResult.Saved(1L)
+            override suspend fun deleteDevice(id: Long): Boolean = true
+        }
+        val fakeModel = FakeModelController()
+        val storedSessions = MutableStateFlow(listOf(com.remoteplus.core.model.AiChatSession(1L, "Default")))
+        val storedMessages = MutableStateFlow<List<com.remoteplus.core.model.AiStoredMessage>>(emptyList())
+        var nextSessionId = 2L
+        var nextMsgId = 1L
+        val fakeChatRepo = object : com.remoteplus.core.database.AiChatRepository {
+            override fun observeSessions() = storedSessions
+            override fun observeMessages(sessionId: Long) = storedMessages.map { list -> list.filter { it.sessionId == sessionId } }
+            override suspend fun ensureSession(sessionId: Long, defaultTitle: String) =
+                storedSessions.value.firstOrNull { it.id == sessionId } ?: com.remoteplus.core.model.AiChatSession(sessionId, defaultTitle)
+            override suspend fun createNewSession(title: String): Long {
+                val id = nextSessionId++
+                storedSessions.value = storedSessions.value + com.remoteplus.core.model.AiChatSession(id, title)
+                return id
+            }
+            override suspend fun appendMessage(message: com.remoteplus.core.model.AiStoredMessage): Long {
+                val id = nextMsgId++
+                storedMessages.value = storedMessages.value + message.copy(id = id)
+                return id
+            }
+            override suspend fun clearSession(sessionId: Long) {
+                storedMessages.value = storedMessages.value.filterNot { it.sessionId == sessionId }
+            }
+        }
+        val executor = RemoteToolExecutor(
+            repository = devRepo,
+            catalog = UniversalDeviceCatalog(readAssetBytes = { null }),
+            dispatcher = IrDispatcher(object : IrTransport {
+                override fun capabilities() = IrCapabilities.Ready(listOf(CarrierRange(30_000, 56_000)))
+                override fun transmit(frame: IrFrame) {}
+            }),
+        )
+        var turnCounter = 0
+        val aiEngine = LiteRtAiEngine(
+            cacheDir = "cache",
+            toolExecutor = executor,
+            sessionFactory = {
+                object : LocalInferenceSession {
+                    override fun initialize(modelPath: String, cacheDir: String, toolExecutor: RemoteToolExecutor, onTool: (ToolExecutionResult) -> Unit) {}
+                    override fun sendPrompt(prompt: String): String = "Turn ${++turnCounter}: $prompt"
+                    override fun cancelActive() {}
+                    override fun close() {}
+                }
+            },
+            ioDispatcher = testDispatcher,
+        )
+
+        val vm = AssistantViewModel(
+            modelManager = fakeModel,
+            aiEngine = aiEngine,
+            speechController = FakeSpeechController(),
+            deviceRepository = devRepo,
+            aiChatRepository = fakeChatRepo,
+        )
+        val collectJob = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        vm.sendPrompt("Hello AC")
+        advanceUntilIdle()
+        assertEquals(2, vm.uiState.value.messages.size)
+        assertTrue(vm.uiState.value.messages.last().text.contains("Turn 1"))
+        assertEquals(2, storedMessages.value.size)
+
+        vm.regenerateLast()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.messages.last().text.contains("Turn 2"))
+
+        vm.newChat()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.messages.isEmpty())
+        assertEquals(2, storedSessions.value.size)
+
+        vm.startDownloadModel()
+        vm.pauseDownloadModel()
+        vm.resumeDownloadModel()
+        vm.cancelDownloadModel()
+        advanceUntilIdle()
+
+        collectJob.cancel()
+    }
 }

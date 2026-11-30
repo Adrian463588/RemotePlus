@@ -3,14 +3,18 @@ package com.remoteplus.feature.assistant
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.remoteplus.core.ai.AiStreamEvent
 import com.remoteplus.core.ai.AiTurnOutcome
 import com.remoteplus.core.ai.AutomationProposalDto
 import com.remoteplus.core.ai.LiteRtAiEngine
 import com.remoteplus.core.ai.LocalModelController
 import com.remoteplus.core.ai.ToolExecutionResult
+import com.remoteplus.core.database.AiChatRepository
+import com.remoteplus.core.database.AppPreferencesRepository
 import com.remoteplus.core.database.DeviceRepository
 import com.remoteplus.core.database.SmartHomeRepository
 import com.remoteplus.core.iot.automation.AutomationScheduler
+import com.remoteplus.core.model.AiStoredMessage
 import com.remoteplus.core.model.AppLanguage
 import com.remoteplus.core.model.AutomationRuleType
 import com.remoteplus.core.model.DeviceCapability
@@ -26,10 +30,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 data class AssistantChatMessage(
@@ -38,6 +44,7 @@ data class AssistantChatMessage(
     val text: String,
     val toolResults: List<ToolExecutionResult> = emptyList(),
     val originPrompt: String = "",
+    val isStreaming: Boolean = false,
 )
 
 data class AssistantUiState(
@@ -52,6 +59,7 @@ data class AssistantUiState(
     val showMicRationale: Boolean = false,
     val micPermanentlyDenied: Boolean = false,
     val bannerError: String? = null,
+    val activeSessionId: Long = 1L,
 )
 
 class AssistantViewModel(
@@ -61,6 +69,8 @@ class AssistantViewModel(
     private val smartRepo: SmartHomeRepository? = null,
     private val scheduler: AutomationScheduler? = null,
     private val deviceRepository: DeviceRepository? = null,
+    private val aiChatRepository: AiChatRepository? = null,
+    private val preferencesRepository: AppPreferencesRepository? = null,
 ) : ViewModel() {
     private val draftAndChat = MutableStateFlow(LocalChatState())
     private val json = Json { ignoreUnknownKeys = true }
@@ -91,6 +101,7 @@ class AssistantViewModel(
             showMicRationale = local.showMicRationale,
             micPermanentlyDenied = local.micPermanentlyDenied,
             bannerError = local.bannerError,
+            activeSessionId = local.activeSessionId,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -100,6 +111,7 @@ class AssistantViewModel(
 
     init {
         viewModelScope.launch { modelManager.refreshFromStorage() }
+        viewModelScope.launch { hydratePersistedSession() }
         viewModelScope.launch {
             speechController.state.collect { speech ->
                 if (speech is SpeechState.FinalTranscript) {
@@ -113,6 +125,34 @@ class AssistantViewModel(
         }
     }
 
+    private suspend fun hydratePersistedSession() {
+        val chatRepo = aiChatRepository ?: return
+        val sessionId = preferencesRepository?.preferences?.first()?.selectedAiSessionId ?: 1L
+        val session = chatRepo.ensureSession(sessionId, "Assistant Session")
+        val stored = chatRepo.observeMessages(session.id).first()
+        val hydrated = stored.map { row ->
+            val tools = runCatching {
+                json.decodeFromString<List<ToolExecutionResult>>(row.toolResultsJson)
+            }.getOrDefault(emptyList())
+            AssistantChatMessage(
+                id = row.id.takeIf { it > 0L } ?: ++messageIdSeq,
+                fromUser = row.fromUser,
+                text = row.text,
+                toolResults = tools,
+                originPrompt = row.originPrompt,
+                isStreaming = false,
+            )
+        }
+        val maxExistingId = hydrated.maxOfOrNull { it.id } ?: 0L
+        if (maxExistingId >= messageIdSeq) {
+            messageIdSeq = maxExistingId
+        }
+        draftAndChat.update {
+            if (it.messages.isNotEmpty()) it.copy(activeSessionId = session.id)
+            else it.copy(activeSessionId = session.id, messages = hydrated)
+        }
+    }
+
     fun onDraftChange(value: String) {
         draftAndChat.update { it.copy(inputDraft = value, bannerError = null) }
     }
@@ -123,9 +163,29 @@ class AssistantViewModel(
 
     fun onImportModelUri(uri: Uri) {
         viewModelScope.launch {
-            draftAndChat.update { it.copy(bannerError = null) }
+            aiEngine.unloadModel()
             modelManager.importModelFromUri(uri)
         }
+    }
+
+    fun startDownloadModel() {
+        viewModelScope.launch { modelManager.startModelDownload() }
+    }
+
+    fun pauseDownloadModel() {
+        viewModelScope.launch { modelManager.pauseModelDownload() }
+    }
+
+    fun resumeDownloadModel() {
+        viewModelScope.launch { modelManager.resumeModelDownload() }
+    }
+
+    fun cancelDownloadModel() {
+        viewModelScope.launch { modelManager.cancelModelDownload() }
+    }
+
+    fun retryDownloadModel() {
+        viewModelScope.launch { modelManager.retryModelDownload() }
     }
 
     fun onRemoveModel() {
@@ -173,8 +233,6 @@ class AssistantViewModel(
             }
             scheduler?.syncSchedules(repo.listAutomationRules())
             draftAndChat.update { it.copy(approvedProposals = it.approvedProposals + proposalKey) }
-            val actionVerb = if (rule.enabled) "activated cleanly" else "updated"
-            appendAssistantMessage("Rule '${dto.name}' $actionVerb.", emptyList())
         }
     }
 
@@ -182,9 +240,34 @@ class AssistantViewModel(
         activeTurnJob?.cancel()
         activeTurnJob = null
         aiEngine.cancelActive()
-        draftAndChat.update {
-            if (!it.isGenerating) it
-            else it.copy(isGenerating = false, bannerError = "Generation cancelled.")
+        draftAndChat.update { state ->
+            val finalized = state.messages.mapNotNull { msg ->
+                if (!msg.isStreaming) msg
+                else if (msg.text.isBlank()) null
+                else msg.copy(isStreaming = false)
+            }
+            if (!state.isGenerating && state.messages == finalized) state
+            else state.copy(isGenerating = false, messages = finalized)
+        }
+    }
+
+    fun newChat() {
+        activeTurnJob?.cancel()
+        activeTurnJob = null
+        aiEngine.cancelActive()
+        viewModelScope.launch {
+            val newId = aiChatRepository?.createNewSession("New Chat") ?: (draftAndChat.value.activeSessionId + 1L)
+            preferencesRepository?.setSelectedAiSessionId(newId)
+            draftAndChat.update {
+                it.copy(
+                    inputDraft = "",
+                    isGenerating = false,
+                    messages = emptyList(),
+                    approvedProposals = emptySet(),
+                    bannerError = null,
+                    activeSessionId = newId,
+                )
+            }
         }
     }
 
@@ -192,6 +275,8 @@ class AssistantViewModel(
         activeTurnJob?.cancel()
         activeTurnJob = null
         aiEngine.cancelActive()
+        val sessionId = draftAndChat.value.activeSessionId
+        viewModelScope.launch { aiChatRepository?.clearSession(sessionId) }
         draftAndChat.update {
             it.copy(
                 inputDraft = "",
@@ -201,6 +286,12 @@ class AssistantViewModel(
                 bannerError = null,
             )
         }
+    }
+
+    fun regenerateLast() {
+        if (activeTurnJob?.isActive == true) return
+        val lastUserPrompt = draftAndChat.value.messages.lastOrNull { it.fromUser }?.text ?: return
+        sendPrompt(lastUserPrompt)
     }
 
     fun selectDisambiguationOption(originPrompt: String, chosenLabel: String) {
@@ -218,68 +309,126 @@ class AssistantViewModel(
         val ready = modelManager.status.value as? LocalModelStatus.Ready
         if (ready == null) {
             draftAndChat.update {
-                it.copy(bannerError = "Import a Gemma 4 E2B IT (.litertlm) file first to run offline inference.")
+                it.copy(bannerError = "Download or import Gemma 4 E2B IT first to chat offline.")
             }
             return
         }
 
+        val sessionId = draftAndChat.value.activeSessionId
         val userMsg = AssistantChatMessage(++messageIdSeq, fromUser = true, text = text, originPrompt = text)
+        val botId = ++messageIdSeq
+        val placeholderBot = AssistantChatMessage(
+            id = botId,
+            fromUser = false,
+            text = "",
+            originPrompt = text,
+            isStreaming = true,
+        )
         draftAndChat.update {
             it.copy(
                 inputDraft = if (overridePrompt == null) "" else it.inputDraft,
                 isGenerating = true,
                 bannerError = null,
-                messages = it.messages + userMsg,
+                messages = it.messages + userMsg + placeholderBot,
             )
         }
 
         activeTurnJob = viewModelScope.launch {
+            aiChatRepository?.appendMessage(
+                AiStoredMessage(
+                    sessionId = sessionId,
+                    fromUser = true,
+                    text = text,
+                    originPrompt = text,
+                    timestampEpochMs = System.currentTimeMillis(),
+                ),
+            )
+
             try {
                 if (!aiEngine.isModelLoaded()) {
                     val initResult = aiEngine.loadModel(ready.metadata)
                     if (initResult !is AiTurnOutcome.Reply) {
-                        val err = when (initResult) {
-                            is AiTurnOutcome.TimedOut -> initResult.stage
+                        val errMsg = when (initResult) {
                             is AiTurnOutcome.Failed -> initResult.message
+                            is AiTurnOutcome.TimedOut -> initResult.stage
                             is AiTurnOutcome.ModelUnavailable -> initResult.reason
                             is AiTurnOutcome.Reply -> ""
                         }
-                        appendAssistantMessage("Unable to initialize local model: $err", emptyList(), text)
+                        finalizeStreamingBotMessage(botId, sessionId, errMsg, emptyList(), text)
                         return@launch
                     }
                 }
 
-                when (val turn = aiEngine.ask(text)) {
-                    is AiTurnOutcome.Reply -> appendAssistantMessage(turn.text, turn.toolResults, text)
-                    is AiTurnOutcome.TimedOut -> appendAssistantMessage("Response timed out: ${turn.stage}", emptyList(), text)
-                    is AiTurnOutcome.ModelUnavailable -> appendAssistantMessage(turn.reason, emptyList(), text)
-                    is AiTurnOutcome.Failed -> appendAssistantMessage("Inference failed: ${turn.message}", emptyList(), text)
+                aiEngine.askStreaming(text).collect { event ->
+                    when (event) {
+                        is AiStreamEvent.Delta -> {
+                            draftAndChat.update { state ->
+                                state.copy(
+                                    messages = state.messages.map { msg ->
+                                        if (msg.id == botId) msg.copy(text = event.accumulatedText) else msg
+                                    },
+                                )
+                            }
+                        }
+                        is AiStreamEvent.Completed -> {
+                            val (finalText, finalTools) = when (val turn = event.outcome) {
+                                is AiTurnOutcome.Reply -> turn.text to turn.toolResults
+                                is AiTurnOutcome.TimedOut -> "Response timed out: ${turn.stage}" to emptyList()
+                                is AiTurnOutcome.ModelUnavailable -> turn.reason to emptyList()
+                                is AiTurnOutcome.Failed -> "Inference failed: ${turn.message}" to emptyList()
+                            }
+                            finalizeStreamingBotMessage(botId, sessionId, finalText, finalTools, text)
+                        }
+                    }
                 }
             } catch (cancel: CancellationException) {
-                draftAndChat.update { it.copy(isGenerating = false) }
+                draftAndChat.update { state ->
+                    state.copy(
+                        isGenerating = false,
+                        messages = state.messages.mapNotNull { m ->
+                            if (m.id != botId) m else if (m.text.isBlank()) null else m.copy(isStreaming = false)
+                        },
+                    )
+                }
                 throw cancel
             }
         }
     }
 
-    private fun appendAssistantMessage(
+    private suspend fun finalizeStreamingBotMessage(
+        botId: Long,
+        sessionId: Long,
         text: String,
         tools: List<ToolExecutionResult>,
-        originPrompt: String = "",
+        originPrompt: String,
     ) {
-        val botMsg = AssistantChatMessage(
-            id = ++messageIdSeq,
-            fromUser = false,
-            text = text,
-            toolResults = tools,
-            originPrompt = originPrompt,
-        )
-        draftAndChat.update {
-            it.copy(
+        draftAndChat.update { state ->
+            state.copy(
                 isGenerating = false,
-                messages = it.messages + botMsg,
+                messages = state.messages.map { msg ->
+                    if (msg.id == botId) {
+                        msg.copy(
+                            text = text,
+                            toolResults = tools,
+                            originPrompt = originPrompt,
+                            isStreaming = false,
+                        )
+                    } else {
+                        msg
+                    }
+                },
             )
         }
+        aiChatRepository?.appendMessage(
+            AiStoredMessage(
+                sessionId = sessionId,
+                fromUser = false,
+                text = text,
+                toolResultsJson = json.encodeToString(tools),
+                originPrompt = originPrompt,
+                timestampEpochMs = System.currentTimeMillis(),
+            ),
+        )
     }
 
     private fun buildSuggestedPrompts(
@@ -300,7 +449,7 @@ class AssistantViewModel(
             suggestions += "Mute ${tv.name}"
         }
         suggestions += "List all saved devices"
-        return suggestions.distinct().take(4)
+        return suggestions.distinct().take(3)
     }
 
     override fun onCleared() {
@@ -318,5 +467,6 @@ class AssistantViewModel(
         val micPermanentlyDenied: Boolean = false,
         val bannerError: String? = null,
         val lastAppliedTranscript: String? = null,
+        val activeSessionId: Long = 1L,
     )
 }

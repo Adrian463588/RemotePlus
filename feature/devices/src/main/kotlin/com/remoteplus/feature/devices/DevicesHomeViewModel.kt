@@ -412,6 +412,18 @@ class DevicesHomeViewModel(
         filterFlow.update { it.copy(searchQuery = "", selectedRoom = null) }
     }
 
+    /** Resets all stale tabs/rooms/search queries after saving a new device so it shows immediately on Home. */
+    fun onDeviceSaved() {
+        filterFlow.update {
+            it.copy(
+                searchQuery = "",
+                selectedRoom = null,
+                selectedTab = HomeTab.ALL,
+                deleteFailed = false,
+            )
+        }
+    }
+
     fun requestDelete(device: PairedDevice) {
         filterFlow.update { it.copy(pendingDelete = device, deleteFailed = false) }
     }

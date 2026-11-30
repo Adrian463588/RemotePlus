@@ -8,6 +8,7 @@ import com.remoteplus.core.ai.LiteRtAiEngine
 import com.remoteplus.core.ai.SafModelManager
 import com.remoteplus.core.database.AppPreferencesRepository
 import com.remoteplus.core.database.DeviceRepository
+import com.remoteplus.core.database.SafWorkspaceManager
 import com.remoteplus.core.database.SmartHomeRepository
 import com.remoteplus.core.database.UserPreferences
 import com.remoteplus.core.iot.automation.AutomationScheduler
@@ -17,6 +18,7 @@ import com.remoteplus.core.model.CommandReceipt
 import com.remoteplus.core.model.CustomProfile
 import com.remoteplus.core.model.LocalModelStatus
 import com.remoteplus.core.model.PairedDevice
+import com.remoteplus.core.model.WorkspaceStorageStatus
 import com.remoteplus.core.remote.SafImportResult
 import com.remoteplus.core.remote.SafProfileCodec
 import java.util.UUID
@@ -33,6 +35,7 @@ import kotlinx.coroutines.launch
 data class ToolsSettingsUiState(
     val modelStatus: LocalModelStatus = LocalModelStatus.NotImported,
     val preferences: UserPreferences = UserPreferences(),
+    val workspaceStatus: WorkspaceStorageStatus = WorkspaceStorageStatus(),
     val recentReceipts: List<CommandReceipt> = emptyList(),
     val customProfiles: List<CustomProfile> = emptyList(),
     val statusBanner: String? = null,
@@ -49,14 +52,16 @@ class ToolsSettingsViewModel(
     private val aiEngine: LiteRtAiEngine,
     private val smartRepo: SmartHomeRepository? = null,
     private val scheduler: AutomationScheduler? = null,
+    private val workspaceManager: SafWorkspaceManager? = null,
 ) : ViewModel() {
     private val localMessage = MutableStateFlow<Pair<String?, Boolean>>(null to true)
 
     private val smartSummary = combine(
         smartRepo?.observeHomes() ?: flowOf(emptyList()),
         smartRepo?.observeRooms(1L) ?: flowOf(emptyList()),
-    ) { homes, rooms ->
-        homes to rooms
+        workspaceManager?.status ?: flowOf(WorkspaceStorageStatus()),
+    ) { homes, rooms, workspace ->
+        Triple(homes, rooms, workspace)
     }
 
     val uiState: StateFlow<ToolsSettingsUiState> = combine(
@@ -68,11 +73,12 @@ class ToolsSettingsViewModel(
     ) { model, prefs, receipts, profiles, pair ->
         val (msgPair, smart) = pair
         val (banner, positive) = msgPair
-        val (homes, rooms) = smart
+        val (homes, rooms, workspace) = smart
         val activeHome = homes.firstOrNull { it.id == prefs.activeHomeId } ?: homes.firstOrNull()
         ToolsSettingsUiState(
             modelStatus = model,
             preferences = prefs,
+            workspaceStatus = workspace,
             recentReceipts = receipts,
             customProfiles = profiles,
             statusBanner = banner,
@@ -143,6 +149,69 @@ class ToolsSettingsViewModel(
 
     fun importModelUri(uri: Uri) {
         viewModelScope.launch { modelManager.importModelFromUri(uri) }
+    }
+
+    fun startModelDownload() {
+        viewModelScope.launch { modelManager.startModelDownload() }
+    }
+
+    fun pauseModelDownload() {
+        viewModelScope.launch { modelManager.pauseModelDownload() }
+    }
+
+    fun resumeModelDownload() {
+        viewModelScope.launch { modelManager.resumeModelDownload() }
+    }
+
+    fun cancelModelDownload() {
+        viewModelScope.launch { modelManager.cancelModelDownload() }
+    }
+
+    fun retryModelDownload() {
+        viewModelScope.launch { modelManager.retryModelDownload() }
+    }
+
+    fun attachWorkspaceFolder(uri: Uri) {
+        val manager = workspaceManager ?: return
+        viewModelScope.launch {
+            val res = manager.attachWorkspaceFolder(uri)
+            preferencesRepository.markStorageOnboardingCompleted()
+            modelManager.refreshFromStorage()
+            localMessage.value = res.summary to res.success
+        }
+    }
+
+    fun useAppPrivateStorage() {
+        val manager = workspaceManager ?: return
+        viewModelScope.launch {
+            manager.useAppPrivateOnly()
+            localMessage.value = "Switched to app-private storage." to true
+        }
+    }
+
+    fun syncWorkspaceNow() {
+        val manager = workspaceManager ?: return
+        viewModelScope.launch {
+            val res = manager.syncNow()
+            localMessage.value = res.summary to res.success
+        }
+    }
+
+    fun restoreWorkspaceNow() {
+        val manager = workspaceManager ?: return
+        viewModelScope.launch {
+            val res = manager.restoreNow()
+            modelManager.refreshFromStorage()
+            localMessage.value = res.summary to res.success
+        }
+    }
+
+    fun setSafAutoSync(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setSafAutoSyncEnabled(enabled) }
+    }
+
+    fun reportError(message: String) {
+        localMessage.value = message to false
     }
 
     fun deleteModel() {

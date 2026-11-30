@@ -1,7 +1,7 @@
 package com.remoteplus.feature.remote
 
 import android.content.res.Configuration
-import androidx.activity.compose.rememberLauncherForActivityResult
+import com.remoteplus.core.designsystem.rememberSafeLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -91,7 +91,7 @@ fun TvRemoteRoute(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val exportLauncher = rememberLauncherForActivityResult(
+    val launchExport = rememberSafeLauncher(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         val raw = viewModel.exportCustomProfileJson()
@@ -125,7 +125,7 @@ fun TvRemoteRoute(
         onResetCustomLayout = viewModel::resetCustomLayout,
         onExportCustomJson = {
             val slug = (state as? TvRemoteUiState.Ready)?.device?.name?.lowercase()?.replace(Regex("[^a-z0-9]+"), "-") ?: "custom-remote"
-            exportLauncher.launch("$slug.json")
+            launchExport("$slug.json")
         },
     )
 }
@@ -361,33 +361,6 @@ fun TvRemoteScreen(
                             )
                         }
 
-                        val lastReceipt = state.lastReceipt
-                        if (lastReceipt == null) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.medium,
-                                color = colors.surfaceVariant,
-                                border = BorderStroke(1.dp, colors.outlineVariant),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.remote_no_receipt_yet),
-                                    style = typography.bodySmall,
-                                    color = colors.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space10),
-                                )
-                            }
-                        } else {
-                            ReceiptBanner(
-                                title = stringResource(
-                                    R.string.remote_receipt_header,
-                                    lastReceipt.signalName,
-                                    stringResource(lastReceipt.receipt.titleResId),
-                                ),
-                                detail = stringResource(lastReceipt.receipt.detailResId),
-                                isPositive = lastReceipt.receipt.isTransmitted,
-                            )
-                        }
-
                         val usedSignals = HashSet<String>()
                         when (device.category) {
                             DeviceCategory.FAN, DeviceCategory.AIR_PURIFIER -> {
@@ -566,6 +539,36 @@ fun TvRemoteScreen(
                                         .heightIn(min = Layout.minTouch),
                                 ) {
                                     Text(stringResource(R.string.remote_more_keys, extras.size - inlineLimit))
+                                }
+                            }
+                        }
+
+                        val lastReceipt = state.lastReceipt
+                        if (lastReceipt != null) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.medium,
+                                color = colors.surfaceVariant,
+                                border = BorderStroke(1.dp, colors.outlineVariant),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space8),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.remote_receipt_header,
+                                            lastReceipt.signalName,
+                                            stringResource(lastReceipt.receipt.titleResId),
+                                        ),
+                                        style = typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = stringResource(lastReceipt.receipt.detailResId),
+                                        style = typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }

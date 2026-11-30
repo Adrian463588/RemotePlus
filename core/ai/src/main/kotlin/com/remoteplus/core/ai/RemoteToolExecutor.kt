@@ -196,9 +196,14 @@ class RemoteToolExecutor(
         ToolBinding(SET_AC_TEMPERATURE_SCHEMA, notifyUi = true, ::executeSetAcTemperature),
         ToolBinding(SET_AC_MODE_SCHEMA, notifyUi = true, ::executeSetAcMode),
         ToolBinding(SET_AC_FAN_SPEED_SCHEMA, notifyUi = true, ::executeSetAcFanSpeed),
+        ToolBinding(SET_AC_FAN_SCHEMA, notifyUi = true, ::executeSetAcFanSpeed),
         ToolBinding(SET_AC_SWING_SCHEMA, notifyUi = true, ::executeSetAcSwing),
+        ToolBinding(SET_TV_VOLUME_SCHEMA, notifyUi = true, ::executeSetTvVolume),
+        ToolBinding(SET_TV_CHANNEL_SCHEMA, notifyUi = true, ::executeSetTvChannel),
         ToolBinding(SEND_IR_COMMAND_SCHEMA, notifyUi = true, ::executeSendIrCommand),
         ToolBinding(SEARCH_IR_PROFILES_SCHEMA, notifyUi = true, ::executeSearchIrProfiles),
+        ToolBinding(FIND_REMOTE_PROFILES_SCHEMA, notifyUi = true, ::executeSearchIrProfiles),
+        ToolBinding(GET_ENERGY_CONSUMPTION_SCHEMA, notifyUi = true, ::executeGetEnergyUsage),
         ToolBinding(SET_SMART_OFF_SCHEMA, notifyUi = true, ::executeSetSmartOff),
         ToolBinding(START_PAIRING_SCHEMA, notifyUi = true, ::executeStartPairing),
     )
@@ -979,6 +984,7 @@ class RemoteToolExecutor(
         device: PairedDevice,
         args: JsonObject,
         actionRaw: String,
+        bypassDuplicateGuard: Boolean = false,
     ): ToolExecutionResult {
         val normalizedAction = actionRaw.lowercase()
         val preMappedName = when (normalizedAction) {
@@ -1038,7 +1044,12 @@ class RemoteToolExecutor(
         if (frame == null) {
             return ToolExecutionResult("UNSUPPORTED_COMMAND", "Command '$mappedName' is not supported by '${device.name}'.", device.id, device.name)
         }
-        return dispatchAndRecordIr(device, mappedName, frame)
+        return dispatchAndRecordIr(
+            device = device,
+            actionLabel = mappedName,
+            frame = frame,
+            bypassDuplicateGuard = bypassDuplicateGuard,
+        )
     }
 
     private suspend fun dispatchAndRecordIr(
@@ -1046,10 +1057,13 @@ class RemoteToolExecutor(
         actionLabel: String,
         frame: IrFrame,
         statePill: String = "SENT",
+        bypassDuplicateGuard: Boolean = false,
         onSent: suspend () -> Unit = {},
     ): ToolExecutionResult {
         val dedupKey = "ir:${device.id}:$actionLabel"
-        checkDuplicateMutation(dedupKey, recordNow = false)?.let { return it }
+        if (!bypassDuplicateGuard) {
+            checkDuplicateMutation(dedupKey, recordNow = false)?.let { return it }
+        }
         val receipt = dispatcher.send("ai-${UUID.randomUUID()}", frame)
         val now = clockMs()
         if (receipt == IrSendReceipt.SENT_UNVERIFIED) {
@@ -1256,6 +1270,96 @@ class RemoteToolExecutor(
             is UnifiedResolve.IotTarget -> ToolExecutionResult("UNSUPPORTED_COMMAND", "'${unified.device.name}' is a Smart IoT device, not an IR remote.", unified.device.id, unified.device.name)
             is UnifiedResolve.GroupTarget -> ToolExecutionResult("UNSUPPORTED_COMMAND", "Use control_device for Smart Groups.", unified.group.id, unified.group.name)
             UnifiedResolve.NotFound -> ToolExecutionResult("DEVICE_NOT_FOUND", "No saved IR device matches this request.")
+        }
+    }
+
+    suspend fun executeSetTvVolume(paramsJson: String): ToolExecutionResult {
+        val args = parseObject(remapTargetAlias(paramsJson))
+        val direction = (args["direction"] ?: args["action"])?.jsonPrimitive?.content?.trim()?.lowercase().orEmpty()
+        val muteFlag = args["mute"]?.jsonPrimitive?.booleanOrNull == true
+        val steps = (args["steps"]?.jsonPrimitive?.intOrNull ?: 1).coerceIn(1, 5)
+        val signalName = when {
+            muteFlag || direction == "mute" -> "Mute"
+            direction == "up" || direction == "increase" || direction == "vol_up" -> "Vol_up"
+            direction == "down" || direction == "decrease" || direction == "vol_down" || direction == "vol_dn" -> "Vol_dn"
+            else -> return ToolExecutionResult("INVALID_PARAMETERS", "Specify direction (up, down, or mute).")
+        }
+        val unified = resolveUnifiedTarget(
+            rawDeviceId = args["device_id"]?.jsonPrimitive?.content,
+            deviceName = args["device_name"]?.jsonPrimitive?.content,
+            room = args["room"]?.jsonPrimitive?.content,
+            categoryHint = args["category"]?.jsonPrimitive?.content ?: DeviceCategory.TV.name,
+        )
+        return when (unified) {
+            is UnifiedResolve.IrTarget -> {
+                val repeatCount = if (signalName == "Mute") 1 else steps
+                var last = ToolExecutionResult("INVALID_PARAMETERS", "No steps executed.")
+                repeat(repeatCount) { idx ->
+                    if (idx > 0) kotlinx.coroutines.delay(90L)
+                    last = handleKeyedDeviceControl(
+                        device = unified.device,
+                        args = args,
+                        actionRaw = signalName,
+                        bypassDuplicateGuard = idx > 0,
+                    )
+                    if (last.status != "DISPATCHED") return last
+                }
+                if (repeatCount > 1) {
+                    last.copy(message = "Sent '$signalName' x$repeatCount to '${unified.device.name}' (unverified one-way IR).")
+                } else {
+                    last
+                }
+            }
+            is UnifiedResolve.Ambiguous -> ToolExecutionResult("CLARIFICATION_REQUIRED", "Multiple IR remotes match. Choose one.", candidateNames = unified.labels, disambiguationOptions = unified.labels)
+            is UnifiedResolve.IotTarget -> ToolExecutionResult("UNSUPPORTED_COMMAND", "'${unified.device.name}' is not a TV IR remote.", unified.device.id, unified.device.name)
+            is UnifiedResolve.GroupTarget -> ToolExecutionResult("UNSUPPORTED_COMMAND", "Select a specific TV remote for volume control.", unified.group.id, unified.group.name)
+            UnifiedResolve.NotFound -> ToolExecutionResult("DEVICE_NOT_FOUND", "No saved TV matches this volume command.")
+        }
+    }
+
+    suspend fun executeSetTvChannel(paramsJson: String): ToolExecutionResult {
+        val args = parseObject(remapTargetAlias(paramsJson))
+        val rawChannel = (args["channel"] ?: args["direction"])?.jsonPrimitive?.content?.trim().orEmpty()
+        if (rawChannel.isEmpty()) {
+            return ToolExecutionResult("INVALID_PARAMETERS", "Specify channel number (e.g. 7, 14) or next/prev.")
+        }
+        val unified = resolveUnifiedTarget(
+            rawDeviceId = args["device_id"]?.jsonPrimitive?.content,
+            deviceName = args["device_name"]?.jsonPrimitive?.content,
+            room = args["room"]?.jsonPrimitive?.content,
+            categoryHint = args["category"]?.jsonPrimitive?.content ?: DeviceCategory.TV.name,
+        )
+        val device = when (unified) {
+            is UnifiedResolve.IrTarget -> unified.device
+            is UnifiedResolve.Ambiguous -> return ToolExecutionResult("CLARIFICATION_REQUIRED", "Multiple IR TVs match. Choose one.", candidateNames = unified.labels, disambiguationOptions = unified.labels)
+            is UnifiedResolve.IotTarget -> return ToolExecutionResult("UNSUPPORTED_COMMAND", "'${unified.device.name}' does not support IR TV channel tuning.", unified.device.id, unified.device.name)
+            is UnifiedResolve.GroupTarget -> return ToolExecutionResult("UNSUPPORTED_COMMAND", "Select a specific TV remote for channel control.", unified.group.id, unified.group.name)
+            UnifiedResolve.NotFound -> return ToolExecutionResult("DEVICE_NOT_FOUND", "No saved TV matches this channel command.")
+        }
+        return when (rawChannel.lowercase()) {
+            "next", "up", "ch_up", "ch+" -> handleKeyedDeviceControl(device, args, "Ch_next")
+            "prev", "previous", "down", "ch_down", "ch-" -> handleKeyedDeviceControl(device, args, "Ch_prev")
+            else -> {
+                val digits = rawChannel.filter { it.isDigit() }
+                if (digits.isEmpty() || digits.length != rawChannel.length || digits.length > 4) {
+                    return ToolExecutionResult("INVALID_PARAMETERS", "Channel must be 1–4 digits or next/prev.")
+                }
+                var last = ToolExecutionResult("INVALID_PARAMETERS", "No channel digit sent.")
+                digits.forEachIndexed { idx, ch ->
+                    if (idx > 0) kotlinx.coroutines.delay(110L)
+                    last = handleKeyedDeviceControl(
+                        device = device,
+                        args = args,
+                        actionRaw = ch.toString(),
+                        bypassDuplicateGuard = idx > 0,
+                    )
+                    if (last.status != "DISPATCHED") return last
+                }
+                last.copy(
+                    message = "Sent channel '$digits' digits via IR to '${device.name}' (one-way IR; physical channel change unverified).",
+                    statePill = "CH $digits",
+                )
+            }
         }
     }
 
@@ -1556,6 +1660,15 @@ class RemoteToolExecutor(
         const val SET_AC_FAN_SPEED_SCHEMA =
             """{"name":"set_ac_fan_speed","description":"Set fan speed (AUTO, LOW, MEDIUM, HIGH) for an IR Air Conditioner.","parameters":{"type":"object","properties":{"target":{"type":"string"},"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"},"fan_speed":{"type":"string"}},"required":["fan_speed"]}}"""
 
+        const val SET_AC_FAN_SCHEMA =
+            """{"name":"set_ac_fan","description":"Alias for set_ac_fan_speed: set fan speed (AUTO, LOW, MEDIUM, HIGH) on an IR AC.","parameters":{"type":"object","properties":{"target":{"type":"string"},"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"},"fan_speed":{"type":"string"}},"required":["fan_speed"]}}"""
+
+        const val SET_TV_VOLUME_SCHEMA =
+            """{"name":"set_tv_volume","description":"Adjust TV volume up/down or mute via paired IR remote.","parameters":{"type":"object","properties":{"target":{"type":"string"},"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"},"direction":{"type":"string"},"mute":{"type":"boolean"},"steps":{"type":"integer"}},"required":["direction"]}}"""
+
+        const val SET_TV_CHANNEL_SCHEMA =
+            """{"name":"set_tv_channel","description":"Change TV channel by digits (e.g. '7', '12') or 'next'/'prev' via IR remote.","parameters":{"type":"object","properties":{"target":{"type":"string"},"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"},"channel":{"type":"string"}},"required":["channel"]}}"""
+
         const val SET_AC_SWING_SCHEMA =
             """{"name":"set_ac_swing","description":"Enable or disable vertical or horizontal louver swing for an IR Air Conditioner.","parameters":{"type":"object","properties":{"target":{"type":"string"},"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"},"vertical":{"type":"boolean"},"horizontal":{"type":"boolean"}}}}"""
 
@@ -1564,6 +1677,12 @@ class RemoteToolExecutor(
 
         const val SEARCH_IR_PROFILES_SCHEMA =
             """{"name":"search_ir_profiles","description":"Search offline bundled Flipper-IRDB and native AC profiles by query or category.","parameters":{"type":"object","properties":{"query":{"type":"string"},"category":{"type":"string"}}}}"""
+
+        const val FIND_REMOTE_PROFILES_SCHEMA =
+            """{"name":"find_remote_profiles","description":"Search bundled offline IR profiles by brand, model, or category.","parameters":{"type":"object","properties":{"query":{"type":"string"},"category":{"type":"string"}}}}"""
+
+        const val GET_ENERGY_CONSUMPTION_SCHEMA =
+            """{"name":"get_energy_consumption","description":"Compute DAY, WEEK, MONTH, or YEAR kWh consumption and IDR cost for metered smart plugs.","parameters":{"type":"object","properties":{"device_id":{"type":"string"},"device_name":{"type":"string"},"period":{"type":"string"}}}}"""
 
         const val SET_SMART_OFF_SCHEMA =
             """{"name":"set_smart_off","description":"Propose Smart Off (Overcharge Cutoff) threshold, observation minutes, and startup grace period (requires confirmation).","parameters":{"type":"object","properties":{"target":{"type":"string"},"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"},"enabled":{"type":"boolean"},"threshold_watts":{"type":"number"},"duration_minutes":{"type":"integer"},"grace_period_minutes":{"type":"integer"}}}}"""

@@ -1,6 +1,6 @@
 package com.remoteplus.feature.devices
 
-import androidx.activity.compose.rememberLauncherForActivityResult
+import com.remoteplus.core.designsystem.rememberSafeLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -80,8 +80,8 @@ fun ManualIrLabRoute(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json"),
+    val launchExport = rememberSafeLauncher(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
         val json = viewModel.exportCurrentAsJson()
         if (uri != null && json != null) {
@@ -93,8 +93,8 @@ fun ManualIrLabRoute(
         }
     }
 
-    val importLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
+    val launchImport = rememberSafeLauncher(
+        contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
             val raw = runCatching {
@@ -140,8 +140,8 @@ fun ManualIrLabRoute(
         onSaveNameChange = viewModel::onSaveNameChange,
         onSaveRoomChange = viewModel::onSaveRoomChange,
         onSaveCustomRemote = viewModel::saveCurrentSignalAsCustomRemote,
-        onExportJson = { exportLauncher.launch("custom-ir-profile.json") },
-        onImportJson = { importLauncher.launch(arrayOf("application/json", "text/*")) },
+        onExportJson = { launchExport("custom-ir-profile.json") },
+        onImportJson = { launchImport(arrayOf("application/json", "text/*", "application/octet-stream")) },
     )
 }
 

@@ -31,6 +31,12 @@ data class UserPreferences(
     val showQuickScenesCard: Boolean = true,
     val solarLatitude: Double = -6.2088,
     val solarLongitude: Double = 106.8456,
+    val safWorkspaceUri: String? = null,
+    val safWorkspaceDisplayPath: String = "",
+    val storageOnboardingCompleted: Boolean = false,
+    val safAutoSyncEnabled: Boolean = true,
+    val lastWorkspaceSyncEpochMs: Long = 0L,
+    val selectedAiSessionId: Long = 1L,
 )
 
 class AppPreferencesRepository internal constructor(
@@ -53,7 +59,42 @@ class AppPreferencesRepository internal constructor(
             showQuickScenesCard = prefs[KEY_SHOW_QUICK_SCENES_CARD] ?: true,
             solarLatitude = (prefs[KEY_SOLAR_LATITUDE] ?: -6.2088).coerceIn(-89.9, 89.9),
             solarLongitude = (prefs[KEY_SOLAR_LONGITUDE] ?: 106.8456).coerceIn(-180.0, 180.0),
+            safWorkspaceUri = prefs[KEY_SAF_WORKSPACE_URI]?.takeIf { it.isNotBlank() },
+            safWorkspaceDisplayPath = prefs[KEY_SAF_DISPLAY_PATH].orEmpty(),
+            storageOnboardingCompleted = prefs[KEY_STORAGE_ONBOARDING_COMPLETED] ?: false,
+            safAutoSyncEnabled = prefs[KEY_SAF_AUTO_SYNC] ?: true,
+            lastWorkspaceSyncEpochMs = prefs[KEY_LAST_WORKSPACE_SYNC] ?: 0L,
+            selectedAiSessionId = prefs[KEY_SELECTED_AI_SESSION_ID] ?: 1L,
         )
+    }
+
+    suspend fun setSafWorkspace(treeUri: String?, displayPath: String) {
+        dataStore.edit { prefs ->
+            if (treeUri.isNullOrBlank()) {
+                prefs.remove(KEY_SAF_WORKSPACE_URI)
+                prefs[KEY_SAF_DISPLAY_PATH] = ""
+            } else {
+                prefs[KEY_SAF_WORKSPACE_URI] = treeUri
+                prefs[KEY_SAF_DISPLAY_PATH] = displayPath
+            }
+            prefs[KEY_STORAGE_ONBOARDING_COMPLETED] = true
+        }
+    }
+
+    suspend fun markStorageOnboardingCompleted() {
+        dataStore.edit { it[KEY_STORAGE_ONBOARDING_COMPLETED] = true }
+    }
+
+    suspend fun setSafAutoSyncEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_SAF_AUTO_SYNC] = enabled }
+    }
+
+    suspend fun setLastWorkspaceSync(epochMs: Long) {
+        dataStore.edit { it[KEY_LAST_WORKSPACE_SYNC] = epochMs }
+    }
+
+    suspend fun setSelectedAiSessionId(sessionId: Long) {
+        dataStore.edit { it[KEY_SELECTED_AI_SESSION_ID] = sessionId.coerceAtLeast(1L) }
     }
 
     suspend fun setLanguage(language: AppLanguage) {
@@ -144,6 +185,12 @@ class AppPreferencesRepository internal constructor(
         val KEY_SHOW_QUICK_SCENES_CARD = booleanPreferencesKey("show_quick_scenes_card")
         val KEY_SOLAR_LATITUDE = doublePreferencesKey("solar_latitude")
         val KEY_SOLAR_LONGITUDE = doublePreferencesKey("solar_longitude")
+        val KEY_SAF_WORKSPACE_URI = stringPreferencesKey("saf_workspace_uri")
+        val KEY_SAF_DISPLAY_PATH = stringPreferencesKey("saf_workspace_display_path")
+        val KEY_STORAGE_ONBOARDING_COMPLETED = booleanPreferencesKey("storage_onboarding_completed")
+        val KEY_SAF_AUTO_SYNC = booleanPreferencesKey("saf_auto_sync_enabled")
+        val KEY_LAST_WORKSPACE_SYNC = longPreferencesKey("last_workspace_sync_epoch_ms")
+        val KEY_SELECTED_AI_SESSION_ID = longPreferencesKey("selected_ai_session_id")
     }
 
     object TestFactory {

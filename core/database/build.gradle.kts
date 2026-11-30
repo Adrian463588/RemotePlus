@@ -41,6 +41,8 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.documentfile)
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)

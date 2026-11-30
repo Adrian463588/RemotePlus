@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -34,6 +35,13 @@ class Sprint03EndToEndAndroidTest {
         )
         assertTrue(initialCam == PackageManager.PERMISSION_DENIED)
 
+        // Skip first-launch Storage Onboarding cleanly to test the 5 main tabs
+        compose.waitForIdle()
+        if (compose.onAllNodesWithText("Use App-Private Storage").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText("Use App-Private Storage").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Energy").fetchSemanticsNodes().isNotEmpty() }
+        }
+
         // 1. Navigate to Energy tab & verify local Energy Monitor dashboard
         compose.onNodeWithText("Energy").performClick()
         compose.onNodeWithText("Energy Monitor").assertIsDisplayed()
@@ -45,18 +53,18 @@ class Sprint03EndToEndAndroidTest {
         compose.onNodeWithText("+ Automation").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("+ Tap-to-Run").performScrollTo().assertIsDisplayed()
 
-        // 3. Navigate to AI tab & verify model-absent offline disclosure without bundled weights
+        // 3. Navigate to AI tab & verify one-click download onboarding without bundled weights
         compose.onNodeWithText("AI").performClick()
         compose.onNodeWithText("Local Assistant").assertIsDisplayed()
-        compose.onNodeWithText("Local AI model not imported yet").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Select .litertlm file").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("AI model not ready").assertIsDisplayed()
+        compose.onNodeWithText("Download AI Model").assertIsDisplayed()
 
-        // 4. Navigate to Settings tab & verify Tariff, Child Lock PIN, GPL notices & Manual IR Lab launch
+        // 4. Navigate to Settings tab & verify Storage, Local AI SAF, Child Lock PIN, GPL notices & Manual IR Lab launch
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Tools & Settings").assertIsDisplayed()
-        compose.onNodeWithText("Smart Home & Energy Tariff").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Settings").onFirst().assertIsDisplayed()
+        compose.onNodeWithText("Workspace folder").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Child Lock Security").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Third-Party Notices").performScrollTo().performClick()
+        compose.onNodeWithText("Open-source licenses & notices").performScrollTo().performClick()
         compose.onNodeWithText("Close").assertIsDisplayed()
         compose.onNodeWithText("Close").performClick()
 
