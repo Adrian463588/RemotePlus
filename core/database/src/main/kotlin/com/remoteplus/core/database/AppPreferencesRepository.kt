@@ -1,0 +1,128 @@
+package com.remoteplus.core.database
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.remoteplus.core.model.AppLanguage
+import com.remoteplus.core.model.AppThemePreference
+import java.security.MessageDigest
+import java.security.SecureRandom
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.remotePlusPrefs: DataStore<Preferences> by preferencesDataStore(name = "remoteplus_settings")
+
+data class UserPreferences(
+    val language: AppLanguage = AppLanguage.ENGLISH,
+    val theme: AppThemePreference = AppThemePreference.SYSTEM,
+    val tariffIdrPerKwh: Double = 1444.70,
+    val appLockPinConfigured: Boolean = false,
+    val biometricLockEnabled: Boolean = false,
+    val activeHomeId: Long = 1L,
+)
+
+class AppPreferencesRepository internal constructor(
+    private val dataStore: DataStore<Preferences>,
+) {
+    constructor(context: Context) : this(context.applicationContext.remotePlusPrefs)
+
+    val preferences: Flow<UserPreferences> = dataStore.data.map { prefs ->
+        UserPreferences(
+            language = AppLanguage.entries.firstOrNull { it.name == prefs[KEY_LANGUAGE] }
+                ?: AppLanguage.ENGLISH,
+            theme = AppThemePreference.entries.firstOrNull { it.name == prefs[KEY_THEME] }
+                ?: AppThemePreference.SYSTEM,
+            tariffIdrPerKwh = (prefs[KEY_TARIFF_IDR] ?: 1444.70).coerceAtLeast(1.0),
+            appLockPinConfigured = !prefs[KEY_PIN_HASH].isNullOrEmpty() && !prefs[KEY_PIN_SALT].isNullOrEmpty(),
+            biometricLockEnabled = prefs[KEY_BIOMETRIC_LOCK] ?: false,
+            activeHomeId = prefs[KEY_ACTIVE_HOME_ID] ?: 1L,
+        )
+    }
+
+    suspend fun setLanguage(language: AppLanguage) {
+        dataStore.edit { it[KEY_LANGUAGE] = language.name }
+    }
+
+    suspend fun setTheme(theme: AppThemePreference) {
+        dataStore.edit { it[KEY_THEME] = theme.name }
+    }
+
+    suspend fun setTariffIdrPerKwh(tariffIdr: Double) {
+        if (!tariffIdr.isFinite() || tariffIdr < 1.0) return
+        dataStore.edit { it[KEY_TARIFF_IDR] = tariffIdr }
+    }
+
+    suspend fun setActiveHomeId(homeId: Long) {
+        if (homeId <= 0L) return
+        dataStore.edit { it[KEY_ACTIVE_HOME_ID] = homeId }
+    }
+
+    suspend fun setBiometricLockEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_BIOMETRIC_LOCK] = enabled }
+    }
+
+    suspend fun setAppLockPin(rawPin: String): Boolean {
+        val trimmed = rawPin.trim()
+        if (trimmed.length !in 4..12 || trimmed.any { !it.isDigit() }) return false
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        val hash = hashPin(trimmed, salt)
+        dataStore.edit {
+            it[KEY_PIN_SALT] = salt
+            it[KEY_PIN_HASH] = hash
+        }
+        return true
+    }
+
+    suspend fun clearAppLockPin() {
+        dataStore.edit {
+            it.remove(KEY_PIN_SALT)
+            it.remove(KEY_PIN_HASH)
+        }
+    }
+
+    suspend fun verifyAppLockPin(candidatePin: String): Boolean {
+        val prefs = dataStore.data.first()
+        val salt = prefs[KEY_PIN_SALT] ?: return false
+        val storedHash = prefs[KEY_PIN_HASH] ?: return false
+        val actualHash = hashPin(candidatePin.trim(), salt)
+        return MessageDigest.isEqual(storedHash.toByteArray(Charsets.UTF_8), actualHash.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun hashPin(pin: String, saltHex: String): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        val digest = md.digest("$saltHex:$pin".toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private companion object {
+        val KEY_LANGUAGE = stringPreferencesKey("language")
+        val KEY_THEME = stringPreferencesKey("theme")
+        val KEY_TARIFF_IDR = doublePreferencesKey("tariff_idr_per_kwh")
+        val KEY_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
+        val KEY_PIN_SALT = stringPreferencesKey("app_lock_pin_salt")
+        val KEY_BIOMETRIC_LOCK = booleanPreferencesKey("biometric_lock_enabled")
+        val KEY_ACTIVE_HOME_ID = longPreferencesKey("active_home_id")
+    }
+
+    object TestFactory {
+        fun create(dir: java.io.File? = null): AppPreferencesRepository {
+            val state = kotlinx.coroutines.flow.MutableStateFlow(androidx.datastore.preferences.core.emptyPreferences())
+            val memStore = object : DataStore<Preferences> {
+                override val data: Flow<Preferences> = state
+                override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                    val updated = transform(state.value)
+                    state.value = updated
+                    return updated
+                }
+            }
+            return AppPreferencesRepository(memStore)
+        }
+    }
+}

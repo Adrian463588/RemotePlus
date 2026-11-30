@@ -1,0 +1,20 @@
+<resources>
+    <string name="receipt_sent_unverified_title">Signal sent (unverified)</string>
+    <string name="receipt_sent_unverified_detail">Android transmitted the infrared frame. Physical device state is not verified.</string>
+    <string name="receipt_no_emitter_title">No built-in IR emitter</string>
+    <string name="receipt_no_emitter_detail">This phone has no consumer IR emitter to send the frame.</string>
+    <string name="receipt_capabilities_unavailable_title">Infrared hardware unavailable</string>
+    <string name="receipt_capabilities_unavailable_detail">Android could not read infrared emitter capabilities.</string>
+    <string name="receipt_access_denied_title">Infrared permission denied</string>
+    <string name="receipt_access_denied_detail">Android denied permission to use the infrared transmitter.</string>
+    <string name="receipt_unsupported_carrier_title">Unsupported carrier frequency</string>
+    <string name="receipt_unsupported_carrier_detail">This phone’s IR emitter does not support the profile’s carrier frequency.</string>
+    <string name="receipt_outcome_unknown_title">Transmission outcome unknown</string>
+    <string name="receipt_outcome_unknown_detail">The Android IR call did not complete cleanly. No automatic retry was sent.</string>
+    <string name="receipt_duplicate_title">Duplicate request ignored</string>
+    <string name="receipt_duplicate_detail">This request ID was already accepted; no repeat signal was sent.</string>
+    <string name="receipt_busy_title">Transmitter busy</string>
+    <string name="receipt_busy_detail">Too many infrared requests are waiting. Please wait before tapping again.</string>
+    <string name="receipt_queue_timeout_title">IR queue timed out</string>
+    <string name="receipt_queue_timeout_detail">The request waited over 3 seconds for the hardware lane and was not sent.</string>
+</resources>

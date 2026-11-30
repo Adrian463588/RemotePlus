@@ -1,0 +1,2 @@
+-keep class com.remoteplus.core.iot.** { *; }
+-keepclassmembers class com.remoteplus.core.iot.**$$serializer { *; }
