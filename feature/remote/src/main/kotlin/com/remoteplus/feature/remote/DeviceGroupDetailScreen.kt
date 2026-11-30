@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.remoteplus.core.designsystem.BulbSketch
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
+import com.remoteplus.core.designsystem.RemoteTopBar
 import com.remoteplus.core.model.UniversalDispatchStatus
 import kotlin.math.roundToInt
 
@@ -83,47 +84,59 @@ fun DeviceGroupDetailScreen(
                 .padding(insets),
             contentAlignment = Alignment.TopCenter,
         ) {
+            if (state.isLoading || group == null) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = Layout.maxContentWidth)
+                        .fillMaxSize(),
+                ) {
+                    RemoteTopBar(
+                        title = if (state.isLoading) "Loading room group…" else "Device group not found.",
+                        onBack = onBack,
+                        backContentDescription = "Back",
+                        modifier = Modifier.padding(
+                            horizontal = Layout.screenPadding,
+                            vertical = Layout.space8,
+                        ),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                    ) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                return@BoxWithConstraints
+            }
+
             Column(
                 modifier = Modifier
                     .widthIn(max = Layout.maxContentWidth)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(Layout.space24),
-                verticalArrangement = Arrangement.spacedBy(Layout.space16),
+                    .fillMaxSize(),
             ) {
-                TextButton(
-                    onClick = onBack,
-                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                RemoteTopBar(
+                    title = group.name,
+                    subtitle = "${group.roomName} · ${state.members.size} grouped devices",
+                    onBack = onBack,
+                    backContentDescription = "Back",
+                    actions = { BulbSketch(modifier = Modifier.size(36.dp)) },
+                    modifier = Modifier.padding(
+                        start = Layout.screenPadding,
+                        end = Layout.screenPadding,
+                        top = Layout.space8,
+                        bottom = Layout.space4,
+                    ),
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space12),
                 ) {
-                    Text("Back")
-                }
-
-                if (state.isLoading || group == null) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    Text(if (state.isLoading) "Loading room group…" else "Device group not found.")
-                    return@Column
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = group.name,
-                            style = typography.headlineLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        Text(
-                            text = "${group.roomName} · ${state.members.size} grouped devices",
-                            style = typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    BulbSketch(modifier = Modifier.size(60.dp))
-                }
 
                 if (state.isBusy) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -238,6 +251,7 @@ fun DeviceGroupDetailScreen(
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Layout.minTouch),
                 ) {
                     Text("Delete Room Group", color = colors.error)
+                }
                 }
             }
         }

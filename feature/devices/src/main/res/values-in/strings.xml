@@ -34,7 +34,7 @@
     <string name="devices_saved_heading">Perangkat tersimpan</string>
     <string name="devices_search_hint">Cari perangkat atau ruangan tersimpan</string>
     <string name="devices_filter_all">Semua</string>
-    <string name="devices_add_tv">Tambah perangkat TV</string>
+    <string name="devices_add_tv">Tambah perangkat</string>
     <string name="devices_open_remote">Buka remote</string>
     <string name="devices_remove">Hapus</string>
     <string name="devices_remove_title">Hapus %1$s?</string>
@@ -116,10 +116,12 @@
 
     <string name="add_categories_heading">Pilih kategori perangkat inframerah</string>
     <string name="add_all_brands">Semua merek</string>
+    <string name="add_popular_brands">Merek populer</string>
     <string name="add_change_category">Semua kategori</string>
     <string name="add_profiles_count">%1$d profil</string>
 
     <string name="pair_title_device">Pasangkan %1$s</string>
+    <string name="pair_point_hint">Arahkan ponsel ke %1$s lalu ketuk Uji Daya.</string>
     <string name="pair_profile_counter">Profil %1$d dari %2$d</string>
     <string name="pair_prev_profile">Profil sebelumnya</string>
     <string name="pair_next_profile">Coba profil berikutnya</string>

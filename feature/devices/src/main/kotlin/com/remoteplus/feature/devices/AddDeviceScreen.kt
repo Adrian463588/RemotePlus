@@ -19,11 +19,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -46,10 +48,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +67,9 @@ import com.remoteplus.core.designsystem.CategorySketch
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
 import com.remoteplus.core.designsystem.RemotePlusTheme
+import com.remoteplus.core.designsystem.RemoteTopBar
+import com.remoteplus.core.designsystem.SectionHeader
+import com.remoteplus.core.designsystem.SegmentedToggle
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.DiscoveredLanDevice
 import com.remoteplus.core.model.TransportType
@@ -143,6 +151,8 @@ fun AddDeviceScreen(
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -164,44 +174,68 @@ fun AddDeviceScreen(
         }
     }
 
-    Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
+    Scaffold(contentWindowInsets = WindowInsets.systemBars) { insets ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(insets),
+                .padding(insets)
+                .imePadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
+            val gridColumns = if (maxWidth >= Layout.maxContentWidth) 3 else 2
+            val isInfraredTab = state.mode == AddDeviceMode.INFRARED
             Column(
                 modifier = Modifier
                     .widthIn(max = Layout.maxContentWidth)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(Layout.space24),
-                verticalArrangement = Arrangement.spacedBy(Layout.space16),
+                    .fillMaxSize(),
             ) {
-                TextButton(
-                    onClick = onBack,
-                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                RemoteTopBar(
+                    title = stringResource(R.string.add_title),
+                    onBack = onBack,
+                    backContentDescription = stringResource(R.string.add_back),
+                    modifier = Modifier.padding(
+                        start = Layout.screenPadding,
+                        end = Layout.screenPadding,
+                        top = Layout.space8,
+                        bottom = Layout.space4,
+                    ),
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space12),
                 ) {
-                    Text(stringResource(R.string.add_back))
-                }
-                Text(
-                    text = stringResource(R.string.add_title),
-                    style = typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.semantics { heading() },
+
+                SegmentedToggle(
+                    options = listOf(AddDeviceMode.INFRARED.labelEn, AddDeviceMode.LAN_DISCOVERY.labelEn),
+                    selectedIndex = if (isInfraredTab) 0 else 1,
+                    onSelect = { idx ->
+                        onSelectMode(if (idx == 0) AddDeviceMode.INFRARED else AddDeviceMode.LAN_DISCOVERY)
+                    },
                 )
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                    verticalArrangement = Arrangement.spacedBy(Layout.space4),
-                ) {
-                    AddDeviceMode.entries.forEach { m ->
-                        FilterChip(
-                            selected = state.mode == m,
-                            onClick = { onSelectMode(m) },
-                            label = { Text(m.labelEn) },
-                        )
+                if (!isInfraredTab) {
+                    val smartModes = listOf(
+                        AddDeviceMode.LAN_DISCOVERY,
+                        AddDeviceMode.SCAN_QR,
+                        AddDeviceMode.MANUAL_IOT,
+                        AddDeviceMode.IMPORT_KEYS,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                    ) {
+                        smartModes.forEach { m ->
+                            FilterChip(
+                                selected = state.mode == m,
+                                onClick = { onSelectMode(m) },
+                                label = { Text(m.labelEn) },
+                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                            )
+                        }
                     }
                 }
 
@@ -253,13 +287,8 @@ fun AddDeviceScreen(
                             state.showCategoryFilters && state.searchQuery.isBlank() && state.selectedCategory == null
 
                         if (showCategoryGrid) {
-                            Text(
-                                text = stringResource(R.string.add_categories_heading),
-                                style = typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.semantics { heading() },
-                            )
-                            DeviceCategory.entries.filter { it.supportsIrCatalog }.chunked(2).forEach { rowCats ->
+                            SectionHeader(title = stringResource(R.string.add_categories_heading))
+                            DeviceCategory.entries.filter { it.supportsIrCatalog }.chunked(gridColumns).forEach { rowCats ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(Layout.space8),
@@ -275,10 +304,10 @@ fun AddDeviceScreen(
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .heightIn(min = 96.dp),
+                                                .heightIn(min = 88.dp),
                                             shape = MaterialTheme.shapes.medium,
                                             color = colors.surface,
-                                            border = BorderStroke(1.dp, colors.outline),
+                                            border = BorderStroke(1.dp, colors.outlineVariant),
                                         ) {
                                             Column(
                                                 modifier = Modifier
@@ -289,7 +318,7 @@ fun AddDeviceScreen(
                                             ) {
                                                 CategorySketch(
                                                     category = category,
-                                                    modifier = Modifier.size(44.dp),
+                                                    modifier = Modifier.size(40.dp),
                                                 )
                                                 Text(
                                                     text = category.labelEn,
@@ -302,7 +331,7 @@ fun AddDeviceScreen(
                                             }
                                         }
                                     }
-                                    if (rowCats.size == 1) {
+                                    repeat(gridColumns - rowCats.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
@@ -327,6 +356,29 @@ fun AddDeviceScreen(
                                     )
                                 }
                                 if (state.brands.isNotEmpty()) {
+                                    val popularBrands = remember(state.brands) {
+                                        if (state.brands.size > 4) state.brands.sortedByDescending { it.profileCount }.take(4) else emptyList()
+                                    }
+                                    if (popularBrands.isNotEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.add_popular_brands),
+                                            style = typography.labelMedium,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                            verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                        ) {
+                                            popularBrands.forEach { summary ->
+                                                FilterChip(
+                                                    selected = state.selectedBrand.equals(summary.brand, ignoreCase = true),
+                                                    onClick = { onSelectBrand(summary.brand) },
+                                                    label = { Text(summary.brand) },
+                                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                                )
+                                            }
+                                        }
+                                    }
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(Layout.space8),
                                         verticalArrangement = Arrangement.spacedBy(Layout.space4),
@@ -337,7 +389,7 @@ fun AddDeviceScreen(
                                             label = { Text(stringResource(R.string.add_all_brands)) },
                                             modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
                                         )
-                                        state.brands.forEach { summary ->
+                                        state.brands.sortedBy { it.brand }.forEach { summary ->
                                             FilterChip(
                                                 selected = state.selectedBrand.equals(summary.brand, ignoreCase = true),
                                                 onClick = { onSelectBrand(summary.brand) },
@@ -593,10 +645,22 @@ fun AddDeviceScreen(
                             onValueChange = { qrPayloadDraft = it },
                             label = { Text("Paste / Enter QR Payload (remoteplus://pair?... or JSON)") },
                             minLines = 2,
+                            maxLines = 4,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                },
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Button(
-                            onClick = { onApplyQrPayload(qrPayloadDraft) },
+                            onClick = {
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                                onApplyQrPayload(qrPayloadDraft)
+                            },
                             enabled = qrPayloadDraft.isNotBlank(),
                             modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
                         ) {
@@ -780,6 +844,7 @@ fun AddDeviceScreen(
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -802,7 +867,7 @@ private fun CatalogProfileCard(
             .defaultMinSize(minHeight = Layout.minTouch),
         shape = MaterialTheme.shapes.medium,
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.outline),
+        border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(
             modifier = Modifier.padding(Layout.space16),

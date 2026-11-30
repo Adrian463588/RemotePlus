@@ -56,6 +56,12 @@ Captured on physical **POCO X7 Pro (`2412DPC0AG`, Android 16, `arm64-v8a`)**:
 | :---: | :---: | :---: | :---: |
 | ![Add Menu](output/sprint-03/revision-03/evidence/screenshots/02-home-add-dropdown.png) | ![Scan QR](output/sprint-03/revision-03/evidence/screenshots/03-scan-qr-offline.png) | ![Plug Timer](output/sprint-03/revision-03/evidence/screenshots/04-smart-plug-4tab-timer.png) | ![Plug Stats](output/sprint-03/revision-03/evidence/screenshots/05-smart-plug-electricity.png) |
 
+### Sprint 04 UI/UX Redesign Highlights (POCO X7 Pro, Paper Light & Slate Dark)
+
+| Redesigned Home (`Paper`) | Single-Viewport AC Remote | 4-Tab Smart Plug (`108dp` Power) | Pinned AI Composer (`adjustResize`) |
+| :---: | :---: | :---: | :---: |
+| ![Home Light](output/sprint-04/evidence/after/14-home-light.png) | ![AC Remote Dark](output/sprint-04/evidence/after/06-ac-remote-dark.png) | ![Smart Plug Dark](output/sprint-04/evidence/after/08-smart-plug-4tabs-dark.png) | ![AI IME Dark](output/sprint-04/evidence/after/12-ai-ime-dark.png) |
+
 ---
 
 ## Architecture & Room v5 Schema
@@ -110,6 +116,13 @@ $env:ANDROID_SERIAL="QSWSEMRKNFZ9LJRC"
 
 ## Documentation, Security & Verification Reports
 
+- **Sprint 04 (UI/UX Redesign, Anti-AI Slop & Full IR / Tuya Regression):**
+  - [output/sprint-04/summary.md](output/sprint-04/summary.md)
+  - [output/sprint-04/checklist.md](output/sprint-04/checklist.md)
+  - [output/sprint-04/test-results.md](output/sprint-04/test-results.md)
+  - [output/sprint-04/screen-coverage.md](output/sprint-04/screen-coverage.md)
+  - [output/sprint-04/feature-parity-matrix.md](output/sprint-04/feature-parity-matrix.md)
+  - [output/sprint-04/MANUAL_GUIDE.md](output/sprint-04/MANUAL_GUIDE.md)
 - **Sprint 03 Rev 03 (Tuya Smart Life Feature Parity & IoT Regression):**
   - [output/sprint-03/revision-03/summary.md](output/sprint-03/revision-03/summary.md)
   - [output/sprint-03/revision-03/checklist.md](output/sprint-03/revision-03/checklist.md)
@@ -132,10 +145,10 @@ $env:ANDROID_SERIAL="QSWSEMRKNFZ9LJRC"
 
 ## Current Verification Status
 
-- **Offline Rust (`18` `ir-core` + `2` `ir-jni` = `20`), JVM Unit Tests (`91` debug + `91` release, `0` failed), OpenSpec (`6/6`), Room `v1->v5` (`7/7`), Keystore AES-GCM (`1/1`), POCO X7 Pro `:app` UI & Parity Tests (`13` passed, `1` non-IR check skipped on IR device, `0` failed), and R8 Release (`55,642,364` B, `711 ms` cold launch, `0` crashes, `16 KB` ELF aligned):** `PASS`
-- **External Physical Appliance IR Reception & Live Physical Tuya Smart Plug / Bulb LAN Actuation (`0` Tuya port-6668 endpoints found in 21 subnet ARP entries):** `BLOCKED` pending physical external receivers and Tuya LAN hardware endpoints on subnet (codec/loopback tests `PASS`).
-- **On-Device `.litertlm` Token Generation:** `BLOCKED` until external model bundle is imported on physical phone.
-- **Play Store / Signed Public Release Distribution:** Excluded from scope; release APK verification performed with temporary debug keystore deleted after smoke test.
+- **Offline Rust (`18` `ir-core` + `2` `ir-jni` = `20` tests, `fmt`, `clippy`), JVM Unit Tests (`58` XML suites / `182` tests: `91` debug + `91` release, `0` failed, `0` skipped), OpenSpec (`7/7`), Room `v1->v5` (`7/7`), Keystore AES-GCM (`1/1`), POCO X7 Pro `:app` UI & Parity Tests (`17` executed: `16` passed including `Sprint04UiRedesignAndroidTest`, `Sprint03EndToEndAndroidTest`, `MiRemoteParityAndroidTest`, `TvPairingAndRemoteAndroidTest`, `TuyaParityAndroidTest`; `1` expected non-IR skip on physical IR phone; `0` failed), and R8 Release (`55,659,700` B, `zipalign -c -P 16` exit `0`, `16384` ELF `PT_LOAD` aligned):** `PASS`
+- **External Physical Appliance IR Reception & Live Physical Tuya Smart Plug / Bulb LAN Actuation:** `BLOCKED` pending physical external IR targets and Tuya port-6668 hardware on the local subnet (verified via clean-room encoders, hardware `ConsumerIrManager` transmission on POCO X7 Pro, and loopback `UniversalDeviceDispatcher`).
+- **On-Device `.litertlm` Token Generation:** `BLOCKED` until external `gemma-4-E2B-it-litert-lm` weights are imported via SAF on the physical phone.
+- **GitHub Release & Signing Boundary:** Google Play Store excluded per spec; unsigned R8 pre-releases (`zipalign -P 16` + `SHA256SUMS.txt`) are published via GitHub Actions unless `ANDROID_KEYSTORE_*` secrets are configured.
 
 ---
 

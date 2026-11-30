@@ -6,11 +6,15 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -64,21 +68,28 @@ class TuyaParityAndroidTest {
 
         // 4. Verify Matter MT: rejection, public IP rejection, and valid local Pump provisioning
         val qrInput = compose.onNodeWithText("Paste / Enter QR Payload (remoteplus://pair?... or JSON)")
-        qrInput.performScrollTo()
-        qrInput.performTextReplacement("MT:Y.K9042C00KA0648G00")
-        compose.onNodeWithText("Parse QR Payload").performScrollTo().performClick()
-        compose.onNodeWithText("Dismiss").performScrollTo().performClick()
-
-        qrInput.performScrollTo()
-        qrInput.performTextReplacement("remoteplus://pair?ip=8.8.8.8&deviceId=pub1&localKey=0123456789abcdef&name=PublicPlug")
-        compose.onNodeWithText("Parse QR Payload").performScrollTo().performClick()
-        compose.onNodeWithText("Dismiss").performScrollTo().performClick()
-
-        qrInput.performScrollTo()
-        qrInput.performTextReplacement(
+        fun parsePayloadAndDismiss(payload: String, dismissAfter: Boolean = true) {
+            qrInput.performScrollTo()
+            qrInput.performTextReplacement(payload)
+            qrInput.performImeAction()
+            compose.waitUntil(3_000) {
+                ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                    ?.isVisible(WindowInsetsCompat.Type.ime()) != true
+            }
+            compose.onNodeWithText("Parse QR Payload").performScrollTo().performClick()
+            if (dismissAfter) {
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Dismiss").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("Dismiss").performScrollTo().performClick()
+            }
+        }
+        parsePayloadAndDismiss("MT:Y.K9042C00KA0648G00")
+        parsePayloadAndDismiss("remoteplus://pair?ip=8.8.8.8&deviceId=pub1&localKey=0123456789abcdef&name=PublicPlug")
+        parsePayloadAndDismiss(
             "remoteplus://pair?ip=192.168.1.55&deviceId=pump01&localKey=0123456789abcdef&name=Pompa%20Sumur&category=SMART_PUMP",
+            dismissAfter = false,
         )
-        compose.onNodeWithText("Parse QR Payload").performScrollTo().performClick()
         compose.onNodeWithText("Manual Smart Device Setup").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Save Locally").performScrollTo().performClick()
         compose.waitForIdle()
@@ -99,25 +110,39 @@ class TuyaParityAndroidTest {
         compose.onNodeWithText("Settings").performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithText("Timer").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Astronomical").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Astronomical").performScrollTo().performClick()
         compose.onNodeWithText("Save Astronomical").performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithText("Electricity").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("< Prev").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("< Prev").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Next >").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Operation Monitoring").performScrollTo().performClick()
         compose.onNodeWithText("24h Operation Monitoring").performScrollTo().assertIsDisplayed()
 
         compose.onNodeWithText("Settings").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Clear Power Data").fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Clear Power Data").performScrollTo().performClick()
         compose.onNodeWithText("Clear Power Data?").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
 
-        compose.onNodeWithText("Back").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("Pompa Sumur").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onAllNodesWithText("Remove").onFirst().performScrollTo().performClick()
+        compose.onAllNodesWithText("Remove").fetchSemanticsNodes().also {
+            assertEquals("Home IoT cards must not show inline Remove clutter", 0, it.size)
+        }
+        compose.onAllNodesWithText("More actions").let { _ -> }
+        compose.onNodeWithContentDescription("More actions").performScrollTo().performClick()
+        compose.onAllNodesWithText("Remove").onFirst().performClick()
         compose.onNodeWithText("Remove Pompa Sumur?").assertIsDisplayed()
         compose.onAllNodesWithText("Remove").onLast().performClick()
         compose.waitForIdle()

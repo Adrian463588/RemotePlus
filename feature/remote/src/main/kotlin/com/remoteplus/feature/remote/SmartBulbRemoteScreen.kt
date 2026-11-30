@@ -42,6 +42,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.remoteplus.core.designsystem.BulbSketch
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
+import com.remoteplus.core.designsystem.RemoteTopBar
+import com.remoteplus.core.designsystem.TabularNumeralStyle
 import com.remoteplus.core.model.DeviceCapability
 import com.remoteplus.core.model.StateConfirmationSource
 import com.remoteplus.core.model.UniversalDispatchStatus
@@ -96,47 +98,59 @@ fun SmartBulbRemoteScreen(
                 .padding(insets),
             contentAlignment = Alignment.TopCenter,
         ) {
+            if (state.isLoading || device == null) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = Layout.maxContentWidth)
+                        .fillMaxSize(),
+                ) {
+                    RemoteTopBar(
+                        title = if (state.isLoading) "Loading smart light…" else "Smart light not found.",
+                        onBack = onBack,
+                        backContentDescription = "Back",
+                        modifier = Modifier.padding(
+                            horizontal = Layout.screenPadding,
+                            vertical = Layout.space8,
+                        ),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                    ) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                return@BoxWithConstraints
+            }
+
             Column(
                 modifier = Modifier
                     .widthIn(max = Layout.maxContentWidth)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(Layout.space24),
-                verticalArrangement = Arrangement.spacedBy(Layout.space16),
+                    .fillMaxSize(),
             ) {
-                TextButton(
-                    onClick = onBack,
-                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                RemoteTopBar(
+                    title = device.name,
+                    subtitle = "${device.room} · ${device.transportType.label} · ${device.ipAddress}",
+                    onBack = onBack,
+                    backContentDescription = "Back",
+                    actions = { BulbSketch(modifier = Modifier.size(36.dp)) },
+                    modifier = Modifier.padding(
+                        start = Layout.screenPadding,
+                        end = Layout.screenPadding,
+                        top = Layout.space8,
+                        bottom = Layout.space4,
+                    ),
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = Layout.screenPadding, vertical = Layout.space8),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space12),
                 ) {
-                    Text("Back")
-                }
-
-                if (state.isLoading || device == null) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    Text(if (state.isLoading) "Loading smart light…" else "Smart light not found.")
-                    return@Column
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = device.name,
-                            style = typography.headlineLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        Text(
-                            text = "${device.room} · ${device.transportType.label} · ${device.ipAddress}",
-                            style = typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    BulbSketch(modifier = Modifier.size(64.dp))
-                }
 
                 if (device.appChildLock) {
                     ReceiptBanner(
@@ -305,6 +319,7 @@ fun SmartBulbRemoteScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
