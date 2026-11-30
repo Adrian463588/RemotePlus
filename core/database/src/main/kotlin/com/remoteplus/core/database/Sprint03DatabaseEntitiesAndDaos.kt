@@ -8,6 +8,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import com.remoteplus.core.model.AcAirflowDirection
 import com.remoteplus.core.model.AcFanSpeed
 import com.remoteplus.core.model.AcMode
 import com.remoteplus.core.model.AcProtocol
@@ -106,6 +107,15 @@ data class DesiredStateEntity(
     val mode: String,
     @ColumnInfo(name = "fan_speed") val fanSpeed: String,
     val swing: Boolean,
+    @ColumnInfo(name = "horizontal_swing", defaultValue = "0") val horizontalSwing: Boolean = false,
+    @ColumnInfo(name = "airflow_direction", defaultValue = "AUTO") val airflowDirection: String = AcAirflowDirection.AUTO.name,
+    @ColumnInfo(name = "timer_minutes", defaultValue = "0") val timerMinutes: Int = 0,
+    @ColumnInfo(name = "sleep_mode", defaultValue = "0") val sleepMode: Boolean = false,
+    @ColumnInfo(name = "turbo_mode", defaultValue = "0") val turboMode: Boolean = false,
+    @ColumnInfo(name = "eco_mode", defaultValue = "0") val ecoMode: Boolean = false,
+    @ColumnInfo(name = "quiet_mode", defaultValue = "0") val quietMode: Boolean = false,
+    @ColumnInfo(name = "display_led_on", defaultValue = "1") val displayLedOn: Boolean = true,
+    @ColumnInfo(name = "last_commanded_summary", defaultValue = "") val lastCommandedSummary: String = "",
     @ColumnInfo(name = "updated_at_epoch_ms") val updatedAtEpochMs: Long,
 ) {
     fun toDomain(): DesiredAcState = DesiredAcState(
@@ -116,6 +126,15 @@ data class DesiredStateEntity(
         mode = AcMode.entries.firstOrNull { it.name == mode } ?: AcMode.COOL,
         fanSpeed = AcFanSpeed.entries.firstOrNull { it.name == fanSpeed } ?: AcFanSpeed.AUTO,
         swing = swing,
+        horizontalSwing = horizontalSwing,
+        airflowDirection = AcAirflowDirection.entries.firstOrNull { it.name == airflowDirection } ?: AcAirflowDirection.AUTO,
+        timerMinutes = timerMinutes,
+        sleepMode = sleepMode,
+        turboMode = turboMode,
+        ecoMode = ecoMode,
+        quietMode = quietMode,
+        displayLedOn = displayLedOn,
+        lastCommandedSummary = lastCommandedSummary,
         updatedAtEpochMs = updatedAtEpochMs,
     )
 
@@ -128,6 +147,15 @@ data class DesiredStateEntity(
             mode = state.mode.name,
             fanSpeed = state.fanSpeed.name,
             swing = state.swing,
+            horizontalSwing = state.horizontalSwing,
+            airflowDirection = state.airflowDirection.name,
+            timerMinutes = state.timerMinutes,
+            sleepMode = state.sleepMode,
+            turboMode = state.turboMode,
+            ecoMode = state.ecoMode,
+            quietMode = state.quietMode,
+            displayLedOn = state.displayLedOn,
+            lastCommandedSummary = state.lastCommandedSummary,
             updatedAtEpochMs = state.updatedAtEpochMs,
         )
     }

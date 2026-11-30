@@ -19,7 +19,7 @@ class CoreRemoteExtendedTest {
     private val sampleFrame = IrFrame(38_000, intArrayOf(9_000, 4_500, 560))
 
     @Test
-    fun `universal catalog verifies sha256 hashes of all 16 bundled ir assets across categories`() {
+    fun `universal catalog verifies sha256 hashes of all 48 bundled ir assets across categories`() {
         val assetDirs = findAssetRoots()
         val catalog = UniversalDeviceCatalog(
             readAssetBytes = { assetPath ->
@@ -32,13 +32,19 @@ class CoreRemoteExtendedTest {
                 IrProfileDecodeResult.Ready(listOf(DecodedIrSignal("Power", sampleFrame)))
             },
         )
-        assertEquals(16, catalog.irEntriesForCategory().size)
+        assertEquals(48, catalog.irEntriesForCategory().size)
         for (entry in catalog.irEntriesForCategory()) {
             val loaded = catalog.loadIrProfile(entry.id)
             assertTrue("Expected Ready for ${entry.id}, got $loaded", loaded is TvProfileLoadResult.Ready)
         }
         assertTrue(catalog.searchIrEntries("projector", DeviceCategory.PROJECTOR).isNotEmpty())
-        assertTrue(catalog.acEntries().size == 2)
+        assertEquals(14, catalog.acEntries().size)
+        assertTrue(catalog.brandsForCategory(DeviceCategory.TV).any { it.brand == "LG" && it.profileCount == 2 })
+        val lgTvCandidates = catalog.candidateProfileIdsFor("tv-lg-standard")
+        assertEquals("tv-lg-standard", lgTvCandidates.first())
+        assertTrue("tv-lg-32lf650v" in lgTvCandidates)
+        val lgAcCandidates = catalog.candidateProfileIdsFor("ac-lg-standard-28")
+        assertTrue("ac-lg-inverter-dual" in lgAcCandidates)
     }
 
     @Test

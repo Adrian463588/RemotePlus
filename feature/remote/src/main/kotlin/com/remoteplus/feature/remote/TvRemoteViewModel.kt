@@ -3,7 +3,9 @@ package com.remoteplus.feature.remote
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.remoteplus.core.database.DeviceRepository
+import com.remoteplus.core.database.SaveDeviceResult
 import com.remoteplus.core.model.CommandReceipt
+import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.IrFrame
 import com.remoteplus.core.model.IrProfileProvenance
 import com.remoteplus.core.model.PairedDevice
@@ -20,7 +22,9 @@ import com.remoteplus.core.remote.UniversalDeviceCatalog
 import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -41,6 +45,7 @@ sealed interface TvRemoteUiState {
         val profile: TvProfile,
         val activeSignalName: String? = null,
         val lastReceipt: RemoteSessionReceipt? = null,
+        val pendingConfirmSignal: TvSignal? = null,
     ) : TvRemoteUiState
 }
 
@@ -55,6 +60,9 @@ class TvRemoteViewModel(
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow<TvRemoteUiState>(TvRemoteUiState.Loading)
     val uiState = mutableUiState.asStateFlow()
+
+    private val mutableDeletedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val deletedEvents = mutableDeletedEvents.asSharedFlow()
 
     init {
         loadDeviceAndProfile()
@@ -107,6 +115,85 @@ class TvRemoteViewModel(
                     TvRemoteUiState.ProfileError(bridgeUnavailable = true)
                 else ->
                     TvRemoteUiState.ProfileError(bridgeUnavailable = false)
+            }
+        }
+    }
+
+    fun requestSendSignal(signal: TvSignal) {
+        val current = mutableUiState.value as? TvRemoteUiState.Ready ?: return
+        if (current.device.category == DeviceCategory.WATER_HEATER &&
+            (signal.action == TvAction.POWER || signal.action == TvAction.TEMP_UP)
+        ) {
+            mutableUiState.update { state ->
+                (state as? TvRemoteUiState.Ready)?.copy(pendingConfirmSignal = signal) ?: state
+            }
+            return
+        }
+        sendSignal(signal)
+    }
+
+    fun confirmPendingSignal() {
+        val current = mutableUiState.value as? TvRemoteUiState.Ready ?: return
+        val pending = current.pendingConfirmSignal ?: return
+        mutableUiState.update { state ->
+            (state as? TvRemoteUiState.Ready)?.copy(pendingConfirmSignal = null) ?: state
+        }
+        sendSignal(pending)
+    }
+
+    fun dismissPendingSignal() {
+        mutableUiState.update { state ->
+            (state as? TvRemoteUiState.Ready)?.copy(pendingConfirmSignal = null) ?: state
+        }
+    }
+
+    fun toggleFavorite() {
+        val current = mutableUiState.value as? TvRemoteUiState.Ready ?: return
+        val nextFav = !current.device.isFavorite
+        viewModelScope.launch {
+            if (repository.setDeviceFavorite(current.device.id, nextFav)) {
+                mutableUiState.update { state ->
+                    (state as? TvRemoteUiState.Ready)?.copy(device = state.device.copy(isFavorite = nextFav)) ?: state
+                }
+            }
+        }
+    }
+
+    fun renameDevice(name: String, room: String) {
+        val current = mutableUiState.value as? TvRemoteUiState.Ready ?: return
+        val cleanName = name.trim()
+        val cleanRoom = room.trim()
+        if (cleanName.isEmpty() || cleanRoom.isEmpty()) return
+        viewModelScope.launch {
+            if (repository.updateDeviceMetadata(current.device.id, cleanName, cleanRoom)) {
+                mutableUiState.update { state ->
+                    (state as? TvRemoteUiState.Ready)?.copy(
+                        device = state.device.copy(name = cleanName, room = cleanRoom),
+                    ) ?: state
+                }
+            }
+        }
+    }
+
+    fun duplicateDevice() {
+        val current = mutableUiState.value as? TvRemoteUiState.Ready ?: return
+        viewModelScope.launch {
+            val res = repository.duplicateDevice(current.device.id, idGenerator(), "Copy")
+            if (res is SaveDeviceResult.Saved) {
+                mutableUiState.update { state ->
+                    (state as? TvRemoteUiState.Ready)?.copy(
+                        lastReceipt = RemoteSessionReceipt("Duplicated as copy #${res.id}", IrSendReceipt.SENT_UNVERIFIED),
+                    ) ?: state
+                }
+            }
+        }
+    }
+
+    fun deleteDevice() {
+        val current = mutableUiState.value as? TvRemoteUiState.Ready ?: return
+        viewModelScope.launch {
+            if (repository.deleteDevice(current.device.id)) {
+                mutableDeletedEvents.tryEmit(Unit)
             }
         }
     }

@@ -17,6 +17,7 @@ import com.remoteplus.core.model.TransportType
 import com.remoteplus.core.model.TvCatalogEntry
 import com.remoteplus.core.model.TuyaDpsProfile
 import com.remoteplus.core.model.TuyaProtocolVersion
+import com.remoteplus.core.remote.BrandProfileSummary
 import com.remoteplus.core.remote.BundledTvCatalog
 import com.remoteplus.core.remote.NativeAcCatalogEntry
 import com.remoteplus.core.remote.TvProfileLoadResult
@@ -65,6 +66,8 @@ data class AddDeviceUiState(
     val mode: AddDeviceMode = AddDeviceMode.INFRARED,
     val searchQuery: String = "",
     val selectedCategory: DeviceCategory? = null,
+    val selectedBrand: String? = null,
+    val brands: List<BrandProfileSummary> = emptyList(),
     val showCategoryFilters: Boolean = false,
     val entries: List<TvCatalogEntry> = emptyList(),
     val acEntries: List<NativeAcCatalogEntry> = emptyList(),
@@ -106,10 +109,12 @@ class AddDeviceViewModel(
 
     fun onSearchQueryChange(query: String) {
         val prev = mutableUiState.value
-        val updated = computeEntriesState(query = query, category = prev.selectedCategory)
+        val updated = computeEntriesState(query = query, category = prev.selectedCategory, brand = prev.selectedBrand)
         mutableUiState.value = prev.copy(
             searchQuery = updated.searchQuery,
             selectedCategory = updated.selectedCategory,
+            selectedBrand = updated.selectedBrand,
+            brands = updated.brands,
             showCategoryFilters = updated.showCategoryFilters,
             entries = updated.entries,
             acEntries = updated.acEntries,
@@ -118,33 +123,50 @@ class AddDeviceViewModel(
 
     fun onSelectCategory(category: DeviceCategory?) {
         val prev = mutableUiState.value
-        val updated = computeEntriesState(query = prev.searchQuery, category = category)
+        val updated = computeEntriesState(query = prev.searchQuery, category = category, brand = null)
         mutableUiState.value = prev.copy(
             selectedCategory = updated.selectedCategory,
+            selectedBrand = null,
+            brands = updated.brands,
             showCategoryFilters = updated.showCategoryFilters,
             entries = updated.entries,
             acEntries = updated.acEntries,
         )
     }
 
-    private fun computeEntriesState(query: String, category: DeviceCategory?): AddDeviceUiState {
+    fun onSelectBrand(brand: String?) {
+        val prev = mutableUiState.value
+        val updated = computeEntriesState(query = prev.searchQuery, category = prev.selectedCategory, brand = brand)
+        mutableUiState.value = prev.copy(
+            selectedBrand = updated.selectedBrand,
+            brands = updated.brands,
+            showCategoryFilters = updated.showCategoryFilters,
+            entries = updated.entries,
+            acEntries = updated.acEntries,
+        )
+    }
+
+    private fun computeEntriesState(
+        query: String,
+        category: DeviceCategory?,
+        brand: String? = null,
+    ): AddDeviceUiState {
         if (universalCatalog == null) {
             return AddDeviceUiState(
                 searchQuery = query,
                 selectedCategory = null,
+                selectedBrand = null,
+                brands = emptyList(),
                 showCategoryFilters = false,
                 entries = catalog.search(query),
                 acEntries = emptyList(),
             )
         }
-        val irList = universalCatalog.searchIrEntries(query, category)
-        val trimmed = query.trim()
+        val brandSummaries = if (category != null) universalCatalog.brandsForCategory(category) else emptyList()
+        val irList = universalCatalog.searchIrEntries(query, category, brand)
         val acList = if (category == null || category == DeviceCategory.AC) {
-            universalCatalog.acEntries().filter { ac ->
-                trimmed.isEmpty() ||
-                    ac.brand.contains(trimmed, ignoreCase = true) ||
-                    ac.model.contains(trimmed, ignoreCase = true) ||
-                    "AC".equals(trimmed, ignoreCase = true)
+            universalCatalog.searchAcEntries(query).filter { ac ->
+                brand == null || ac.brand.equals(brand, ignoreCase = true)
             }
         } else {
             emptyList()
@@ -152,6 +174,8 @@ class AddDeviceViewModel(
         return AddDeviceUiState(
             searchQuery = query,
             selectedCategory = category,
+            selectedBrand = brand,
+            brands = brandSummaries,
             showCategoryFilters = true,
             entries = irList,
             acEntries = acList,

@@ -7,11 +7,14 @@ import com.remoteplus.core.iot.automation.AutomationEngine
 import com.remoteplus.core.iot.energy.EnergyEngine
 import com.remoteplus.core.iot.transport.DeviceTransport
 import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
+import com.remoteplus.core.model.AcProtocol
 import com.remoteplus.core.model.AutomationAction
 import com.remoteplus.core.model.AutomationRule
 import com.remoteplus.core.model.AutomationRuleType
+import com.remoteplus.core.model.CarrierRange
 import com.remoteplus.core.model.CommandReceipt
 import com.remoteplus.core.model.CommandSource
+import com.remoteplus.core.model.DesiredAcState
 import com.remoteplus.core.model.DeviceCapability
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.DeviceGroup
@@ -30,6 +33,7 @@ import com.remoteplus.core.model.UniversalActionType
 import com.remoteplus.core.model.UniversalCommand
 import com.remoteplus.core.model.UniversalDispatchResult
 import com.remoteplus.core.model.UniversalDispatchStatus
+import com.remoteplus.core.nativebridge.NativeEncodeResult
 import com.remoteplus.core.remote.IrDispatcher
 import com.remoteplus.core.remote.IrTransport
 import com.remoteplus.core.remote.UniversalDeviceCatalog
@@ -256,5 +260,65 @@ class UniversalDispatcherAutomationLockTest {
         val fired = engine.evaluateTelemetryTriggers(plug, activeState, listOf(cutoffRule), nowEpochMs = now)
         assertTrue(fired.single().contains("CONFIRMED"))
         assertEquals(UniversalActionType.POWER_OFF, transport.executedCommands.single().action)
+    }
+
+    @Test
+    fun `ir ac protocol resolution and debounce cooldown status mapping work in universal dispatcher`() = runTest {
+        var now = 20_000L
+        val daikin = PairedDevice(
+            id = 55L,
+            pairingId = "p-daikin",
+            profileId = "ac-daikin-arc433",
+            brand = "Daikin",
+            model = "ARC433",
+            name = "Daikin AC",
+            room = "Study",
+            createdAtEpochMs = 1L,
+            category = DeviceCategory.AC,
+        )
+        var savedAc: DesiredAcState? = null
+        val devRepo = object : DeviceRepository {
+            override fun observeDevices(): Flow<List<PairedDevice>> = flowOf(listOf(daikin))
+            override fun observeDevice(id: Long): Flow<PairedDevice?> = flowOf(daikin)
+            override suspend fun getDevice(id: Long): PairedDevice? = if (id == 55L) daikin else null
+            override suspend fun savePairedDevice(device: PairedDevice) = SaveDeviceResult.Saved(55L)
+            override suspend fun deleteDevice(id: Long): Boolean = true
+            override suspend fun getDesiredAcState(deviceId: Long): DesiredAcState? = savedAc
+            override suspend fun saveDesiredAcState(state: DesiredAcState) {
+                savedAc = state
+            }
+        }
+        val smartRepo = InMemorySmartRepo()
+        val irDisp = IrDispatcher(
+            transport = object : IrTransport {
+                override fun capabilities(): IrCapabilities = IrCapabilities.Ready(listOf(CarrierRange(30_000, 56_000)))
+                override fun transmit(frame: IrFrame) {}
+            },
+            debounceWindowMs = 120L,
+            clockMs = { now },
+        )
+        val capturedProtos = mutableListOf<AcProtocol>()
+        val disp = UniversalDeviceDispatcher(
+            smartRepo = smartRepo,
+            deviceRepo = devRepo,
+            irCatalog = UniversalDeviceCatalog(readAssetBytes = { null }),
+            irDispatcher = irDisp,
+            energyEngine = EnergyEngine(smartRepo),
+            transports = emptyList(),
+            encodeAcState = { proto, _ ->
+                capturedProtos.add(proto)
+                NativeEncodeResult.Ready(IrFrame(38_000, intArrayOf(3_500, 1_750, 450)))
+            },
+            clockMs = { now },
+        )
+
+        val first = disp.dispatch(UniversalCommand("ir-1", "ir:55", UniversalActionType.POWER_ON, CommandSource.AI_ASSISTANT))
+        assertEquals(UniversalDispatchStatus.SENT_UNVERIFIED, first.status)
+        assertEquals(listOf(AcProtocol.DAIKIN_ARC), capturedProtos)
+
+        // Rapid duplicate tap within 120ms debounce window hits COOLDOWN_DEBOUNCED -> RATE_LIMITED
+        now += 40L
+        val rapid = disp.dispatch(UniversalCommand("ir-2", "ir:55", UniversalActionType.POWER_ON, CommandSource.MANUAL_UI))
+        assertEquals(UniversalDispatchStatus.RATE_LIMITED, rapid.status)
     }
 }

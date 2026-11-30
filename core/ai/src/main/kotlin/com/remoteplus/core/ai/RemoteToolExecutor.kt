@@ -10,6 +10,8 @@ import com.remoteplus.core.iot.automation.AutomationEngine
 import com.remoteplus.core.iot.automation.AutomationScheduler
 import com.remoteplus.core.iot.energy.EnergyEngine
 import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
+import com.remoteplus.core.model.AcAirflowDirection
+import com.remoteplus.core.model.AcCommandTrigger
 import com.remoteplus.core.model.AcFanSpeed
 import com.remoteplus.core.model.AcMode
 import com.remoteplus.core.model.AcProtocol
@@ -246,9 +248,17 @@ class RemoteToolExecutor(
             is UnifiedResolve.IrTarget -> {
                 val target = unified.device
                 val detail = if (target.category == DeviceCategory.AC) {
-                    "AC supports power_on(true/false), temp_c(16..30), mode(COOL/HEAT/DRY/AUTO/FAN), fan_speed(AUTO/LOW/MEDIUM/HIGH), swing(true/false). No live room sensor feedback."
+                    val proto = AcProtocol.fromProfileId(target.profileId)
+                    val caps = proto.capabilities
+                    "AC (${proto.label}) supports power_on(true/false), temp_c(${proto.minTempC}..${proto.maxTempC}), " +
+                        "mode(${caps.supportedModes.joinToString("/") { it.name }}), " +
+                        "fan_speed(${caps.supportedFans.joinToString("/") { it.name }}), " +
+                        "swing_v=${caps.supportsVerticalSwing}, swing_h=${caps.supportsHorizontalSwing}, " +
+                        "airflow_direction=${caps.supportsAirflowDirection}, timer=${caps.supportsTimer}, " +
+                        "sleep=${caps.supportsSleep}, turbo=${caps.supportsTurbo}, eco=${caps.supportsEco}, " +
+                        "quiet=${caps.supportsQuiet}, display_led=${caps.supportsDisplayLed}. No live room sensor feedback."
                 } else {
-                    "IR device supports discrete profile signals only; physical power state cannot be verified."
+                    "IR ${target.category.labelEn} supports discrete profile signals only; physical power state cannot be verified."
                 }
                 ToolExecutionResult("OK", detail, target.id, target.name)
             }
@@ -600,9 +610,8 @@ class RemoteToolExecutor(
         args: JsonObject,
         actionRaw: String,
     ): ToolExecutionResult {
-        val protocol = AcProtocol.entries.firstOrNull {
-            device.profileId.contains("coolix", ignoreCase = true) && it == AcProtocol.COOLIX_24BIT
-        } ?: AcProtocol.LG_28BIT
+        val protocol = AcProtocol.fromProfileId(device.profileId)
+        val caps = protocol.capabilities
 
         val existing = repository.getDesiredAcState(device.id) ?: DesiredAcState(deviceId = device.id, protocol = protocol)
         val powerArg = args["power_on"]?.jsonPrimitive?.booleanOrNull
@@ -614,7 +623,7 @@ class RemoteToolExecutor(
                 deviceName = device.name,
             )
         }
-        val requestedTemp = args["temp_c"]?.jsonPrimitive?.intOrNull ?: existing.temperatureC
+        val requestedTemp = args["temp_c"]?.jsonPrimitive?.intOrNull ?: existing.temperatureC.coerceIn(protocol.minTempC, protocol.maxTempC)
         if (requestedTemp !in protocol.minTempC..protocol.maxTempC) {
             return ToolExecutionResult(
                 status = "INVALID_PARAMETERS",
@@ -625,25 +634,100 @@ class RemoteToolExecutor(
         }
         val modeArg = args["mode"]?.jsonPrimitive?.content?.trim()?.uppercase()
         val requestedMode = if (modeArg != null) {
-            AcMode.entries.firstOrNull { it.name == modeArg }
+            val m = AcMode.entries.firstOrNull { it.name == modeArg }
                 ?: return ToolExecutionResult("INVALID_PARAMETERS", "Unsupported AC mode '$modeArg'.", device.id, device.name)
+            if (m !in caps.supportedModes) {
+                return ToolExecutionResult("UNSUPPORTED_COMMAND", "AC mode '$modeArg' is not supported by ${protocol.label}.", device.id, device.name)
+            }
+            m
         } else {
             existing.mode
         }
         val fanArg = args["fan_speed"]?.jsonPrimitive?.content?.trim()?.uppercase()
         val requestedFan = if (fanArg != null) {
-            AcFanSpeed.entries.firstOrNull { it.name == fanArg }
+            val f = AcFanSpeed.entries.firstOrNull { it.name == fanArg }
                 ?: return ToolExecutionResult("INVALID_PARAMETERS", "Unsupported fan speed '$fanArg'.", device.id, device.name)
+            if (f !in caps.supportedFans) {
+                return ToolExecutionResult("UNSUPPORTED_COMMAND", "Fan speed '$fanArg' is not supported by ${protocol.label}.", device.id, device.name)
+            }
+            f
         } else {
             existing.fanSpeed
         }
+
+        val swingVArg = args["swing_v"]?.jsonPrimitive?.booleanOrNull ?: args["swing"]?.jsonPrimitive?.booleanOrNull
+        if (swingVArg != null && !caps.supportsVerticalSwing) {
+            return ToolExecutionResult("UNSUPPORTED_COMMAND", "Vertical swing is not supported by ${protocol.label}.", device.id, device.name)
+        }
+        val swingHArg = args["swing_h"]?.jsonPrimitive?.booleanOrNull
+        if (swingHArg != null && !caps.supportsHorizontalSwing) {
+            return ToolExecutionResult("UNSUPPORTED_COMMAND", "Horizontal swing is not supported by ${protocol.label}.", device.id, device.name)
+        }
+        val dirArg = args["airflow_direction"]?.jsonPrimitive?.content?.trim()?.uppercase()
+        val requestedDir = if (dirArg != null) {
+            if (!caps.supportsAirflowDirection) {
+                return ToolExecutionResult("UNSUPPORTED_COMMAND", "Airflow direction is not supported by ${protocol.label}.", device.id, device.name)
+            }
+            AcAirflowDirection.entries.firstOrNull { it.name == dirArg }
+                ?: return ToolExecutionResult("INVALID_PARAMETERS", "Unsupported airflow direction '$dirArg'.", device.id, device.name)
+        } else {
+            existing.airflowDirection
+        }
+        val timerArg = args["timer_minutes"]?.jsonPrimitive?.intOrNull
+        if (timerArg != null) {
+            if (!caps.supportsTimer) {
+                return ToolExecutionResult("UNSUPPORTED_COMMAND", "Timer is not supported by ${protocol.label}.", device.id, device.name)
+            }
+            if (timerArg !in 0..1_440) {
+                return ToolExecutionResult("INVALID_PARAMETERS", "Timer minutes ($timerArg) must be between 0 and 1440.", device.id, device.name)
+            }
+        }
+        val sleepArg = args["sleep"]?.jsonPrimitive?.booleanOrNull
+        if (sleepArg != null && !caps.supportsSleep) {
+            return ToolExecutionResult("UNSUPPORTED_COMMAND", "Sleep mode is not supported by ${protocol.label}.", device.id, device.name)
+        }
+        val turboArg = args["turbo"]?.jsonPrimitive?.booleanOrNull
+        if (turboArg != null && !caps.supportsTurbo) {
+            return ToolExecutionResult("UNSUPPORTED_COMMAND", "Turbo mode is not supported by ${protocol.label}.", device.id, device.name)
+        }
+        val ecoArg = args["eco"]?.jsonPrimitive?.booleanOrNull
+        if (ecoArg != null && !caps.supportsEco) {
+            return ToolExecutionResult("UNSUPPORTED_COMMAND", "Eco mode is not supported by ${protocol.label}.", device.id, device.name)
+        }
+        val quietArg = args["quiet"]?.jsonPrimitive?.booleanOrNull
+        if (quietArg != null && !caps.supportsQuiet) {
+            return ToolExecutionResult("UNSUPPORTED_COMMAND", "Quiet mode is not supported by ${protocol.label}.", device.id, device.name)
+        }
+        val ledArg = args["display_led"]?.jsonPrimitive?.booleanOrNull
+        if (ledArg != null && !caps.supportsDisplayLed) {
+            return ToolExecutionResult("UNSUPPORTED_COMMAND", "Display LED is not supported by ${protocol.label}.", device.id, device.name)
+        }
+
+        val hasFeatureMutation = args["temp_c"] != null || modeArg != null || fanArg != null ||
+            swingVArg != null || swingHArg != null || dirArg != null || timerArg != null ||
+            sleepArg != null || turboArg != null || ecoArg != null || quietArg != null || ledArg != null
         val requestedPower = powerArg ?: when {
             actionRaw.equals("power_off", true) || actionRaw.equals("off", true) -> false
             actionRaw.equals("power_on", true) || actionRaw.equals("on", true) -> true
-            args["temp_c"] != null || modeArg != null || fanArg != null -> true
+            hasFeatureMutation -> true
             else -> existing.powerOn
         }
-        val requestedSwing = args["swing"]?.jsonPrimitive?.booleanOrNull ?: existing.swing
+        val trigger = when {
+            !requestedPower && (powerArg == false || actionRaw.equals("power_off", true) || actionRaw.equals("off", true)) ->
+                AcCommandTrigger.POWER_OFF
+            swingHArg != null -> AcCommandTrigger.SWING_H
+            swingVArg != null -> AcCommandTrigger.SWING_V
+            dirArg != null -> AcCommandTrigger.AIRFLOW_DIR
+            timerArg != null -> AcCommandTrigger.TIMER
+            sleepArg != null -> AcCommandTrigger.SLEEP
+            turboArg != null -> AcCommandTrigger.TURBO
+            ecoArg != null -> AcCommandTrigger.ECO
+            quietArg != null -> AcCommandTrigger.QUIET
+            ledArg != null -> AcCommandTrigger.DISPLAY_LED
+            powerArg == true || actionRaw.equals("power_on", true) || actionRaw.equals("on", true) ->
+                AcCommandTrigger.POWER_ON
+            else -> AcCommandTrigger.FULL_STATE
+        }
 
         val desired = existing.copy(
             protocol = protocol,
@@ -651,7 +735,16 @@ class RemoteToolExecutor(
             temperatureC = requestedTemp,
             mode = requestedMode,
             fanSpeed = requestedFan,
-            swing = requestedSwing,
+            swing = swingVArg ?: existing.swing,
+            horizontalSwing = swingHArg ?: existing.horizontalSwing,
+            airflowDirection = requestedDir,
+            timerMinutes = timerArg ?: existing.timerMinutes,
+            sleepMode = sleepArg ?: existing.sleepMode,
+            turboMode = turboArg ?: existing.turboMode,
+            ecoMode = ecoArg ?: existing.ecoMode,
+            quietMode = quietArg ?: existing.quietMode,
+            displayLedOn = ledArg ?: existing.displayLedOn,
+            trigger = trigger,
             updatedAtEpochMs = clockMs(),
         )
         val encoded = encodeAcState(protocol, desired)
@@ -675,7 +768,30 @@ class RemoteToolExecutor(
         args: JsonObject,
         actionRaw: String,
     ): ToolExecutionResult {
-        val mappedName = when (actionRaw.lowercase()) {
+        val normalizedAction = actionRaw.lowercase()
+        val preMappedName = when (normalizedAction) {
+            "power_on", "power_off", "power", "toggle_power" -> "Power"
+            "mute" -> "Mute"
+            "vol_up", "volume_up" -> "Vol_up"
+            "vol_down", "volume_down" -> "Vol_dn"
+            "ch_up", "channel_up" -> "Ch_up"
+            "ch_down", "channel_down" -> "Ch_down"
+            else -> actionRaw
+        }
+        val resolvedTvAction = TvAction.fromSignalName(preMappedName)
+        if (device.category == DeviceCategory.WATER_HEATER &&
+            (resolvedTvAction == TvAction.POWER || resolvedTvAction == TvAction.TEMP_UP) &&
+            args["confirm_risk"]?.jsonPrimitive?.booleanOrNull != true
+        ) {
+            return ToolExecutionResult(
+                status = "CONFIRMATION_REQUIRED",
+                message = "Infrared cannot verify actual heater temperature on '${device.name}'. Confirm risk before sending '$preMappedName'.",
+                deviceId = device.id,
+                deviceName = device.name,
+            )
+        }
+
+        val mappedName = when (normalizedAction) {
             "power_on", "power_off" -> {
                 if (args["confirm_toggle_power"]?.jsonPrimitive?.booleanOrNull != true) {
                     return ToolExecutionResult(
@@ -687,13 +803,7 @@ class RemoteToolExecutor(
                 }
                 "Power"
             }
-            "power", "toggle_power" -> "Power"
-            "mute" -> "Mute"
-            "vol_up", "volume_up" -> "Vol_up"
-            "vol_down", "volume_down" -> "Vol_dn"
-            "ch_up", "channel_up" -> "Ch_up"
-            "ch_down", "channel_down" -> "Ch_down"
-            else -> actionRaw
+            else -> preMappedName
         }
         if (mappedName.isBlank()) return ToolExecutionResult("INVALID_PARAMETERS", "Action name is required.", device.id, device.name)
 
@@ -860,7 +970,7 @@ class RemoteToolExecutor(
             """{"name":"get_device_status","description":"Get latest online/power/watt readback for IoT devices or IR unverified notice.","parameters":{"type":"object","properties":{"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"}}}}"""
 
         const val CONTROL_DEVICE_SCHEMA =
-            """{"name":"control_device","description":"Dispatch validated command to an IR device, Smart Plug/Bulb, or Room Group.","parameters":{"type":"object","properties":{"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"},"category":{"type":"string"},"action":{"type":"string"},"power_on":{"type":"boolean"},"brightness_pct":{"type":"integer"},"confirm_toggle_power":{"type":"boolean"},"temp_c":{"type":"integer"},"mode":{"type":"string"},"fan_speed":{"type":"string"},"swing":{"type":"boolean"},"scope":{"type":"string"},"confirm_risk":{"type":"boolean"}}}}"""
+            """{"name":"control_device","description":"Dispatch validated command to an IR device, Smart Plug/Bulb, or Room Group.","parameters":{"type":"object","properties":{"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"},"category":{"type":"string"},"action":{"type":"string"},"power_on":{"type":"boolean"},"brightness_pct":{"type":"integer"},"confirm_toggle_power":{"type":"boolean"},"temp_c":{"type":"integer"},"mode":{"type":"string"},"fan_speed":{"type":"string"},"swing":{"type":"boolean"},"swing_v":{"type":"boolean"},"swing_h":{"type":"boolean"},"airflow_direction":{"type":"string"},"timer_minutes":{"type":"integer"},"sleep":{"type":"boolean"},"turbo":{"type":"boolean"},"eco":{"type":"boolean"},"quiet":{"type":"boolean"},"display_led":{"type":"boolean"},"scope":{"type":"string"},"confirm_risk":{"type":"boolean"}}}}"""
 
         const val GET_CURRENT_POWER_SCHEMA =
             """{"name":"get_current_power","description":"Read real-time W, V, and mA from a smart plug or meter.","parameters":{"type":"object","properties":{"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"}}}}"""

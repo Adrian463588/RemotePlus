@@ -9,6 +9,7 @@ val IrSendReceipt.titleResId: Int
         IrSendReceipt.UNSUPPORTED_CARRIER -> R.string.receipt_unsupported_carrier_title
         IrSendReceipt.OUTCOME_UNKNOWN -> R.string.receipt_outcome_unknown_title
         IrSendReceipt.DUPLICATE -> R.string.receipt_duplicate_title
+        IrSendReceipt.COOLDOWN_DEBOUNCED -> R.string.receipt_cooldown_debounced_title
         IrSendReceipt.BUSY -> R.string.receipt_busy_title
         IrSendReceipt.QUEUE_TIMEOUT -> R.string.receipt_queue_timeout_title
     }
@@ -22,6 +23,7 @@ val IrSendReceipt.detailResId: Int
         IrSendReceipt.UNSUPPORTED_CARRIER -> R.string.receipt_unsupported_carrier_detail
         IrSendReceipt.OUTCOME_UNKNOWN -> R.string.receipt_outcome_unknown_detail
         IrSendReceipt.DUPLICATE -> R.string.receipt_duplicate_detail
+        IrSendReceipt.COOLDOWN_DEBOUNCED -> R.string.receipt_cooldown_debounced_detail
         IrSendReceipt.BUSY -> R.string.receipt_busy_detail
         IrSendReceipt.QUEUE_TIMEOUT -> R.string.receipt_queue_timeout_detail
     }

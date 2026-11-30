@@ -13,6 +13,8 @@
     <string name="receipt_outcome_unknown_detail">Panggilan IR Android terganggu. Tidak ada pengiriman ulang otomatis.</string>
     <string name="receipt_duplicate_title">Permintaan duplikat diabaikan</string>
     <string name="receipt_duplicate_detail">ID permintaan ini sudah diterima; sinyal tidak dikirim ulang.</string>
+    <string name="receipt_cooldown_debounced_title">Tekan berulang diredam</string>
+    <string name="receipt_cooldown_debounced_detail">Ketukan cepat yang identik dalam masa tunggu diabaikan dengan aman.</string>
     <string name="receipt_busy_title">Pemancar sedang sibuk</string>
     <string name="receipt_busy_detail">Antrean inframerah penuh. Tunggu sebentar sebelum menekan lagi.</string>
     <string name="receipt_queue_timeout_title">Waktu tunggu antrean IR habis</string>

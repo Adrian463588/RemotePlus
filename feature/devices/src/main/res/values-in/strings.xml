@@ -74,12 +74,12 @@
     <string name="pair_hardware_unsupported_carrier">Pemancar IR ponsel tidak mendukung frekuensi pembawa %1$,d Hz profil ini.</string>
     <string name="pair_test_power">Uji Daya</string>
     <string name="pair_testing_power">Mengirim uji daya…</string>
-    <string name="pair_confirm_heading">Apakah TV Anda merespons?</string>
+    <string name="pair_confirm_heading">Apakah perangkat Anda merespons?</string>
     <string name="pair_confirm_countdown">Konfirmasi dalam %1$d dtk untuk membuka penyimpanan.</string>
     <string name="pair_confirm_yes">Ya, berfungsi</string>
     <string name="pair_confirm_no">Tidak</string>
     <string name="pair_confirm_timed_out">Batas waktu konfirmasi habis (10 dtk). Uji Daya lagi bila siap.</string>
-    <string name="pair_confirm_rejected">TV tidak merespons. Penyimpanan tetap terkunci sampai pengujian berhasil.</string>
+    <string name="pair_confirm_rejected">Perangkat tidak merespons. Penyimpanan tetap terkunci sampai pengujian berhasil.</string>
     <string name="pair_confirmed_heading">Dikonfirmasi oleh Anda · Beri nama dan simpan</string>
     <string name="pair_name_label">Nama perangkat</string>
     <string name="pair_room_label">Ruangan</string>
@@ -107,4 +107,24 @@
     <string name="ir_lab_save_action">Simpan Remote Kustom</string>
     <string name="ir_lab_usb_title">Pembelajaran IR Eksternal (USB)</string>
     <string name="ir_lab_usb_not_attached">Tidak didukung pada perangkat ini — tidak ada adaptor penerima IR USB terverifikasi.</string>
+
+    <string name="devices_duplicate">Duplikat</string>
+    <string name="devices_copy_suffix">Salinan</string>
+    <string name="devices_more_actions">Aksi lainnya</string>
+    <string name="devices_favorite_on">Hapus favorit</string>
+    <string name="devices_favorite_off">Favorit</string>
+
+    <string name="add_categories_heading">Pilih kategori perangkat inframerah</string>
+    <string name="add_all_brands">Semua merek</string>
+    <string name="add_change_category">Semua kategori</string>
+    <string name="add_profiles_count">%1$d profil</string>
+
+    <string name="pair_title_device">Pasangkan %1$s</string>
+    <string name="pair_profile_counter">Profil %1$d dari %2$d</string>
+    <string name="pair_prev_profile">Profil sebelumnya</string>
+    <string name="pair_next_profile">Coba profil berikutnya</string>
+    <string name="pair_cancel">Batalkan pemasangan</string>
+    <string name="pair_additional_heading">Opsional: Uji perintah tambahan</string>
+    <string name="pair_additional_warning">Jika perintah tidak cocok, coba profil lain sebelum menyimpan.</string>
+    <string name="pair_open_manual_lab">Buka Manual IR Lab</string>
 </resources>

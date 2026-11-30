@@ -69,6 +69,42 @@ pub unsafe extern "system" fn Java_com_remoteplus_core_nativebridge_NativeBridge
     .unwrap_or(null_mut())
 }
 
+/// Encodes extended AC full-state command across all supported AC protocols.
+///
+/// # Safety
+/// `env` must be a valid JNI environment pointer for the calling thread.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "system" fn Java_com_remoteplus_core_nativebridge_NativeBridge_nativeEncodeAcStateV2(
+    env: *mut JNIEnv,
+    _instance: jobject,
+    protocol_id: jint,
+    power: jboolean,
+    temp_c: jint,
+    mode_id: jint,
+    fan_id: jint,
+    flags: jint,
+    airflow_id: jint,
+    timer_minutes: jint,
+    trigger_id: jint,
+) -> jintArray {
+    catch_unwind(AssertUnwindSafe(|| unsafe {
+        encode_ac_v2_jni(
+            env,
+            protocol_id,
+            power,
+            temp_c,
+            mode_id,
+            fan_id,
+            flags,
+            airflow_id,
+            timer_minutes,
+            trigger_id,
+        )
+    }))
+    .unwrap_or(null_mut())
+}
+
 /// Computes IEEE 802.3 CRC-32 for a Tuya packet slice (`0` on null/error input).
 ///
 /// # Safety
@@ -266,6 +302,38 @@ unsafe fn encode_ac_jni(
     unsafe { write_i32_array(env, &packed) }
 }
 
+#[allow(clippy::too_many_arguments)]
+unsafe fn encode_ac_v2_jni(
+    env: *mut JNIEnv,
+    protocol_id: jint,
+    power: jboolean,
+    temp_c: jint,
+    mode_id: jint,
+    fan_id: jint,
+    flags: jint,
+    airflow_id: jint,
+    timer_minutes: jint,
+    trigger_id: jint,
+) -> jintArray {
+    if env.is_null() {
+        return null_mut();
+    }
+    let Ok(packed) = ir_core::encode_ac_state_v2_packed(
+        protocol_id,
+        power == JNI_TRUE,
+        temp_c,
+        mode_id,
+        fan_id,
+        flags,
+        airflow_id,
+        timer_minutes,
+        trigger_id,
+    ) else {
+        return null_mut();
+    };
+    unsafe { write_i32_array(env, &packed) }
+}
+
 unsafe fn read_jbyte_array(env: *mut JNIEnv, array: jbyteArray, max_len: usize) -> Option<Vec<u8>> {
     if env.is_null() || array.is_null() {
         return None;
@@ -334,6 +402,7 @@ mod tests {
         Java_com_remoteplus_core_nativebridge_NativeBridge_nativeAbiVersion,
         Java_com_remoteplus_core_nativebridge_NativeBridge_nativeDecodeIrProfile,
         Java_com_remoteplus_core_nativebridge_NativeBridge_nativeEncodeAcState,
+        Java_com_remoteplus_core_nativebridge_NativeBridge_nativeEncodeAcStateV2,
         Java_com_remoteplus_core_nativebridge_NativeBridge_nativeEncodeManualSignal,
         Java_com_remoteplus_core_nativebridge_NativeBridge_nativeTuyaCrc32,
         Java_com_remoteplus_core_nativebridge_NativeBridge_nativeValidateTuya55aaFrame,
@@ -382,6 +451,22 @@ mod tests {
                     0,
                     JNI_TRUE,
                     24,
+                    0,
+                    0,
+                    0,
+                )
+                .is_null()
+            );
+            assert!(
+                Java_com_remoteplus_core_nativebridge_NativeBridge_nativeEncodeAcStateV2(
+                    null_mut(),
+                    null_mut(),
+                    0,
+                    JNI_TRUE,
+                    24,
+                    0,
+                    0,
+                    0,
                     0,
                     0,
                     0,

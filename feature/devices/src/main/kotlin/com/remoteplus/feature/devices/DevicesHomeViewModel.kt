@@ -400,4 +400,10 @@ class DevicesHomeViewModel(
             filterFlow.update { it.copy(pendingRename = null) }
         }
     }
+
+    fun duplicateDevice(device: PairedDevice) {
+        viewModelScope.launch {
+            repository.duplicateDevice(device.id, UUID.randomUUID().toString(), "Copy")
+        }
+    }
 }

@@ -1,5 +1,7 @@
 package com.remoteplus.core.nativebridge
 
+import com.remoteplus.core.model.AcAirflowDirection
+import com.remoteplus.core.model.AcCommandTrigger
 import com.remoteplus.core.model.AcFanSpeed
 import com.remoteplus.core.model.AcMode
 import com.remoteplus.core.model.AcProtocol
@@ -82,5 +84,42 @@ class ManualAndAcBridgeTest {
             encodeNative = { _, _, _, _, _, _ -> intArrayOf(38_000, 0) },
         )
         assertEquals(NativeEncodeResult.Rejected, corrupted)
+
+        var capturedFlags = -1
+        var capturedTrigger = -1
+        val v2 = encodeAcStateV2With(
+            protocol = AcProtocol.DAIKIN_ARC,
+            state = DesiredAcState(
+                deviceId = 2L,
+                protocol = AcProtocol.DAIKIN_ARC,
+                powerOn = true,
+                temperatureC = 22,
+                mode = AcMode.COOL,
+                fanSpeed = AcFanSpeed.HIGH,
+                swing = true,
+                horizontalSwing = true,
+                airflowDirection = AcAirflowDirection.MID,
+                timerMinutes = 90,
+                sleepMode = false,
+                turboMode = true,
+                ecoMode = false,
+                quietMode = false,
+                displayLedOn = false,
+                trigger = AcCommandTrigger.TURBO,
+            ),
+            loadLibrary = {},
+            readAbiVersion = { 1 },
+            encodeNative = { proto, _, _, _, _, flags, airflow, timer, trigger ->
+                assertEquals(AcProtocol.DAIKIN_ARC.nativeId, proto)
+                assertEquals(AcAirflowDirection.MID.nativeId, airflow)
+                assertEquals(90, timer)
+                capturedFlags = flags
+                capturedTrigger = trigger
+                intArrayOf(38_000, 0x11DA2700, 3, 3_650, 1_623, 428)
+            },
+        )
+        assertTrue(v2 is NativeEncodeResult.Ready)
+        assertEquals((1 shl 0) or (1 shl 1) or (1 shl 3), capturedFlags)
+        assertEquals(AcCommandTrigger.TURBO.nativeId, capturedTrigger)
     }
 }

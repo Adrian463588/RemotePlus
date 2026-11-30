@@ -1,6 +1,13 @@
 #![forbid(unsafe_code)]
 
+pub mod ac_protocols;
 pub mod iot_codec;
+
+pub use ac_protocols::{
+    AC_FLAG_DISPLAY_LED, AC_FLAG_ECO, AC_FLAG_QUIET, AC_FLAG_SLEEP, AC_FLAG_SWING_H,
+    AC_FLAG_SWING_V, AC_FLAG_TURBO, AcAirflow, AcFan, AcMode, AcProtocol, AcRequest, AcTrigger,
+    encode_ac_request_packed, encode_coolix_ac_word, encode_lg_ac_word,
+};
 
 use std::collections::HashSet;
 
@@ -17,29 +24,6 @@ pub const SONY_CARRIER_HZ: i32 = 40_000;
 pub const PHILIPS_CARRIER_HZ: i32 = 36_000;
 pub const MIN_RAW_CARRIER_HZ: i32 = 10_000;
 pub const MAX_RAW_CARRIER_HZ: i32 = 1_000_000;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AcProtocol {
-    Lg28,
-    Coolix24,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AcMode {
-    Cool,
-    Heat,
-    Dry,
-    Auto,
-    Fan,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AcFan {
-    Auto,
-    Low,
-    Medium,
-    High,
-}
 
 const NEC_PREAMBLE_MARK: i32 = 9_000;
 const NEC_PREAMBLE_SPACE: i32 = 4_500;
@@ -276,7 +260,7 @@ pub fn encode_rc6(address: u16, command: u8, toggle: bool) -> Result<Vec<i32>, P
     Ok(finalize_manchester(levels))
 }
 
-/// JVC 16-bit: 8400/4200 preamble, 8-bit addr + 8-bit cmd LSB-first, 525/1725/525 ticks.
+/// JVC 16-bit single frame: 8400/4200 preamble, 8-bit addr + 8-bit cmd LSB-first, 525/1725/525 ticks.
 pub fn encode_jvc(address: u8, command: u8) -> [i32; 35] {
     let mut timings = [0_i32; 35];
     timings[0] = 8_400;
@@ -293,117 +277,106 @@ pub fn encode_jvc(address: u8, command: u8) -> [i32; 35] {
     timings
 }
 
-/// LG AC 28-bit packet word (bits 20..27 = 0x88, power, mode, temp-15, fan, 4-bit nibble checksum).
-pub fn encode_lg_ac_word(
-    power: bool,
-    temp_c: u8,
-    mode: AcMode,
-    fan: AcFan,
-    _swing: bool,
-) -> Result<u32, ParseError> {
-    if !(16..=30).contains(&temp_c) {
+/// Sony SIRC protocol-authentic 3x burst with 45 ms frame period spacing.
+pub fn encode_sirc_burst(
+    nbits: u8,
+    command: u8,
+    address: u8,
+    extended: u8,
+) -> Result<Vec<i32>, ParseError> {
+    let single = encode_sirc(nbits, command, address, extended)?;
+    let frame_sum: i32 = single.iter().sum();
+    let gap = (45_000 - frame_sum).max(12_000);
+    let mut out = Vec::with_capacity(single.len() * 3 + 2);
+    out.extend_from_slice(&single);
+    out.push(gap);
+    out.extend_from_slice(&single);
+    out.push(gap);
+    out.extend_from_slice(&single);
+    Ok(out)
+}
+
+/// JVC repeat sequence (header + 2 data bursts).
+pub fn encode_jvc_repeat(address: u8, command: u8) -> Vec<i32> {
+    let first = encode_jvc(address, command);
+    let mut out = Vec::with_capacity(first.len() * 2);
+    out.extend_from_slice(&first);
+    out.push(20_000);
+    out.extend_from_slice(&first[2..]);
+    out
+}
+
+/// Kaseikyo 48-bit LSB-first (Panasonic/Denon) matching Flipper IRDB byte layout at 38 kHz.
+pub fn encode_kaseikyo(address: u32, command: u16) -> Result<Vec<i32>, ParseError> {
+    if command > 0x03FF {
         return Err(ParseError::CommandOutOfRange);
     }
-    if !power {
-        return Ok(0x88C_0051);
-    }
-    let mode_bits: u32 = match mode {
-        AcMode::Cool => 0,
-        AcMode::Dry => 1,
-        AcMode::Fan => 2,
-        AcMode::Auto => 3,
-        AcMode::Heat => 4,
-    };
-    let fan_bits: u32 = match fan {
-        AcFan::Low => 1,
-        AcFan::Medium => 2,
-        AcFan::High => 4,
-        AcFan::Auto => 5,
-    };
-    let temp_bits = u32::from(temp_c - 15);
-    let command16 = (mode_bits << 8) | (temp_bits << 4) | fan_bits;
-    let sum = ((command16 >> 12)
-        + ((command16 >> 8) & 0xF)
-        + ((command16 >> 4) & 0xF)
-        + (command16 & 0xF))
-        & 0xF;
-    Ok((0x88_u32 << 20) | (command16 << 4) | sum)
-}
+    let id = ((address >> 24) & 0x03) as u8;
+    let vendor_id = ((address >> 8) & 0xFFFF) as u16;
+    let genre1 = ((address >> 4) & 0x0F) as u8;
+    let genre2 = (address & 0x0F) as u8;
 
-fn encode_lg_28_timings(word: u32) -> Vec<i32> {
-    let mut timings = Vec::with_capacity(59);
-    timings.push(8_500);
-    timings.push(4_250);
-    for shift in (0..28).rev() {
-        timings.push(550);
-        timings.push(if ((word >> shift) & 1) == 1 {
-            1_600
-        } else {
-            550
-        });
-    }
-    timings.push(550);
-    timings
-}
+    let d0 = (vendor_id & 0xFF) as u8;
+    let d1 = (vendor_id >> 8) as u8;
+    let vp_byte = d0 ^ d1;
+    let vendor_parity = (vp_byte & 0x0F) ^ (vp_byte >> 4);
+    let d2 = (vendor_parity & 0x0F) | (genre1 << 4);
+    let d3 = (genre2 & 0x0F) | (((command & 0x0F) as u8) << 4);
+    let d4 = (id << 6) | (((command >> 4) & 0x3F) as u8);
+    let d5 = d2 ^ d3 ^ d4;
 
-/// Coolix AC 24-bit packet word (sent MSB-first per byte with complementary byte).
-pub fn encode_coolix_ac_word(
-    power: bool,
-    temp_c: u8,
-    mode: AcMode,
-    fan: AcFan,
-    _swing: bool,
-) -> Result<u32, ParseError> {
-    const TEMP_MAP: [u32; 14] = [
-        0b0000, 0b0001, 0b0011, 0b0010, 0b0110, 0b0111, 0b0101, 0b0100, 0b1100, 0b1101, 0b1001,
-        0b1000, 0b1010, 0b1011,
-    ];
-    if !(17..=30).contains(&temp_c) {
-        return Err(ParseError::CommandOutOfRange);
-    }
-    if !power {
-        return Ok(0xB2_7BE0);
-    }
-    let (mode_bits, temp_bits, is_auto_or_dry) = match mode {
-        AcMode::Cool => (0b00_u32, TEMP_MAP[usize::from(temp_c - 17)], false),
-        AcMode::Dry => (0b01_u32, TEMP_MAP[usize::from(temp_c - 17)], true),
-        AcMode::Auto => (0b10_u32, TEMP_MAP[usize::from(temp_c - 17)], true),
-        AcMode::Heat => (0b11_u32, TEMP_MAP[usize::from(temp_c - 17)], false),
-        AcMode::Fan => (0b01_u32, 0b1110_u32, false),
-    };
-    let fan_bits: u32 = match fan {
-        AcFan::Auto => {
-            if is_auto_or_dry {
-                0b000
-            } else {
-                0b101
-            }
-        }
-        AcFan::Low => 0b100,
-        AcFan::Medium => 0b010,
-        AcFan::High => 0b001,
-    };
-    let byte2 = 0xB2_u32;
-    let byte1 = (fan_bits << 5) | 0b0001_1111;
-    let byte0 = (temp_bits << 4) | (mode_bits << 2);
-    Ok((byte2 << 16) | (byte1 << 8) | byte0)
-}
-
-fn encode_coolix_24_timings(word: u32) -> Vec<i32> {
     let mut timings = Vec::with_capacity(99);
-    timings.push(4_692);
-    timings.push(4_416);
-    for shift in [16_u32, 8, 0] {
-        let b = ((word >> shift) & 0xFF) as u8;
-        for byte in [b, b ^ 0xFF] {
-            for bit in (0..8).rev() {
-                timings.push(552);
-                timings.push(if ((byte >> bit) & 1) == 1 { 1_656 } else { 552 });
-            }
+    timings.push(3_456);
+    timings.push(1_728);
+    for byte in [d0, d1, d2, d3, d4, d5] {
+        for bit in 0..8 {
+            timings.push(432);
+            timings.push(if ((byte >> bit) & 1) == 1 { 1_296 } else { 432 });
         }
     }
-    timings.push(552);
-    timings
+    timings.push(432);
+    Ok(timings)
+}
+
+/// Packs extended AC full-state command across all supported protocols.
+#[allow(clippy::too_many_arguments)]
+pub fn encode_ac_state_v2_packed(
+    protocol_id: i32,
+    power: bool,
+    temp_c: i32,
+    mode_id: i32,
+    fan_id: i32,
+    flags: i32,
+    airflow_id: i32,
+    timer_minutes: i32,
+    trigger_id: i32,
+) -> Result<Vec<i32>, ParseError> {
+    let protocol = AcProtocol::from_id(protocol_id)?;
+    let temp_u8 = u8::try_from(temp_c).map_err(|_| ParseError::CommandOutOfRange)?;
+    let mode = AcMode::from_id(mode_id)?;
+    let fan = AcFan::from_id(fan_id)?;
+    let airflow = AcAirflow::from_id(airflow_id)?;
+    let timer_u16 = u16::try_from(timer_minutes).map_err(|_| ParseError::CommandOutOfRange)?;
+    let trigger = AcTrigger::from_id(trigger_id)?;
+
+    let req = AcRequest {
+        protocol,
+        power,
+        temp_c: temp_u8,
+        mode,
+        fan,
+        swing_v: (flags & AC_FLAG_SWING_V) != 0,
+        swing_h: (flags & AC_FLAG_SWING_H) != 0,
+        airflow,
+        timer_minutes: timer_u16,
+        sleep: (flags & AC_FLAG_SLEEP) != 0,
+        turbo: (flags & AC_FLAG_TURBO) != 0,
+        eco: (flags & AC_FLAG_ECO) != 0,
+        quiet: (flags & AC_FLAG_QUIET) != 0,
+        display_led: (flags & AC_FLAG_DISPLAY_LED) != 0,
+        trigger,
+    };
+    encode_ac_request_packed(&req)
 }
 
 /// Packs a single manual signal `[carrier_hz, timings_len, ...timings_us]` after validation.
@@ -433,19 +406,19 @@ pub fn encode_manual_packed(
         3 => {
             let a = u8::try_from(address).map_err(|_| ParseError::AddressOutOfRange)?;
             let c = u8::try_from(command).map_err(|_| ParseError::CommandOutOfRange)?;
-            (SONY_CARRIER_HZ, encode_sirc(12, c, a, 0)?)
+            (SONY_CARRIER_HZ, encode_sirc_burst(12, c, a, 0)?)
         }
         4 => {
             let a = u8::try_from(address).map_err(|_| ParseError::AddressOutOfRange)?;
             let c = u8::try_from(command).map_err(|_| ParseError::CommandOutOfRange)?;
-            (SONY_CARRIER_HZ, encode_sirc(15, c, a, 0)?)
+            (SONY_CARRIER_HZ, encode_sirc_burst(15, c, a, 0)?)
         }
         5 => {
             let a16 = u16::try_from(address).map_err(|_| ParseError::AddressOutOfRange)?;
             let c = u8::try_from(command).map_err(|_| ParseError::CommandOutOfRange)?;
             let a = (a16 & 0xFF) as u8;
             let ext = ((a16 >> 8) & 0xFF) as u8;
-            (SONY_CARRIER_HZ, encode_sirc(20, c, a, ext)?)
+            (SONY_CARRIER_HZ, encode_sirc_burst(20, c, a, ext)?)
         }
         6 => {
             let a = u8::try_from(address).map_err(|_| ParseError::AddressOutOfRange)?;
@@ -460,7 +433,7 @@ pub fn encode_manual_packed(
         8 => {
             let a = u8::try_from(address).map_err(|_| ParseError::AddressOutOfRange)?;
             let c = u8::try_from(command).map_err(|_| ParseError::CommandOutOfRange)?;
-            (NEC_CARRIER_HZ, encode_jvc(a, c).to_vec())
+            (NEC_CARRIER_HZ, encode_jvc_repeat(a, c))
         }
         9 => {
             if !(MIN_RAW_CARRIER_HZ..=MAX_RAW_CARRIER_HZ).contains(&carrier_hz) {
@@ -486,7 +459,7 @@ pub fn encode_manual_packed(
     Ok(packed)
 }
 
-/// Packs AC full state `[carrier_hz, packet_word, timings_len, ...timings_us]`.
+/// Packs legacy AC full state `[carrier_hz, packet_word, timings_len, ...timings_us]`.
 pub fn encode_ac_state_packed(
     protocol_id: i32,
     power: bool,
@@ -495,44 +468,12 @@ pub fn encode_ac_state_packed(
     fan_id: i32,
     swing: bool,
 ) -> Result<Vec<i32>, ParseError> {
-    let protocol = match protocol_id {
-        0 => AcProtocol::Lg28,
-        1 => AcProtocol::Coolix24,
-        _ => return Err(ParseError::UnsupportedProtocol),
+    let flags = if swing {
+        AC_FLAG_SWING_V | AC_FLAG_DISPLAY_LED
+    } else {
+        AC_FLAG_DISPLAY_LED
     };
-    let temp_u8 = u8::try_from(temp_c).map_err(|_| ParseError::CommandOutOfRange)?;
-    let mode = match mode_id {
-        0 => AcMode::Cool,
-        1 => AcMode::Heat,
-        2 => AcMode::Dry,
-        3 => AcMode::Auto,
-        4 => AcMode::Fan,
-        _ => return Err(ParseError::CommandOutOfRange),
-    };
-    let fan = match fan_id {
-        0 => AcFan::Auto,
-        1 => AcFan::Low,
-        2 => AcFan::Medium,
-        3 => AcFan::High,
-        _ => return Err(ParseError::CommandOutOfRange),
-    };
-    let (word, timings) = match protocol {
-        AcProtocol::Lg28 => {
-            let w = encode_lg_ac_word(power, temp_u8, mode, fan, swing)?;
-            (w, encode_lg_28_timings(w))
-        }
-        AcProtocol::Coolix24 => {
-            let w = encode_coolix_ac_word(power, temp_u8, mode, fan, swing)?;
-            (w, encode_coolix_24_timings(w))
-        }
-    };
-    validate_frame(NEC_CARRIER_HZ, &timings)?;
-    let mut packed = Vec::with_capacity(3 + timings.len());
-    packed.push(NEC_CARRIER_HZ);
-    packed.push(word as i32);
-    packed.push(timings.len() as i32);
-    packed.extend_from_slice(&timings);
-    Ok(packed)
+    encode_ac_state_v2_packed(protocol_id, power, temp_c, mode_id, fan_id, flags, 0, 0, 0)
 }
 
 pub fn parse_flipper_ir(bytes: &[u8]) -> Result<Vec<DecodedSignal>, ParseError> {
@@ -711,7 +652,7 @@ fn build_parsed_signal(
             }
             (
                 SONY_CARRIER_HZ,
-                encode_sirc(12, cmd_bytes[0], addr_bytes[0], 0)?,
+                encode_sirc_burst(12, cmd_bytes[0], addr_bytes[0], 0)?,
             )
         }
         "SIRC15" => {
@@ -720,7 +661,7 @@ fn build_parsed_signal(
             }
             (
                 SONY_CARRIER_HZ,
-                encode_sirc(15, cmd_bytes[0], addr_bytes[0], 0)?,
+                encode_sirc_burst(15, cmd_bytes[0], addr_bytes[0], 0)?,
             )
         }
         "SIRC20" => {
@@ -729,7 +670,7 @@ fn build_parsed_signal(
             }
             (
                 SONY_CARRIER_HZ,
-                encode_sirc(20, cmd_bytes[0], addr_bytes[0], addr_bytes[1])?,
+                encode_sirc_burst(20, cmd_bytes[0], addr_bytes[0], addr_bytes[1])?,
             )
         }
         "RC5" => {
@@ -757,8 +698,16 @@ fn build_parsed_signal(
             }
             (
                 NEC_CARRIER_HZ,
-                encode_jvc(addr_bytes[0], cmd_bytes[0]).to_vec(),
+                encode_jvc_repeat(addr_bytes[0], cmd_bytes[0]),
             )
+        }
+        "Kaseikyo" => {
+            if cmd_bytes[2..4] != [0, 0] {
+                return Err(ParseError::CommandOutOfRange);
+            }
+            let address = u32::from_le_bytes(addr_bytes);
+            let command = u16::from_le_bytes([cmd_bytes[0], cmd_bytes[1]]);
+            (NEC_CARRIER_HZ, encode_kaseikyo(address, command)?)
         }
         _ => return Err(ParseError::UnsupportedProtocol),
     };
@@ -1108,6 +1057,19 @@ mod tests {
         assert_eq!(jvc.len(), 35);
         assert_eq!(jvc[0..2], [8_400, 4_200]);
         assert_eq!(jvc[34], 525);
+
+        let sirc_burst = encode_sirc_burst(12, 0x15, 0x01, 0).expect("SIRC burst");
+        assert_eq!(sirc_burst.len(), 77);
+
+        let jvc_rep = encode_jvc_repeat(0x01, 0x02);
+        assert_eq!(jvc_rep.len(), 69);
+
+        let kaseikyo = parse_flipper_ir(
+            b"Filetype: IR signals file\nVersion: 1\nname: Power\ntype: parsed\nprotocol: Kaseikyo\naddress: 80 02 20 00\ncommand: D0 03 00 00\n",
+        )
+        .expect("Panasonic Kaseikyo parse");
+        assert_eq!(kaseikyo[0].timings_us.len(), 99);
+        assert_eq!(kaseikyo[0].carrier_hz, NEC_CARRIER_HZ);
     }
 
     #[test]
@@ -1144,76 +1106,44 @@ mod tests {
 
     #[test]
     fn parses_all_sprint03_multi_category_flipper_ir_assets() {
-        let assets: &[(&str, &[u8])] = &[
-            (
-                "samsung-tv",
-                include_bytes!("../../../core/remote/src/main/assets/ir/tv/samsung-tv.ir"),
-            ),
-            (
-                "sony-tv",
-                include_bytes!("../../../core/remote/src/main/assets/ir/tv/sony-tv.ir"),
-            ),
-            (
-                "fan-acoolir",
-                include_bytes!("../../../core/remote/src/main/assets/ir/fan/acoolir-ac-018.ir"),
-            ),
-            (
-                "proj-anker",
-                include_bytes!(
-                    "../../../core/remote/src/main/assets/ir/projector/anker-nebula-mars-lite.ir"
-                ),
-            ),
-            (
-                "stb-arris",
-                include_bytes!("../../../core/remote/src/main/assets/ir/stb/arris-vip-2952-v2.ir"),
-            ),
-            (
-                "dvd-brandt",
-                include_bytes!("../../../core/remote/src/main/assets/ir/dvd/brandt-dvdp-7r.ir"),
-            ),
-            (
-                "avr-asr",
-                include_bytes!("../../../core/remote/src/main/assets/ir/avr/asr-emitter1hd.ir"),
-            ),
-            (
-                "soundbar-amazon",
-                include_bytes!(
-                    "../../../core/remote/src/main/assets/ir/soundbar/amazon-firetv-evg487.ir"
-                ),
-            ),
-            (
-                "hdmi-ossc",
-                include_bytes!("../../../core/remote/src/main/assets/ir/hdmi/ossc-converter.ir"),
-            ),
-            (
-                "camera-canon",
-                include_bytes!(
-                    "../../../core/remote/src/main/assets/ir/camera/canon-jjc-rm-e6a.ir"
-                ),
-            ),
-            (
-                "smartbox-bqeel",
-                include_bytes!("../../../core/remote/src/main/assets/ir/smartbox/bqeel-r1-plus.ir"),
-            ),
-            (
-                "lighting-adj",
-                include_bytes!("../../../core/remote/src/main/assets/ir/lighting/adj-uc-ir.ir"),
-            ),
-            (
-                "purifier-blueair",
-                include_bytes!(
-                    "../../../core/remote/src/main/assets/ir/purifier/blueair-t10i-t20i.ir"
-                ),
-            ),
-            (
-                "heater-blyss",
-                include_bytes!("../../../core/remote/src/main/assets/ir/heater/blyss-ze-82.ir"),
-            ),
-        ];
-        for (label, bytes) in assets {
-            let parsed =
-                parse_flipper_ir(bytes).unwrap_or_else(|err| panic!("{label} failed: {err:?}"));
-            assert!(!parsed.is_empty(), "{label} must not be empty");
+        fn collect_ir_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in
+                std::fs::read_dir(dir).unwrap_or_else(|e| panic!("read_dir {}: {e}", dir.display()))
+            {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    collect_ir_files(&path, out);
+                } else if path.extension().and_then(|s| s.to_str()) == Some("ir") {
+                    out.push(path);
+                }
+            }
+        }
+
+        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        collect_ir_files(
+            &manifest_dir.join("../../app/src/main/assets/ir"),
+            &mut files,
+        );
+        collect_ir_files(
+            &manifest_dir.join("../../core/remote/src/main/assets/ir"),
+            &mut files,
+        );
+        assert!(
+            files.len() >= 40,
+            "expected >=40 offline IR files, found {}",
+            files.len()
+        );
+
+        for path in files {
+            let bytes =
+                std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+            let parsed = parse_flipper_ir(&bytes).unwrap_or_else(|err| {
+                panic!("{} failed parse_flipper_ir: {err:?}", path.display())
+            });
+            assert!(!parsed.is_empty(), "{} must not be empty", path.display());
+            pack_signals(&parsed)
+                .unwrap_or_else(|err| panic!("{} failed pack_signals: {err:?}", path.display()));
         }
     }
 }

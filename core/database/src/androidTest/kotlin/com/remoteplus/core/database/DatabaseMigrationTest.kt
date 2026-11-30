@@ -98,4 +98,46 @@ class DatabaseMigrationTest {
         }
         migrated.close()
     }
+
+    @Test
+    fun migrate3To4AddsExtendedAcColumnsAnd1To4PreservesData() {
+        val dbName = "migration-test-1-to-4.db"
+        helper.createDatabase(dbName, 2).use { db ->
+            db.execSQL(
+                """
+                INSERT INTO paired_devices (pairing_id, profile_id, brand, model, name, room, created_at_epoch_ms, category, is_favorite, protocol_label)
+                VALUES ('pair-ac-v2', 'ac-daikin-arc433', 'Daikin', 'ARC433', 'Living AC', 'Living Room', 1700000000003, 'AC', 1, 'Daikin')
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                INSERT INTO desired_states (device_id, protocol, power_on, temperature_c, mode, fan_speed, swing, updated_at_epoch_ms)
+                VALUES (1, 'DAIKIN_ARC', 1, 22, 'COOL', 'AUTO', 1, 1700000000004)
+                """.trimIndent(),
+            )
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            dbName,
+            4,
+            true,
+            RemotePlusDatabase.MIGRATION_2_3,
+            RemotePlusDatabase.MIGRATION_3_4,
+        )
+        migrated.query(
+            "SELECT horizontal_swing, airflow_direction, timer_minutes, sleep_mode, turbo_mode, eco_mode, quiet_mode, display_led_on, last_commanded_summary FROM desired_states WHERE device_id = 1",
+        ).use { cursor ->
+            assertEquals(true, cursor.moveToFirst())
+            assertEquals(0, cursor.getInt(0))
+            assertEquals("AUTO", cursor.getString(1))
+            assertEquals(0, cursor.getInt(2))
+            assertEquals(0, cursor.getInt(3))
+            assertEquals(0, cursor.getInt(4))
+            assertEquals(0, cursor.getInt(5))
+            assertEquals(0, cursor.getInt(6))
+            assertEquals(1, cursor.getInt(7))
+            assertEquals("", cursor.getString(8))
+        }
+        migrated.close()
+    }
 }

@@ -30,6 +30,7 @@ import com.remoteplus.core.model.TransportType
 import com.remoteplus.core.model.UniversalCommand
 import com.remoteplus.core.model.UniversalDispatchResult
 import com.remoteplus.core.model.UniversalDispatchStatus
+import com.remoteplus.core.nativebridge.DecodedIrSignal
 import com.remoteplus.core.nativebridge.IrProfileDecodeResult
 import com.remoteplus.core.nativebridge.NativeEncodeResult
 import com.remoteplus.core.remote.IrDispatcher
@@ -385,5 +386,86 @@ class RemoteAiAndToolExecutorTest {
         assertEquals("AUTHORIZATION_REQUIRED", unlockAttempt.status)
         val blockedControl = executor.executeControlDevice("""{"device_name":"pompa","power_on":true}""")
         assertEquals("LOCKED", blockedControl.status)
+    }
+
+    @Test
+    fun `daikin ac extended capabilities and water heater safety confirmation work via ai tools`() = runTest {
+        val daikinAc = PairedDevice(
+            id = 30L,
+            pairingId = "pair-daikin",
+            profileId = "ac-daikin-arc433",
+            brand = "Daikin",
+            model = "ARC433",
+            name = "Daikin Study AC",
+            room = "Study",
+            createdAtEpochMs = 1L,
+            category = DeviceCategory.AC,
+        )
+        val heater = PairedDevice(
+            id = 31L,
+            pairingId = "pair-heater",
+            profileId = "heater-delonghi-eco",
+            brand = "DeLonghi",
+            model = "Tower Heater",
+            name = "Bath Heater",
+            room = "Bathroom",
+            createdAtEpochMs = 1L,
+            category = DeviceCategory.WATER_HEATER,
+        )
+        val repo = InMemoryAiRepo(listOf(daikinAc, heater))
+        val transport = FakeTransport()
+        val encodedProtos = mutableListOf<AcProtocol>()
+        val assetRoots = listOf(
+            java.io.File("core/remote/src/main/assets"),
+            java.io.File("../core/remote/src/main/assets"),
+            java.io.File("../../core/remote/src/main/assets"),
+        ).filter { it.isDirectory }
+        val catalog = UniversalDeviceCatalog(
+            readAssetBytes = { p -> assetRoots.map { java.io.File(it, p) }.firstOrNull(java.io.File::exists)?.readBytes() },
+            decodeProfileBytes = {
+                IrProfileDecodeResult.Ready(
+                    listOf(
+                        DecodedIrSignal("Power", sampleFrame),
+                        DecodedIrSignal("Temp_up", sampleFrame),
+                        DecodedIrSignal("Temp_dn", sampleFrame),
+                    ),
+                )
+            },
+        )
+        val executor = RemoteToolExecutor(
+            repository = repo,
+            catalog = catalog,
+            dispatcher = IrDispatcher(transport),
+            encodeAcState = { proto, _ ->
+                encodedProtos.add(proto)
+                NativeEncodeResult.Ready(sampleFrame)
+            },
+        )
+
+        val capRes = executor.executeGetCapabilities("""{"device_name":"Daikin Study AC"}""")
+        assertEquals("OK", capRes.status)
+        assertTrue(capRes.message.contains("quiet=true"))
+        assertTrue(capRes.message.contains("sleep=false"))
+
+        val unsupportedSleep = executor.executeControlDevice("""{"device_name":"Daikin Study AC","sleep":true}""")
+        assertEquals("UNSUPPORTED_COMMAND", unsupportedSleep.status)
+
+        val validQuietTimer = executor.executeControlDevice("""{"device_name":"Daikin Study AC","quiet":true,"timer_minutes":60}""")
+        assertEquals("DISPATCHED", validQuietTimer.status)
+        assertEquals(listOf(AcProtocol.DAIKIN_ARC), encodedProtos)
+        val savedDaikin = repo.getDesiredAcState(daikinAc.id)!!
+        assertEquals(AcProtocol.DAIKIN_ARC, savedDaikin.protocol)
+        assertEquals(true, savedDaikin.quietMode)
+        assertEquals(60, savedDaikin.timerMinutes)
+
+        // Water heater requires confirm_risk=true for Temp_up and Power
+        val heaterTempWarn = executor.executeControlDevice("""{"device_name":"Bath Heater","action":"temp_up"}""")
+        assertEquals("CONFIRMATION_REQUIRED", heaterTempWarn.status)
+        val heaterPowerWarn = executor.executeControlDevice("""{"device_name":"Bath Heater","action":"power"}""")
+        assertEquals("CONFIRMATION_REQUIRED", heaterPowerWarn.status)
+
+        val heaterConfirmed = executor.executeControlDevice("""{"device_name":"Bath Heater","action":"temp_up","confirm_risk":true}""")
+        assertEquals("DISPATCHED", heaterConfirmed.status)
+        assertEquals(2, transport.transmitted.size)
     }
 }

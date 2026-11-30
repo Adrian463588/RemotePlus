@@ -115,6 +115,29 @@ class IrDispatcherTest {
         assertThrows(IllegalArgumentException::class.java) { IrFrame(0, intArrayOf(1)) }
     }
 
+    @Test
+    fun `rapid tap identical signature is debounced and distinct signatures respect inter-frame cooldown`() = runTest {
+        var nowMs = 1_000L
+        var sends = 0
+        val disp = IrDispatcher(
+            transport = transport { sends++ },
+            workerDispatcher = StandardTestDispatcher(testScheduler),
+            minInterFrameCooldownMs = 60L,
+            debounceWindowMs = 120L,
+            clockMs = { nowMs },
+        )
+
+        assertEquals(IrSendReceipt.SENT_UNVERIFIED, disp.send("tap-1", frame, signatureKey = "tv:1:POWER"))
+        nowMs += 40L
+        assertEquals(IrSendReceipt.COOLDOWN_DEBOUNCED, disp.send("tap-2", frame, signatureKey = "tv:1:POWER"))
+
+        val next = async { disp.send("tap-3", frame, signatureKey = "tv:1:VOL_UP") }
+        advanceTimeBy(60L)
+        runCurrent()
+        assertEquals(IrSendReceipt.SENT_UNVERIFIED, next.await())
+        assertEquals(2, sends)
+    }
+
     private fun transport(
         read: () -> IrCapabilities = { available },
         send: (IrFrame) -> Unit,

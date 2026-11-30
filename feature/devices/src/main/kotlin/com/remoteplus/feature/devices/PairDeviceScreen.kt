@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.remoteplus.core.designsystem.CategorySketch
 import com.remoteplus.core.designsystem.ReceiptBanner
 import com.remoteplus.core.designsystem.RemotePlusLayout as Layout
 import com.remoteplus.core.designsystem.RemotePlusTheme
@@ -57,12 +61,13 @@ import com.remoteplus.core.remote.titleResId
 fun PairDeviceRoute(
     viewModel: PairDeviceViewModel,
     onBack: () -> Unit,
-    onSaved: () -> Unit,
+    onSaved: (Long) -> Unit,
+    onOpenManualIrLab: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(viewModel) {
-        viewModel.savedEvents.collect {
-            onSaved()
+        viewModel.savedEvents.collect { deviceId ->
+            onSaved(deviceId)
         }
     }
     PairDeviceScreen(
@@ -74,9 +79,14 @@ fun PairDeviceRoute(
         onDeviceNameChange = viewModel::onDeviceNameChange,
         onRoomNameChange = viewModel::onRoomNameChange,
         onSaveDevice = viewModel::saveDevice,
+        onPreviousProfile = viewModel::previousProfile,
+        onNextProfile = viewModel::nextProfile,
+        onTestAdditional = viewModel::testAdditionalSignal,
+        onOpenManualIrLab = onOpenManualIrLab,
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PairDeviceScreen(
     state: PairDeviceUiState,
@@ -87,6 +97,10 @@ fun PairDeviceScreen(
     onDeviceNameChange: (String) -> Unit,
     onRoomNameChange: (String) -> Unit,
     onSaveDevice: () -> Unit,
+    onPreviousProfile: () -> Unit = {},
+    onNextProfile: () -> Unit = {},
+    onTestAdditional: (TvSignal) -> Unit = {},
+    onOpenManualIrLab: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -114,7 +128,9 @@ fun PairDeviceScreen(
                     Text(stringResource(R.string.pair_back))
                 }
                 Text(
-                    text = stringResource(R.string.pair_title),
+                    text = state.profile?.let {
+                        stringResource(R.string.pair_title_device, it.entry.category.labelEn)
+                    } ?: stringResource(R.string.pair_title),
                     style = typography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.semantics { heading() },
@@ -134,32 +150,94 @@ fun PairDeviceScreen(
                     }
                     else -> {
                         val profile = state.profile
+                        val sourceDisplay = if (profile.entry.provenance.sourceRepo.contains("RemotePlus", ignoreCase = true)) {
+                            "Rust Clean-Room AC Engine"
+                        } else {
+                            "Flipper-IRDB"
+                        }
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.medium,
                             color = colors.surface,
                             border = BorderStroke(1.dp, colors.outline),
                         ) {
-                            Column(
+                            Row(
                                 modifier = Modifier.padding(Layout.space16),
-                                verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                horizontalArrangement = Arrangement.spacedBy(Layout.space12),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = "${profile.entry.brand} ${profile.entry.model}",
-                                    style = typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
+                                CategorySketch(
+                                    category = profile.entry.category,
+                                    modifier = Modifier.size(44.dp),
                                 )
-                                Text(
-                                    text = stringResource(
-                                        R.string.pair_profile_detail,
-                                        profile.entry.protocolLabel,
-                                        profile.signals.size,
-                                        "Flipper-IRDB",
-                                        profile.entry.provenance.licenseSpdx,
-                                    ),
-                                    style = typography.bodyMedium,
-                                    color = colors.onSurfaceVariant,
-                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                ) {
+                                    Text(
+                                        text = "${profile.entry.brand} ${profile.entry.model}",
+                                        style = typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.pair_profile_detail,
+                                            profile.entry.protocolLabel,
+                                            profile.signals.size,
+                                            sourceDisplay,
+                                            profile.entry.provenance.licenseSpdx,
+                                        ),
+                                        style = typography.bodyMedium,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (state.candidateProfileIds.size > 1) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.medium,
+                                color = colors.secondaryContainer,
+                                contentColor = colors.onSecondaryContainer,
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(Layout.space12),
+                                    verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.pair_profile_counter,
+                                            state.currentProfileIndex + 1,
+                                            state.candidateProfileIds.size,
+                                        ),
+                                        style = typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = onPreviousProfile,
+                                            enabled = state.hasPreviousProfile && !state.isSendingTest && !state.isSaving,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = Layout.minTouch),
+                                        ) {
+                                            Text(stringResource(R.string.pair_prev_profile))
+                                        }
+                                        OutlinedButton(
+                                            onClick = onNextProfile,
+                                            enabled = state.hasNextProfile && !state.isSendingTest && !state.isSaving,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = Layout.minTouch),
+                                        ) {
+                                            Text(stringResource(R.string.pair_next_profile))
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -172,7 +250,8 @@ fun PairDeviceScreen(
                         } else if (state.lastReceipt == null) {
                             HardwareNotice(
                                 capabilities = state.hardwareCapabilities,
-                                requiredCarrierHz = profile.findSignal(TvAction.POWER)?.frame?.carrierHz,
+                                requiredCarrierHz = profile.findSignal(TvAction.POWER)?.frame?.carrierHz
+                                    ?: profile.signals.firstOrNull()?.frame?.carrierHz,
                             )
                         }
 
@@ -257,6 +336,11 @@ fun PairDeviceScreen(
                                     detail = stringResource(R.string.pair_confirm_timed_out),
                                     isPositive = false,
                                 )
+                                FallbackProfileActionsRow(
+                                    hasNextProfile = state.hasNextProfile,
+                                    onNextProfile = onNextProfile,
+                                    onOpenManualIrLab = onOpenManualIrLab,
+                                )
                             }
                             ConfirmationPhase.REJECTED -> {
                                 ReceiptBanner(
@@ -264,8 +348,58 @@ fun PairDeviceScreen(
                                     detail = stringResource(R.string.pair_confirm_rejected),
                                     isPositive = false,
                                 )
+                                FallbackProfileActionsRow(
+                                    hasNextProfile = state.hasNextProfile,
+                                    onNextProfile = onNextProfile,
+                                    onOpenManualIrLab = onOpenManualIrLab,
+                                )
                             }
                             ConfirmationPhase.CONFIRMED -> {
+                                if (state.additionalTestSignals.isNotEmpty()) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = colors.surface,
+                                        border = BorderStroke(1.dp, colors.outline),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(Layout.space16),
+                                            verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.pair_additional_heading),
+                                                style = typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.pair_additional_warning),
+                                                style = typography.bodySmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                                verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                                            ) {
+                                                state.additionalTestSignals.forEach { sig ->
+                                                    OutlinedButton(
+                                                        onClick = { onTestAdditional(sig) },
+                                                        enabled = !state.isTestingAdditional && !state.isSaving,
+                                                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                                    ) {
+                                                        Text(sig.name.replace('_', ' '))
+                                                    }
+                                                }
+                                            }
+                                            state.additionalTestReceipt?.let { (sigName, rec) ->
+                                                ReceiptBanner(
+                                                    title = "$sigName · ${stringResource(rec.titleResId)}",
+                                                    detail = stringResource(rec.detailResId),
+                                                    isPositive = rec.isTransmitted,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 SavePairedDeviceSection(
                                     state = state,
                                     onDeviceNameChange = onDeviceNameChange,
@@ -274,9 +408,50 @@ fun PairDeviceScreen(
                                 )
                             }
                         }
+
+                        OutlinedButton(
+                            onClick = onBack,
+                            enabled = !state.isSaving,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = Layout.minTouch),
+                        ) {
+                            Text(stringResource(R.string.pair_cancel))
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FallbackProfileActionsRow(
+    hasNextProfile: Boolean,
+    onNextProfile: () -> Unit,
+    onOpenManualIrLab: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+    ) {
+        if (hasNextProfile) {
+            Button(
+                onClick = onNextProfile,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = Layout.minTouch),
+            ) {
+                Text(stringResource(R.string.pair_next_profile))
+            }
+        }
+        OutlinedButton(
+            onClick = onOpenManualIrLab,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = Layout.minTouch),
+        ) {
+            Text(stringResource(R.string.pair_open_manual_lab))
         }
     }
 }

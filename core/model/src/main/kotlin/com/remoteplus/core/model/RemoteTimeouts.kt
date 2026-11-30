@@ -18,6 +18,8 @@ object RemoteTimeouts {
 
     const val IR_LAB_COOLDOWN_MS: Long = 1_000L
     const val IR_LAB_MAX_SESSION_TESTS: Int = 20
+    const val IR_MIN_INTER_FRAME_COOLDOWN_MS: Long = 60L
+    const val IR_RAPID_TAP_DEBOUNCE_MS: Long = 120L
 
     const val LAN_DISCOVERY_MS: Long = 8_000L
     const val IOT_CONNECT_MS: Long = 4_000L

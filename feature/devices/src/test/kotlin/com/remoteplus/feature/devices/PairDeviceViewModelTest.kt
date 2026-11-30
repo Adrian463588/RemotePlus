@@ -1,14 +1,18 @@
 package com.remoteplus.feature.devices
 
 import com.remoteplus.core.database.SaveDeviceResult
+import com.remoteplus.core.model.AcProtocol
 import com.remoteplus.core.model.IrCapabilities
 import com.remoteplus.core.model.IrFrame
+import com.remoteplus.core.model.TvAction
 import com.remoteplus.core.nativebridge.DecodedIrSignal
 import com.remoteplus.core.nativebridge.IrProfileDecodeResult
+import com.remoteplus.core.nativebridge.NativeEncodeResult
 import com.remoteplus.core.remote.BundledTvCatalog
 import com.remoteplus.core.remote.IrDispatcher
 import com.remoteplus.core.remote.IrSendReceipt
 import com.remoteplus.core.remote.IrTransport
+import com.remoteplus.core.remote.UniversalDeviceCatalog
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -124,6 +128,86 @@ class PairDeviceViewModelTest {
         assertEquals(ConfirmationPhase.REJECTED, vm.uiState.value.confirmationPhase)
         assertFalse(vm.uiState.value.canSave)
         assertTrue(vm.uiState.value.canTestPower)
+    }
+
+    @Test
+    fun switchesCandidateProfilesTestsAdditionalCommandsAndSavesAcProtocol() = runTest(dispatcher) {
+        val repo = FakeDeviceRepository()
+        val assetRoots = listOf(
+            File("core/remote/src/main/assets"),
+            File("../core/remote/src/main/assets"),
+            File("../../core/remote/src/main/assets"),
+            File("app/src/main/assets"),
+            File("../app/src/main/assets"),
+            File("../../app/src/main/assets"),
+        ).filter { it.isDirectory }
+        val uCatalog = UniversalDeviceCatalog(
+            readAssetBytes = { path -> assetRoots.map { File(it, path) }.firstOrNull(File::exists)?.readBytes() },
+            decodeProfileBytes = {
+                IrProfileDecodeResult.Ready(
+                    listOf(
+                        DecodedIrSignal("Power", sampleFrame),
+                        DecodedIrSignal("Vol_up", sampleFrame),
+                        DecodedIrSignal("Mute", sampleFrame),
+                    ),
+                )
+            },
+        )
+        val irDispatcher = IrDispatcher(
+            transport = object : IrTransport {
+                override fun capabilities() = READY_IR_CAPS
+                override fun transmit(frame: IrFrame) = Unit
+            },
+            workerDispatcher = dispatcher,
+        )
+        val tvVm = PairDeviceViewModel(
+            profileId = "tv-lg-standard",
+            catalog = BundledTvCatalog(readAssetBytes = { null }),
+            dispatcher = irDispatcher,
+            repository = repo,
+            probeCapabilities = { READY_IR_CAPS },
+            ioDispatcher = dispatcher,
+            universalCatalog = uCatalog,
+        )
+        advanceUntilIdle()
+        assertEquals(14, tvVm.uiState.value.candidateProfileIds.size)
+        assertEquals(0, tvVm.uiState.value.currentProfileIndex)
+        assertTrue(tvVm.uiState.value.hasNextProfile)
+
+        tvVm.nextProfile()
+        advanceUntilIdle()
+        assertEquals(1, tvVm.uiState.value.currentProfileIndex)
+        assertEquals("tv-lg-32lf650v", tvVm.uiState.value.profile?.entry?.id)
+
+        tvVm.previousProfile()
+        advanceUntilIdle()
+        assertEquals(0, tvVm.uiState.value.currentProfileIndex)
+
+        tvVm.testPower()
+        runCurrent()
+        tvVm.confirmWorked()
+        assertTrue(tvVm.uiState.value.additionalTestSignals.isNotEmpty())
+        tvVm.testAdditionalSignal(tvVm.uiState.value.additionalTestSignals.first())
+        advanceUntilIdle()
+        assertEquals(IrSendReceipt.SENT_UNVERIFIED, tvVm.uiState.value.additionalTestReceipt?.second)
+
+        var recordedProto: AcProtocol? = null
+        val acVm = PairDeviceViewModel(
+            profileId = "ac-daikin-arc433",
+            catalog = BundledTvCatalog(readAssetBytes = { null }),
+            dispatcher = irDispatcher,
+            repository = repo,
+            probeCapabilities = { READY_IR_CAPS },
+            ioDispatcher = dispatcher,
+            universalCatalog = uCatalog,
+            encodeAcState = { proto, _ ->
+                recordedProto = proto
+                NativeEncodeResult.Ready(sampleFrame, 1)
+            },
+        )
+        advanceUntilIdle()
+        assertEquals(AcProtocol.DAIKIN_ARC, recordedProto)
+        assertTrue(acVm.uiState.value.additionalTestSignals.any { it.action == TvAction.TEMP_DOWN })
     }
 
     private fun createViewModel(

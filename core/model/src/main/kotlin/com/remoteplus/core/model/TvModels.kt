@@ -5,17 +5,20 @@ enum class DeviceCategory(
     val labelId: String,
     val supportsIrCatalog: Boolean = true,
 ) {
-    AC("Air Conditioner", "AC / Pendingin Udara"),
+    MI_TV_BOX("Mi TV / Mi Box", "Mi TV / Mi Box"),
     TV("Television", "Televisi"),
-    FAN("Electric Fan", "Kipas Angin"),
     SET_TOP_BOX("Set-top Box", "Set-top Box / Receiver"),
-    PROJECTOR("Projector", "Proyektor"),
-    DVD_BLURAY("DVD / Blu-ray", "Pemutar DVD / Blu-ray"),
-    AV_RECEIVER("AV Receiver", "AV Receiver"),
-    SOUNDBAR("Soundbar", "Soundbar / Home Theater"),
-    HDMI_SWITCH("HDMI Switch", "HDMI Switch / Converter"),
-    CAMERA("Camera", "Kamera"),
+    AC("Air Conditioner", "AC / Pendingin Udara"),
+    FAN("Electric Fan", "Kipas Angin"),
     SMART_BOX("Smart Box", "Smart TV Box"),
+    AV_RECEIVER("A/V Receiver", "AV Receiver"),
+    DVD_BLURAY("DVD / Blu-ray", "Pemutar DVD / Blu-ray"),
+    PROJECTOR("Projector", "Proyektor"),
+    CHINESE_SATELLITE_TV("Chinese Satellite TV", "TV Satelit China"),
+    CAMERA("Camera", "Kamera"),
+    SOUNDBAR("Soundbar", "Soundbar"),
+    HOME_THEATER("Home Theater", "Home Theater"),
+    HDMI_SWITCH("HDMI Switch", "HDMI Switch / Converter"),
     LIGHTING("Lighting", "Lampu"),
     AIR_PURIFIER("Air Purifier", "Pemurni Udara"),
     WATER_HEATER("Heater / Water Heater", "Pemanas / Water Heater"),
@@ -91,53 +94,128 @@ enum class TvAction {
     PRIME_VIDEO,
     DISNEY_PLUS,
     PAIR_REMOTE,
+    PLAY,
+    PAUSE,
+    PLAY_PAUSE,
+    STOP,
+    EJECT,
+    PREVIOUS,
+    NEXT,
+    REWIND,
+    FAST_FORWARD,
+    EPG,
+    INFO,
+    SPEED_UP,
+    SPEED_DOWN,
+    FAN_SPEED,
+    OSCILLATE,
+    MODE,
+    TIMER,
+    TIMER_UP,
+    TIMER_DOWN,
+    TEMP_UP,
+    TEMP_DOWN,
+    NIGHT_MODE,
+    AUTO_MODE,
+    SOUND_MODE,
+    EQ,
+    BASS,
+    FOCUS,
+    KEYSTONE_UP,
+    KEYSTONE_DOWN,
+    SHUTTER,
+    SHUTTER_DELAYED,
+    BRIGHTNESS_UP,
+    BRIGHTNESS_DOWN,
+    COLOR,
+    LIGHT_MODE,
     ;
 
     companion object {
-        fun fromSignalName(name: String): TvAction? = when (name.lowercase()) {
-            "power" -> POWER
-            "input" -> INPUT
-            "mute" -> MUTE
-            "vol_up" -> VOL_UP
-            "vol_dn", "vol_down" -> VOL_DOWN
-            "ch_up", "ch_next" -> CH_UP
-            "ch_down", "ch_prev" -> CH_DOWN
-            "up" -> UP
-            "down" -> DOWN
-            "left" -> LEFT
-            "right" -> RIGHT
-            "ok" -> OK
-            "menu" -> MENU
-            "home" -> HOME
-            "exit", "back" -> EXIT
-            "settings" -> SETTINGS
-            "0" -> DIGIT_0
-            "1" -> DIGIT_1
-            "2" -> DIGIT_2
-            "3" -> DIGIT_3
-            "4" -> DIGIT_4
-            "5" -> DIGIT_5
-            "6" -> DIGIT_6
-            "7" -> DIGIT_7
-            "8" -> DIGIT_8
-            "9" -> DIGIT_9
-            "sleep" -> SLEEP
-            "caption" -> CAPTION
-            "display" -> DISPLAY
-            "recall" -> RECALL
-            "reset" -> RESET
-            "v_guide" -> V_GUIDE
-            "app_menu" -> APP_MENU
-            "account" -> ACCOUNT
-            "record" -> RECORD
-            "usb" -> USB
-            "satellite" -> SATELLITE
-            "netflix" -> NETFLIX
-            "youtube" -> YOUTUBE
-            "prime_video" -> PRIME_VIDEO
-            "disney_plus" -> DISNEY_PLUS
-            "pair_remote" -> PAIR_REMOTE
-            else -> null
+        private val normalizationRegex = Regex("[^a-z0-9+\\-]+")
+
+        fun fromSignalName(name: String): TvAction? {
+            val normalized = name.trim().lowercase().replace(normalizationRegex, "_").trim('_')
+            return when (normalized) {
+                "power", "on_off", "power_toggle", "power_full", "full_on", "open" -> POWER
+                "input", "source", "sources", "hdmi", "src+", "tv_av", "av", "function" -> INPUT
+                "mute", "mutes" -> MUTE
+                "vol_up", "volume_up", "vol+", "vol_plus", "vol_more" -> VOL_UP
+                "vol_dn", "vol_down", "volume_down", "vol-", "vol_minus", "vol_less" -> VOL_DOWN
+                "ch_up", "ch_next", "channel_up", "ch+", "ch_plus" -> CH_UP
+                "ch_down", "ch_prev", "channel_down", "ch-", "ch_minus", "channel_dn" -> CH_DOWN
+                "up", "nav_up" -> UP
+                "down", "nav_down" -> DOWN
+                "left", "nav_left" -> LEFT
+                "right", "nav_right" -> RIGHT
+                "ok", "select", "enter" -> OK
+                "menu", "setup", "more", "hamberg" -> MENU
+                "home", "smarthub", "apps" -> HOME
+                "exit", "back", "return" -> EXIT
+                "settings" -> SETTINGS
+                "0", "key_0", "num_0" -> DIGIT_0
+                "1", "key_1", "num_1" -> DIGIT_1
+                "2", "key_2", "num_2" -> DIGIT_2
+                "3", "key_3", "num_3" -> DIGIT_3
+                "4", "key_4", "num_4" -> DIGIT_4
+                "5", "key_5", "num_5" -> DIGIT_5
+                "6", "key_6", "num_6" -> DIGIT_6
+                "7", "key_7", "num_7" -> DIGIT_7
+                "8", "key_8", "num_8" -> DIGIT_8
+                "9", "key_9", "num_9" -> DIGIT_9
+                "sleep" -> SLEEP
+                "caption", "subtitle", "subtitles" -> CAPTION
+                "display" -> DISPLAY
+                "recall", "toggle_return" -> RECALL
+                "reset" -> RESET
+                "v_guide" -> V_GUIDE
+                "guide", "epg", "program" -> EPG
+                "info" -> INFO
+                "app_menu" -> APP_MENU
+                "account" -> ACCOUNT
+                "record" -> RECORD
+                "usb" -> USB
+                "satellite", "tv" -> SATELLITE
+                "netflix" -> NETFLIX
+                "youtube" -> YOUTUBE
+                "prime_video" -> PRIME_VIDEO
+                "disney_plus" -> DISNEY_PLUS
+                "pair_remote" -> PAIR_REMOTE
+                "play" -> PLAY
+                "pause", "pause_zoom" -> PAUSE
+                "play_pause" -> PLAY_PAUSE
+                "stop" -> STOP
+                "eject", "clock_eject", "open_close" -> EJECT
+                "previous", "prev", "chapter_minus", "skip_back" -> PREVIOUS
+                "next", "chapter_plus", "skip_forward" -> NEXT
+                "rewind", "backward", "reverse", "rew" -> REWIND
+                "fast_forward", "forward", "ff" -> FAST_FORWARD
+                "speed+", "speed_up" -> SPEED_UP
+                "speed-", "speed_down" -> SPEED_DOWN
+                "fan_speed", "speed", "velocidad" -> FAN_SPEED
+                "oscillate", "swing", "osc", "rotation" -> OSCILLATE
+                "mode", "purify" -> MODE
+                "timer", "tiempo" -> TIMER
+                "timer+", "timer_up" -> TIMER_UP
+                "timer-", "timer_down" -> TIMER_DOWN
+                "temp_up", "temp+" -> TEMP_UP
+                "temp_down", "temp-", "temp_dn" -> TEMP_DOWN
+                "night", "night_mode" -> NIGHT_MODE
+                "auto_mode", "auto" -> AUTO_MODE
+                "sound_mode", "ss_on_off", "audio", "sound_effect" -> SOUND_MODE
+                "eq" -> EQ
+                "bass" -> BASS
+                "focus" -> FOCUS
+                "keystone+", "keystone_up" -> KEYSTONE_UP
+                "keystone-", "keystone_down" -> KEYSTONE_DOWN
+                "shutter", "capture" -> SHUTTER
+                "2sec_shutter", "shutter_delayed", "delayed_shutter", "timer_shutter" -> SHUTTER_DELAYED
+                "dimmer+", "brightness_up", "bright+", "bright_up" -> BRIGHTNESS_UP
+                "dimmer-", "brightness_down", "bright-", "bright_dn" -> BRIGHTNESS_DOWN
+                "color", "colors" -> COLOR
+                "fade_gobo", "strobe", "show_0", "light_mode" -> LIGHT_MODE
+                else -> null
+            }
         }
     }
 }
