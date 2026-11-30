@@ -90,6 +90,21 @@ object TuyaDpsMapper {
                 val seconds = (command.intParam ?: 0).coerceIn(0, 86_400)
                 buildJsonObject { put("9", seconds) }
             }
+            UniversalActionType.SET_INCHING -> {
+                if (DeviceCapability.INCHING !in device.capabilities) return null
+                val seconds = (command.intParam ?: 60).coerceIn(2, 3_600)
+                val enabled = command.boolParam ?: true
+                buildJsonObject { put("44", if (enabled) seconds else 0) }
+            }
+            UniversalActionType.SET_CURTAIN_POSITION -> {
+                if (DeviceCapability.CURTAIN_POSITION !in device.capabilities) return null
+                val pct = (command.intParam ?: return null).coerceIn(0, 100)
+                buildJsonObject { put("2", pct) }
+            }
+            UniversalActionType.CLEAR_ENERGY_HARDWARE -> {
+                if (DeviceCapability.ENERGY_CLEAR_HARDWARE !in device.capabilities) return null
+                buildJsonObject { put("25", true) }
+            }
             else -> null
         }
     }
@@ -159,6 +174,49 @@ object TuyaDpsMapper {
         } else {
             0
         }
+        val rawPf = if (DeviceCapability.ENERGY_POWER_FACTOR in device.capabilities) {
+            dpsObj["29"]?.primitiveDouble()?.let { v -> if (v > 1.0) v / 1000.0 else v }?.coerceIn(0.0, 1.0)
+        } else {
+            null
+        }
+        val computedPf = rawPf ?: run {
+            if (activePowerW != null && voltageV != null && currentMa != null && voltageV > 0.0 && currentMa > 0.0) {
+                (activePowerW / (voltageV * (currentMa / 1000.0))).coerceIn(0.0, 1.0)
+            } else {
+                prev.powerFactor
+            }
+        }
+        val faultCode = if (DeviceCapability.FAULT_DIAGNOSTICS in device.capabilities) {
+            dpsObj["26"]?.primitiveInt() ?: prev.faultCode
+        } else {
+            prev.faultCode
+        }
+        val temperatureC = if (DeviceCapability.TEMP_HUMIDITY_SENSOR in device.capabilities) {
+            (dpsObj["1"]?.primitiveDouble()?.let { it / 10.0 })
+                ?: (dpsObj["101"]?.primitiveDouble()?.let { it / 10.0 })
+                ?: prev.temperatureC
+        } else {
+            prev.temperatureC
+        }
+        val humidityPct = if (DeviceCapability.TEMP_HUMIDITY_SENSOR in device.capabilities) {
+            (dpsObj["2"]?.primitiveDouble())
+                ?: (dpsObj["102"]?.primitiveDouble())
+                ?: prev.humidityPct
+        } else {
+            prev.humidityPct
+        }
+        val motionDetected = if (DeviceCapability.MOTION_SENSOR in device.capabilities) {
+            dpsObj["1"]?.primitiveBool()
+                ?: dpsObj["1"]?.jsonPrimitive?.content?.equals("pir", true)
+                ?: prev.motionDetected
+        } else {
+            prev.motionDetected
+        }
+        val contactOpen = if (DeviceCapability.CONTACT_SENSOR in device.capabilities) {
+            dpsObj["1"]?.primitiveBool() ?: prev.contactOpen
+        } else {
+            prev.contactOpen
+        }
 
         return SmartDeviceState(
             deviceId = device.id,
@@ -171,11 +229,17 @@ object TuyaDpsMapper {
             voltageV = voltageV,
             currentMa = currentMa,
             cumulativeKwh = cumulativeKwh,
+            powerFactor = computedPf,
+            temperatureC = temperatureC,
+            humidityPct = humidityPct,
+            motionDetected = motionDetected,
+            contactOpen = contactOpen,
             physicalChildLock = childLock,
             activeCountdownSec = countdown,
             confirmationSource = confirmation,
             lastSeenEpochMs = nowEpochMs,
             lastError = null,
+            faultCode = faultCode,
         )
     }
 

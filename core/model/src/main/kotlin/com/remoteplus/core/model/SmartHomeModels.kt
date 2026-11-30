@@ -59,6 +59,13 @@ enum class DeviceCapability {
     CONTACT_SENSOR,
     TV_CONTROL,
     FAN_SPEED,
+    INCHING,
+    RANDOM_TIMER,
+    ASTRONOMICAL_TIMER,
+    FAULT_DIAGNOSTICS,
+    ENERGY_CLEAR_HARDWARE,
+    CURTAIN_POSITION,
+    MULTI_GANG,
 }
 
 enum class TuyaProtocolVersion(val wireTag: String, val label: String) {
@@ -83,6 +90,87 @@ enum class TuyaDpsProfile(val label: String, val capabilities: Set<DeviceCapabil
             DeviceCapability.OVERCHARGE_PROTECTION,
             DeviceCapability.OVERLOAD_PROTECTION,
             DeviceCapability.NATIVE_COUNTDOWN,
+            DeviceCapability.INCHING,
+            DeviceCapability.RANDOM_TIMER,
+            DeviceCapability.ASTRONOMICAL_TIMER,
+            DeviceCapability.FAULT_DIAGNOSTICS,
+        ),
+    ),
+    TUYA_PLUG_METERING_V2(
+        label = "Tuya Smart Plug v2 (PF + Inching + Fault)",
+        capabilities = setOf(
+            DeviceCapability.POWER,
+            DeviceCapability.ENERGY_POWER_W,
+            DeviceCapability.ENERGY_VOLTAGE_V,
+            DeviceCapability.ENERGY_CURRENT_MA,
+            DeviceCapability.ENERGY_CUMULATIVE_KWH,
+            DeviceCapability.ENERGY_POWER_FACTOR,
+            DeviceCapability.PHYSICAL_CHILD_LOCK,
+            DeviceCapability.RELAY_RESTORE,
+            DeviceCapability.LED_MODE,
+            DeviceCapability.OVERCHARGE_PROTECTION,
+            DeviceCapability.OVERLOAD_PROTECTION,
+            DeviceCapability.NATIVE_COUNTDOWN,
+            DeviceCapability.NATIVE_SCHEDULE,
+            DeviceCapability.INCHING,
+            DeviceCapability.RANDOM_TIMER,
+            DeviceCapability.ASTRONOMICAL_TIMER,
+            DeviceCapability.FAULT_DIAGNOSTICS,
+        ),
+    ),
+    TUYA_PUMP_PLUG(
+        label = "Tuya Smart Pump Controller (High-Risk Load)",
+        capabilities = setOf(
+            DeviceCapability.POWER,
+            DeviceCapability.ENERGY_POWER_W,
+            DeviceCapability.ENERGY_VOLTAGE_V,
+            DeviceCapability.ENERGY_CURRENT_MA,
+            DeviceCapability.ENERGY_CUMULATIVE_KWH,
+            DeviceCapability.ENERGY_POWER_FACTOR,
+            DeviceCapability.PHYSICAL_CHILD_LOCK,
+            DeviceCapability.RELAY_RESTORE,
+            DeviceCapability.LED_MODE,
+            DeviceCapability.OVERLOAD_PROTECTION,
+            DeviceCapability.NATIVE_COUNTDOWN,
+            DeviceCapability.INCHING,
+            DeviceCapability.FAULT_DIAGNOSTICS,
+        ),
+    ),
+    TUYA_POWER_STRIP(
+        label = "Tuya Multi-Gang Smart Power Strip",
+        capabilities = setOf(
+            DeviceCapability.POWER,
+            DeviceCapability.MULTI_GANG,
+            DeviceCapability.ENERGY_POWER_W,
+            DeviceCapability.ENERGY_VOLTAGE_V,
+            DeviceCapability.ENERGY_CURRENT_MA,
+            DeviceCapability.ENERGY_CUMULATIVE_KWH,
+            DeviceCapability.PHYSICAL_CHILD_LOCK,
+            DeviceCapability.RELAY_RESTORE,
+            DeviceCapability.LED_MODE,
+            DeviceCapability.OVERLOAD_PROTECTION,
+            DeviceCapability.NATIVE_COUNTDOWN,
+        ),
+    ),
+    TUYA_CURTAIN(
+        label = "Tuya Smart Curtain Motor",
+        capabilities = setOf(
+            DeviceCapability.POWER,
+            DeviceCapability.CURTAIN_POSITION,
+            DeviceCapability.NATIVE_SCHEDULE,
+        ),
+    ),
+    TUYA_SENSOR_ENV(
+        label = "Tuya Temp & Humidity Sensor",
+        capabilities = setOf(
+            DeviceCapability.TEMP_HUMIDITY_SENSOR,
+        ),
+    ),
+    TUYA_SENSOR_BINARY(
+        label = "Tuya Motion / Door Sensor",
+        capabilities = setOf(
+            DeviceCapability.MOTION_SENSOR,
+            DeviceCapability.CONTACT_SENSOR,
         ),
     ),
     TUYA_PLUG_BASIC(
@@ -218,6 +306,8 @@ data class SmartDeviceState(
     val confirmationSource: StateConfirmationSource = StateConfirmationSource.OFFLINE,
     val lastSeenEpochMs: Long = 0L,
     val lastError: String? = null,
+    val faultCode: Int = 0,
+    val connecting: Boolean = false,
 ) {
     fun isStale(nowMs: Long, staleThresholdMs: Long = RemoteTimeouts.TELEMETRY_STALE_MS): Boolean =
         lastSeenEpochMs <= 0L || (nowMs - lastSeenEpochMs) > staleThresholdMs
@@ -276,11 +366,52 @@ data class EnergyDashboardSummary(
     val buckets: List<EnergyBucket>,
 )
 
+data class OperationStats(
+    val minWatts: Double = 0.0,
+    val maxWatts: Double = 0.0,
+    val avgWatts: Double = 0.0,
+    val activeDurationMinutes: Long = 0L,
+    val sampleCount: Int = 0,
+    val faultCode: Int = 0,
+    val powerFactor: Double? = null,
+    val trendPoints: List<Pair<Long, Double>> = emptyList(),
+)
+
+enum class SolarEvent(val labelEn: String, val labelId: String) {
+    SUNRISE("Sunrise", "Matahari Terbit"),
+    SUNSET("Sunset", "Matahari Terbenam"),
+}
+
+enum class ConditionLogic(val labelEn: String, val labelId: String) {
+    ALL_AND("All conditions met (AND)", "Semua kondisi terpenuhi (AND)"),
+    ANY_OR("Any condition met (OR)", "Salah satu kondisi terpenuhi (OR)"),
+}
+
+enum class AutomationConditionType(val labelEn: String, val labelId: String) {
+    TIME_WINDOW("Effective Time Window", "Rentang Waktu Aktif"),
+    DEVICE_STATE("Device Power State", "Status Daya Perangkat"),
+    POWER_BELOW("Power Below (W)", "Daya Di Bawah (W)"),
+    POWER_ABOVE("Power Above (W)", "Daya Di Atas (W)"),
+    TEMP_ABOVE("Temperature Above (°C)", "Suhu Di Atas (°C)"),
+    TEMP_BELOW("Temperature Below (°C)", "Suhu Di Bawah (°C)"),
+}
+
+data class AutomationCondition(
+    val type: AutomationConditionType,
+    val deviceUniversalId: String = "",
+    val expectedPowerOn: Boolean? = null,
+    val thresholdValue: Double? = null,
+    val timeStartMinutes: Int = 0,
+    val timeEndMinutes: Int = 1439,
+)
+
 enum class AutomationRuleType(val labelEn: String, val labelId: String) {
     SCHEDULE("Schedule", "Jadwal"),
     COUNTDOWN("Countdown", "Hitung Mundur"),
-    AUTO_OFF("Auto-Off (Inching)", "Mati Otomatis"),
+    AUTO_OFF("Inching / Auto-Off", "Inching / Mati Otomatis"),
     CIRCULATE("Circulate", "Sirkulasi"),
+    RANDOM("Random", "Acak"),
+    ASTRONOMICAL("Astronomical", "Astronomi"),
     POWER_THRESHOLD("Power Overload Alert", "Batas Daya"),
     OVERCHARGE_CUTOFF("Overcharge Cutoff", "Proteksi Overcharge"),
     ENERGY_LIMIT("Energy Target", "Batas Energi"),
@@ -311,12 +442,18 @@ enum class UniversalActionType {
     SET_RELAY_RESTORE,
     SET_LED_MODE,
     SET_COUNTDOWN,
+    SET_INCHING,
+    CLEAR_ENERGY_HARDWARE,
+    DELAY_SECONDS,
+    TRIGGER_SCENE,
+    SEND_LOCAL_NOTIFICATION,
+    SET_CURTAIN_POSITION,
     AC_CONTROL,
     IR_SIGNAL,
 }
 
 data class AutomationAction(
-    /** "iot:<id>", "ir:<id>", or "group:<id>" */
+    /** "iot:<id>", "ir:<id>", "group:<id>", or "scene:<id>" */
     val targetUniversalId: String,
     val targetDisplayName: String,
     val action: UniversalActionType,
@@ -345,6 +482,18 @@ data class AutomationRule(
     val actions: List<AutomationAction> = emptyList(),
     val lastRunEpochMs: Long = 0L,
     val lastOutcome: String = "Never run",
+    val endHour: Int = 23,
+    val endMinute: Int = 0,
+    val solarEvent: SolarEvent? = null,
+    val solarOffsetMinutes: Int = 0,
+    val circulateOnMinutes: Int = 15,
+    val circulateOffMinutes: Int = 15,
+    val inchingSeconds: Int = 60,
+    val conditionLogic: ConditionLogic = ConditionLogic.ALL_AND,
+    val conditions: List<AutomationCondition> = emptyList(),
+    val triggerDeviceId: String? = null,
+    val triggerMetric: String? = null,
+    val triggerThreshold: Double? = null,
 )
 
 data class Scene(

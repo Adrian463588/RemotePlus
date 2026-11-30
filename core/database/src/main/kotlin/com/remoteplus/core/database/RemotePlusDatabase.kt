@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SceneEntity::class,
         ExecutionLogEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class RemotePlusDatabase : RoomDatabase() {
@@ -139,6 +139,24 @@ abstract class RemotePlusDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE iot_device_states ADD COLUMN fault_code INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE automation_rules ADD COLUMN end_hour INTEGER NOT NULL DEFAULT 23")
+                db.execSQL("ALTER TABLE automation_rules ADD COLUMN end_minute INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE automation_rules ADD COLUMN solar_event TEXT")
+                db.execSQL("ALTER TABLE automation_rules ADD COLUMN solar_offset_minutes INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE automation_rules ADD COLUMN circulate_on_minutes INTEGER NOT NULL DEFAULT 15")
+                db.execSQL("ALTER TABLE automation_rules ADD COLUMN circulate_off_minutes INTEGER NOT NULL DEFAULT 15")
+                db.execSQL("ALTER TABLE automation_rules ADD COLUMN inching_seconds INTEGER NOT NULL DEFAULT 60")
+                db.execSQL("ALTER TABLE automation_rules ADD COLUMN condition_logic TEXT NOT NULL DEFAULT 'ALL_AND'")
+                db.execSQL("ALTER TABLE automation_rules ADD COLUMN conditions_json TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE automation_rules ADD COLUMN trigger_device_id TEXT")
+                db.execSQL("ALTER TABLE automation_rules ADD COLUMN trigger_metric TEXT")
+                db.execSQL("ALTER TABLE automation_rules ADD COLUMN trigger_threshold REAL")
+            }
+        }
+
         @Volatile
         private var instance: RemotePlusDatabase? = null
 
@@ -148,7 +166,7 @@ abstract class RemotePlusDatabase : RoomDatabase() {
                     context.applicationContext,
                     RemotePlusDatabase::class.java,
                     "remoteplus.db",
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .addCallback(
                         object : Callback() {
                             override fun onCreate(db: SupportSQLiteDatabase) {

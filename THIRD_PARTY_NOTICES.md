@@ -20,6 +20,9 @@ This document lists open-source dependencies, protocol references, bundled IR pr
 ### Local AI Runtime (Apache-2.0)
 - `com.google.ai.edge.litertlm:litertlm-android` (`0.13.1`) — `Apache-2.0`
 
+### Offline QR Barcode Decoder (Apache-2.0)
+- `com.google.zxing:core` (`3.5.3`) — `Apache-2.0`
+
 ### Rust Native Workspace
 - `jni-sys` (`0.3.1`, locked in `native/Cargo.lock`) — `MIT OR Apache-2.0`
 

@@ -76,6 +76,7 @@ import com.remoteplus.core.model.IrCapabilities
 import com.remoteplus.core.model.IrCapabilityFailure
 import com.remoteplus.core.model.PairedDevice
 import com.remoteplus.core.model.SmartDevice
+import com.remoteplus.core.model.SmartDeviceState
 import com.remoteplus.core.nativebridge.NativeBridgeStatus
 
 @Composable
@@ -88,6 +89,10 @@ fun DevicesHomeRoute(
     onOpenGroup: (Long) -> Unit = {},
     onOpenEnergy: () -> Unit = {},
     onOpenSmart: () -> Unit = {},
+    onCreateAutomation: () -> Unit = {},
+    onCreateTapToRun: () -> Unit = {},
+    onScanQrCode: () -> Unit = {},
+    onOpenAssistant: () -> Unit = {},
     onRequestAuth: (reason: String, onVerified: () -> Unit) -> Unit = { _, cb -> cb() },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -98,11 +103,13 @@ fun DevicesHomeRoute(
         onOpenRemote = onOpenRemote,
         onSearchQueryChange = viewModel::onSearchQueryChange,
         onSelectRoom = viewModel::onSelectRoom,
+        onSelectHomeTab = viewModel::selectHomeTab,
         onClearFilters = viewModel::clearFilters,
         onRequestDelete = viewModel::requestDelete,
         onCancelDelete = viewModel::cancelDelete,
         onConfirmDelete = viewModel::confirmDelete,
         onToggleFavorite = viewModel::toggleFavorite,
+        onToggleIotFavorite = viewModel::toggleIotFavorite,
         onRequestRename = viewModel::requestRename,
         onRenameNameChange = viewModel::onRenameNameChange,
         onRenameRoomChange = viewModel::onRenameRoomChange,
@@ -114,6 +121,11 @@ fun DevicesHomeRoute(
         onOpenGroup = onOpenGroup,
         onOpenEnergy = onOpenEnergy,
         onOpenSmart = onOpenSmart,
+        onCreateAutomation = onCreateAutomation,
+        onCreateTapToRun = onCreateTapToRun,
+        onScanQrCode = onScanQrCode,
+        onOpenAssistant = onOpenAssistant,
+        onUpdateDashboardCards = viewModel::updateDashboardCards,
         onSelectHome = viewModel::selectHome,
         onCreateHome = viewModel::createHome,
         onCreateRoomGroup = viewModel::createRoomGroup,
@@ -124,6 +136,15 @@ fun DevicesHomeRoute(
                 }
             } else {
                 viewModel.quickToggleIot(dev, authenticatedUnlock = false)
+            }
+        },
+        onConfirmHighRiskToggleIot = { dev ->
+            if (dev.appChildLock) {
+                onRequestAuth("Authenticate to switch High-Risk '${dev.name}'") {
+                    viewModel.quickToggleIot(dev, authenticatedUnlock = true)
+                }
+            } else {
+                viewModel.quickToggleIot(dev, authenticatedUnlock = true)
             }
         },
         onRequestDeleteIot = viewModel::requestDeleteIot,
@@ -147,6 +168,8 @@ fun DevicesHomeScreen(
     onCancelDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
     onToggleFavorite: (PairedDevice) -> Unit = {},
+    onToggleIotFavorite: (SmartDevice) -> Unit = {},
+    onSelectHomeTab: (HomeTab) -> Unit = {},
     onRequestRename: (PairedDevice) -> Unit = {},
     onRenameNameChange: (String) -> Unit = {},
     onRenameRoomChange: (String) -> Unit = {},
@@ -158,10 +181,16 @@ fun DevicesHomeScreen(
     onOpenGroup: (Long) -> Unit = {},
     onOpenEnergy: () -> Unit = {},
     onOpenSmart: () -> Unit = {},
+    onCreateAutomation: () -> Unit = {},
+    onCreateTapToRun: () -> Unit = {},
+    onScanQrCode: () -> Unit = {},
+    onOpenAssistant: () -> Unit = {},
+    onUpdateDashboardCards: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onSelectHome: (Long) -> Unit = {},
     onCreateHome: (String) -> Unit = {},
     onCreateRoomGroup: (String, String, List<String>) -> Unit = { _, _, _ -> },
     onQuickToggleIot: (SmartDevice) -> Unit = {},
+    onConfirmHighRiskToggleIot: (SmartDevice) -> Unit = {},
     onRequestDeleteIot: (SmartDevice) -> Unit = {},
     onCancelDeleteIot: () -> Unit = {},
     onConfirmDeleteIot: () -> Unit = {},
@@ -174,6 +203,9 @@ fun DevicesHomeScreen(
 
     var showHomeDialog by remember { mutableStateOf(false) }
     var showGroupDialog by remember { mutableStateOf(false) }
+    var showAddMenu by remember { mutableStateOf(false) }
+    var showAddCardDialog by remember { mutableStateOf(false) }
+    var pendingHighRiskToggle by remember { mutableStateOf<SmartDevice?>(null) }
 
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
         BoxWithConstraints(
@@ -210,11 +242,68 @@ fun DevicesHomeScreen(
                             modifier = Modifier.semantics { heading() },
                         )
                     }
-                    OutlinedButton(
-                        onClick = onAddDevice,
-                        modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                    ) {
-                        Text("+ Add")
+                    Box {
+                        OutlinedButton(
+                            onClick = { showAddMenu = true },
+                            modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                        ) {
+                            Text("+ Add")
+                        }
+                        DropdownMenu(
+                            expanded = showAddMenu,
+                            onDismissRequest = { showAddMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Add Device") },
+                                onClick = {
+                                    showAddMenu = false
+                                    onAddDevice()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Create Automation") },
+                                onClick = {
+                                    showAddMenu = false
+                                    onCreateAutomation()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Create Tap-to-Run") },
+                                onClick = {
+                                    showAddMenu = false
+                                    onCreateTapToRun()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Add Card") },
+                                onClick = {
+                                    showAddMenu = false
+                                    showAddCardDialog = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Scan QR Code") },
+                                onClick = {
+                                    showAddMenu = false
+                                    onScanQrCode()
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // Home View Tabs (Favorites / All / Unassigned)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                ) {
+                    HomeTab.entries.forEach { tab ->
+                        FilterChip(
+                            selected = state.selectedHomeTab == tab,
+                            onClick = { onSelectHomeTab(tab) },
+                            label = { Text(tab.labelEn) },
+                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                        )
                     }
                 }
 
@@ -232,40 +321,126 @@ fun DevicesHomeScreen(
                     }
                 }
 
-                // Compact Energy Dashboard card
+                if (state.showEnergyCard) {
+                    // Compact Energy Dashboard card
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenEnergy() },
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.primaryContainer,
+                        border = BorderStroke(1.dp, colors.outline),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(Layout.space16),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
+                                Text("Today's energy", style = typography.labelMedium, color = colors.onPrimaryContainer)
+                                Text(
+                                    text = "${"%.2f".format(state.todayEnergyKwh)} kWh",
+                                    style = typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.onPrimaryContainer,
+                                )
+                                Text(
+                                    text = "Current load: ${"%.1f".format(state.currentLoadWatts)} W · Energy dashboard >",
+                                    style = typography.bodySmall,
+                                    color = colors.onPrimaryContainer.copy(alpha = 0.85f),
+                                )
+                            }
+                            EnergyHomeSketch(modifier = Modifier.size(56.dp))
+                        }
+                    }
+                }
+
+                if (state.showIndoorEnvCard) {
+                    val hasLocalSensor = state.indoorTempC != null || state.indoorHumidityPct != null
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { if (!hasLocalSensor) onAddDevice() },
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.surfaceVariant,
+                        border = BorderStroke(1.dp, colors.outline),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(Layout.space16),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
+                                Text("Indoor Environment", style = typography.labelMedium, color = colors.onSurfaceVariant)
+                                if (hasLocalSensor) {
+                                    val metrics = buildList {
+                                        state.indoorTempC?.let { add("${"%.1f".format(it)} °C") }
+                                        state.indoorHumidityPct?.let { add("${"%.0f".format(it)}% RH") }
+                                    }.joinToString(" · ")
+                                    Text(
+                                        text = metrics,
+                                        style = typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = "${state.indoorSensorName ?: "Local Sensor"} · Offline telemetry",
+                                        style = typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                } else {
+                                    Text(
+                                        text = "No local sensor paired",
+                                        style = typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = "Pair a local temperature/humidity sensor to view live indoor readings.",
+                                        style = typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = { showAddCardDialog = true },
+                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                            ) {
+                                Text("Cards")
+                            }
+                        }
+                    }
+                }
+
+                // Quick Local AI Assistant shortcut bar (Tuya-style bottom/inline entry without external cloud)
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenEnergy() },
+                        .defaultMinSize(minHeight = Layout.minTouch)
+                        .clickable { onOpenAssistant() },
                     shape = MaterialTheme.shapes.large,
-                    color = colors.primaryContainer,
+                    color = colors.surface,
                     border = BorderStroke(1.dp, colors.outline),
                 ) {
                     Row(
-                        modifier = Modifier.padding(Layout.space16),
+                        modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
-                            Text("Today's energy", style = typography.labelMedium, color = colors.onPrimaryContainer)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Ask Local AI", style = typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.primary)
                             Text(
-                                text = "${"%.2f".format(state.todayEnergyKwh)} kWh",
-                                style = typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.onPrimaryContainer,
-                            )
-                            Text(
-                                text = "Current load: ${"%.1f".format(state.currentLoadWatts)} W · Energy dashboard >",
+                                text = "Turn on living room lamps, check pump power, or toggle scenes offline",
                                 style = typography.bodySmall,
-                                color = colors.onPrimaryContainer.copy(alpha = 0.85f),
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        EnergyHomeSketch(modifier = Modifier.size(56.dp))
+                        Text("Ask >", style = typography.labelLarge, fontWeight = FontWeight.Bold, color = colors.primary)
                     }
                 }
 
                 // Quick Scenes & Room Groups strip
-                if (state.quickScenes.isNotEmpty() || state.deviceGroups.isNotEmpty() || state.allIotDevices.isNotEmpty() || state.allDevices.isNotEmpty()) {
+                if (state.showQuickScenesCard && (state.quickScenes.isNotEmpty() || state.deviceGroups.isNotEmpty() || state.allIotDevices.isNotEmpty() || state.allDevices.isNotEmpty())) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -318,6 +493,13 @@ fun DevicesHomeScreen(
                         style = typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
+                    if (state.filteredIotDevices.isEmpty()) {
+                        Text(
+                            text = "No smart devices in ${state.selectedHomeTab.labelEn}.",
+                            style = typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                    }
                     state.filteredIotDevices.chunked(2).forEach { rowDevs ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -326,6 +508,8 @@ fun DevicesHomeScreen(
                             rowDevs.forEach { dev ->
                                 val st = state.iotStates[dev.id]
                                 val isOn = st?.powerOn == true
+                                val statusBadge = resolveIotStatusBadge(st)
+                                val isHighRisk = dev.isHighRiskLoad || dev.category == DeviceCategory.SMART_PUMP
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
@@ -349,26 +533,66 @@ fun DevicesHomeScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Text(
-                                                text = dev.name,
-                                                style = typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.weight(1f),
+                                            CategorySketch(
+                                                category = dev.category,
+                                                modifier = Modifier.size(28.dp),
                                             )
-                                            TextButton(
-                                                onClick = { onQuickToggleIot(dev) },
-                                                modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
-                                            ) {
-                                                Text(if (isOn) "ON" else "OFF", fontWeight = FontWeight.Bold)
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                IconButton(
+                                                    onClick = { onToggleIotFavorite(dev) },
+                                                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (dev.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                                                        contentDescription = "Favorite ${dev.name}",
+                                                        tint = if (dev.isFavorite) Color(0xFFD99A1E) else colors.onSurfaceVariant,
+                                                    )
+                                                }
+                                                TextButton(
+                                                    onClick = {
+                                                        if (isHighRisk && !isOn) {
+                                                            pendingHighRiskToggle = dev
+                                                        } else {
+                                                            onQuickToggleIot(dev)
+                                                        }
+                                                    },
+                                                    modifier = Modifier.defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch),
+                                                ) {
+                                                    Text(if (isOn) "ON" else "OFF", fontWeight = FontWeight.Bold)
+                                                }
                                             }
                                         }
+                                        Text(
+                                            text = dev.name,
+                                            style = typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                         val detailLine = buildString {
-                                            append(dev.room)
+                                            append(dev.room.ifBlank { "Unassigned" })
+                                            append(" · ")
+                                            append(statusBadge)
                                             st?.activePowerW?.let { append(" · ${"%.1f".format(it)} W") }
                                             st?.brightnessPct?.let { append(" · $it%") }
-                                            if (st == null || !st.online) append(" · Offline")
                                         }
-                                        Text(detailLine, style = typography.bodySmall, color = colors.onSurfaceVariant)
+                                        Text(
+                                            text = detailLine,
+                                            style = typography.bodySmall,
+                                            color = if (statusBadge == "Online") colors.primary else colors.onSurfaceVariant,
+                                        )
+                                        val flagsLine = buildList {
+                                            if (isHighRisk) add("High-Risk")
+                                            if (dev.appChildLock || dev.physicalChildLock) add("Child Lock")
+                                            if ((st?.faultCode ?: 0) != 0) add("Fault #${st?.faultCode}")
+                                        }.joinToString(" · ")
+                                        if (flagsLine.isNotEmpty()) {
+                                            Text(
+                                                text = flagsLine,
+                                                style = typography.labelSmall,
+                                                color = if ((st?.faultCode ?: 0) != 0) colors.error else colors.tertiary,
+                                            )
+                                        }
                                         TextButton(
                                             onClick = { onRequestDeleteIot(dev) },
                                             modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
@@ -629,6 +853,88 @@ fun DevicesHomeScreen(
             },
         )
     }
+
+    if (showAddCardDialog) {
+        var draftEnergy by remember(state.showEnergyCard) { mutableStateOf(state.showEnergyCard) }
+        var draftIndoor by remember(state.showIndoorEnvCard) { mutableStateOf(state.showIndoorEnvCard) }
+        var draftScenes by remember(state.showQuickScenesCard) { mutableStateOf(state.showQuickScenesCard) }
+        AlertDialog(
+            onDismissRequest = { showAddCardDialog = false },
+            title = { Text("Customize Dashboard Cards") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Layout.space8)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = draftEnergy, onCheckedChange = { draftEnergy = it })
+                        Text("Today's Energy Summary")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = draftIndoor, onCheckedChange = { draftIndoor = it })
+                        Text("Indoor Environment (Local Sensor)")
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = draftScenes, onCheckedChange = { draftScenes = it })
+                        Text("Groups & Quick Scenes")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onUpdateDashboardCards(draftEnergy, draftIndoor, draftScenes)
+                        showAddCardDialog = false
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showAddCardDialog = false },
+                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    pendingHighRiskToggle?.let { pumpDev ->
+        AlertDialog(
+            onDismissRequest = { pendingHighRiskToggle = null },
+            title = { Text("High-Risk Load Warning") },
+            text = {
+                Text("'${pumpDev.name}' is marked as a high-risk load / water pump. Confirm that the connected equipment is safe to energize before switching ON.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val target = pumpDev
+                        pendingHighRiskToggle = null
+                        onConfirmHighRiskToggleIot(target)
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                ) {
+                    Text("Confirm Turn ON", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingHighRiskToggle = null },
+                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+private fun resolveIotStatusBadge(state: SmartDeviceState?): String = when {
+    state?.connecting == true -> "Connecting..."
+    state?.online == true -> "Online"
+    state != null && !state.lastError.isNullOrBlank() -> "Unavailable"
+    else -> "Offline"
 }
 
 @Composable

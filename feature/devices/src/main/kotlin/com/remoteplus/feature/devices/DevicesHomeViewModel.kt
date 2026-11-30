@@ -45,6 +45,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 private val infraredChecks = Dispatchers.IO.limitedParallelism(1)
 private val nativeChecks = Dispatchers.IO.limitedParallelism(1)
 
+enum class HomeTab(val labelEn: String) {
+    FAVORITES("Favorites"),
+    ALL("All"),
+    UNASSIGNED("Unassigned"),
+}
+
 sealed interface HardwareStatusState {
     data object Checking : HardwareStatusState
 
@@ -80,11 +86,19 @@ data class DevicesHomeUiState(
     val currentLoadWatts: Double = 0.0,
     val smartBanner: String? = null,
     val pendingDeleteIot: SmartDevice? = null,
+    val selectedHomeTab: HomeTab = HomeTab.ALL,
+    val showEnergyCard: Boolean = true,
+    val showIndoorEnvCard: Boolean = true,
+    val showQuickScenesCard: Boolean = true,
+    val indoorTempC: Double? = null,
+    val indoorHumidityPct: Double? = null,
+    val indoorSensorName: String? = null,
 )
 
 private data class HomeFilterState(
     val searchQuery: String = "",
     val selectedRoom: String? = null,
+    val selectedTab: HomeTab = HomeTab.ALL,
     val pendingDelete: PairedDevice? = null,
     val isDeleting: Boolean = false,
     val deleteFailed: Boolean = false,
@@ -148,22 +162,45 @@ class DevicesHomeViewModel(
         val effectiveRoom = filter.selectedRoom?.takeIf { it in rooms }
         val query = filter.searchQuery.trim()
         val filtered = devices.filter { device ->
+            val matchesTab = when (filter.selectedTab) {
+                HomeTab.ALL -> true
+                HomeTab.FAVORITES -> device.isFavorite
+                HomeTab.UNASSIGNED -> device.room.isBlank() || device.room.equals("Unassigned", ignoreCase = true)
+            }
             val matchesRoom = effectiveRoom == null || device.room == effectiveRoom
             val matchesQuery = query.isEmpty() ||
                 device.name.contains(query, ignoreCase = true) ||
                 device.brand.contains(query, ignoreCase = true) ||
                 device.model.contains(query, ignoreCase = true) ||
                 device.room.contains(query, ignoreCase = true)
-            matchesRoom && matchesQuery
+            matchesTab && matchesRoom && matchesQuery
         }
         val filteredIot = homeIot.filter { dev ->
+            val matchesTab = when (filter.selectedTab) {
+                HomeTab.ALL -> true
+                HomeTab.FAVORITES -> dev.isFavorite
+                HomeTab.UNASSIGNED -> dev.room.isBlank() || dev.room.equals("Unassigned", ignoreCase = true)
+            }
             val matchesRoom = effectiveRoom == null || dev.room == effectiveRoom
             val matchesQuery = query.isEmpty() ||
                 dev.name.contains(query, ignoreCase = true) ||
                 dev.brand.contains(query, ignoreCase = true) ||
                 dev.room.contains(query, ignoreCase = true)
-            matchesRoom && matchesQuery
+            matchesTab && matchesRoom && matchesQuery
         }
+
+        val stateById = smart.iotStates.associateBy { it.deviceId }
+        val sensorCandidate = homeIot
+            .mapNotNull { dev ->
+                stateById[dev.id]?.let { st ->
+                    if (st.temperatureC != null || st.humidityPct != null) dev to st else null
+                }
+            }
+            .sortedWith(
+                compareByDescending<Pair<SmartDevice, SmartDeviceState>> { it.second.online }
+                    .thenByDescending { it.second.lastSeenEpochMs },
+            )
+            .firstOrNull()
 
         val summary = if (energyEngine != null && homeIot.isNotEmpty()) {
             energyEngine.computeHomeSummary(homeIot, EnergyPeriod.DAY, prefs.tariffIdrPerKwh, ZoneId.systemDefault())
@@ -188,13 +225,20 @@ class DevicesHomeViewModel(
             activeHome = activeHome,
             allIotDevices = homeIot,
             filteredIotDevices = filteredIot,
-            iotStates = smart.iotStates.associateBy { it.deviceId },
+            iotStates = stateById,
             deviceGroups = smart.groups.filter { it.homeId == activeHome.id },
             quickScenes = smart.scenes.filter { it.homeId == activeHome.id },
             todayEnergyKwh = summary?.totalKwh ?: 0.0,
             currentLoadWatts = summary?.currentLoadWatts ?: 0.0,
             smartBanner = filter.smartBanner,
             pendingDeleteIot = filter.pendingDeleteIot,
+            selectedHomeTab = filter.selectedTab,
+            showEnergyCard = prefs.showEnergyCard,
+            showIndoorEnvCard = prefs.showIndoorEnvCard,
+            showQuickScenesCard = prefs.showQuickScenesCard,
+            indoorTempC = sensorCandidate?.second?.temperatureC,
+            indoorHumidityPct = sensorCandidate?.second?.humidityPct,
+            indoorSensorName = sensorCandidate?.first?.name,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -323,6 +367,37 @@ class DevicesHomeViewModel(
 
     fun dismissSmartBanner() {
         filterFlow.update { it.copy(smartBanner = null) }
+    }
+
+    fun selectHomeTab(tab: HomeTab) {
+        filterFlow.update {
+            it.copy(
+                selectedTab = tab,
+                selectedRoom = if (tab != HomeTab.ALL) null else it.selectedRoom,
+                deleteFailed = false,
+            )
+        }
+    }
+
+    fun updateDashboardCards(
+        showEnergyCard: Boolean,
+        showIndoorEnvCard: Boolean,
+        showQuickScenesCard: Boolean,
+    ) {
+        viewModelScope.launch {
+            preferencesRepo?.setDashboardCards(
+                showEnergyCard = showEnergyCard,
+                showIndoorEnvCard = showIndoorEnvCard,
+                showQuickScenesCard = showQuickScenesCard,
+            )
+        }
+    }
+
+    fun toggleIotFavorite(device: SmartDevice) {
+        val repo = smartRepo ?: return
+        viewModelScope.launch {
+            repo.saveIotDevice(device.copy(isFavorite = !device.isFavorite))
+        }
     }
 
     fun onSearchQueryChange(query: String) {

@@ -46,6 +46,7 @@ fun SmartHubRoute(
     onEditAutomation: (Long) -> Unit,
     onCreateScene: () -> Unit,
     onEditScene: (Long) -> Unit,
+    onApplyTemplate: (String) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     SmartHubScreen(
@@ -60,6 +61,7 @@ fun SmartHubRoute(
         onEditAutomation = onEditAutomation,
         onCreateScene = onCreateScene,
         onEditScene = onEditScene,
+        onApplyTemplate = onApplyTemplate,
     )
 }
 
@@ -76,6 +78,7 @@ fun SmartHubScreen(
     onEditAutomation: (Long) -> Unit,
     onCreateScene: () -> Unit,
     onEditScene: (Long) -> Unit,
+    onApplyTemplate: (String) -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -225,6 +228,46 @@ fun SmartHubScreen(
                                         Text("Del", color = colors.error)
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                // Recommended Local Templates
+                Text(
+                    text = "Recommended Local Templates",
+                    style = typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                val templates = listOf(
+                    Triple("evening_lights", "Evening Living Room Lights", "Daily 18:00 · Turn ON room bulbs or group"),
+                    Triple("sunset_porch", "Sunset Porch / Room Lamp", "Astronomical Sunset · Local offline solar calc"),
+                    Triple("charger_cutoff", "Overcharge Cutoff Protection", "< 3W for 40m · Auto turn OFF charger plug"),
+                    Triple("pump_safety", "Safe Water Pump Timer", "Inching 15m auto-OFF · Prevents dry run"),
+                )
+                templates.forEach { (key, title, subtitle) ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onApplyTemplate(key) },
+                        shape = MaterialTheme.shapes.medium,
+                        color = colors.secondaryContainer,
+                        border = BorderStroke(1.dp, colors.outline),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(Layout.space12),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(title, style = typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(subtitle, style = typography.bodySmall, color = colors.onSecondaryContainer.copy(alpha = 0.85f))
+                            }
+                            TextButton(
+                                onClick = { onApplyTemplate(key) },
+                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                            ) {
+                                Text("Use")
                             }
                         }
                     }

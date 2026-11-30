@@ -5,6 +5,7 @@ import com.remoteplus.core.model.EnergyBucket
 import com.remoteplus.core.model.EnergyDashboardSummary
 import com.remoteplus.core.model.EnergyPeriod
 import com.remoteplus.core.model.EnergySample
+import com.remoteplus.core.model.OperationStats
 import com.remoteplus.core.model.RemoteTimeouts
 import com.remoteplus.core.model.SmartDevice
 import java.time.Instant
@@ -44,6 +45,7 @@ class EnergyEngine(
         period: EnergyPeriod,
         tariffIdrPerKwh: Double,
         zoneId: ZoneId = ZoneId.systemDefault(),
+        periodOffset: Int = 0,
     ): EnergyDashboardSummary {
         val samples = smartRepo.listEnergySamples(deviceId)
         val state = smartRepo.getIotDeviceState(deviceId)
@@ -54,6 +56,7 @@ class EnergyEngine(
             tariffIdrPerKwh = tariffIdrPerKwh,
             currentLoadWatts = livePower,
             zoneId = zoneId,
+            periodOffset = periodOffset,
         )
     }
 
@@ -62,6 +65,7 @@ class EnergyEngine(
         period: EnergyPeriod,
         tariffIdrPerKwh: Double,
         zoneId: ZoneId = ZoneId.systemDefault(),
+        periodOffset: Int = 0,
     ): EnergyDashboardSummary {
         val hasParentMeter = devices.any { !it.isSubmeter }
         val metered = devices.filter { if (hasParentMeter) !it.isSubmeter else true }
@@ -84,7 +88,7 @@ class EnergyEngine(
                 currentLoad += (st.activePowerW ?: 0.0)
             }
             val devSamples = smartRepo.listEnergySamples(dev.id)
-            val devSummary = summarizeSamples(devSamples, period, tariffIdrPerKwh, 0.0, zoneId)
+            val devSummary = summarizeSamples(devSamples, period, tariffIdrPerKwh, 0.0, zoneId, periodOffset = periodOffset)
             totalKwh += devSummary.totalKwh
             peakW = max(peakW, devSummary.peakWatts)
             totalActiveSec += (devSummary.activeHours * 3600.0).toLong()
@@ -124,6 +128,7 @@ class EnergyEngine(
         currentLoadWatts: Double,
         zoneId: ZoneId = ZoneId.systemDefault(),
         nowEpochMs: Long = clockMs(),
+        periodOffset: Int = 0,
     ): EnergyDashboardSummary {
         if (samples.isEmpty()) {
             return EnergyDashboardSummary(
@@ -140,7 +145,7 @@ class EnergyEngine(
         val nowZdt = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId)
         val filtered = samples
             .sortedBy { it.timestampEpochMs }
-            .filter { isInPeriodWindow(Instant.ofEpochMilli(it.timestampEpochMs).atZone(zoneId), nowZdt, period) }
+            .filter { isInPeriodWindow(Instant.ofEpochMilli(it.timestampEpochMs).atZone(zoneId), nowZdt, period, periodOffset) }
 
         if (filtered.isEmpty()) {
             return EnergyDashboardSummary(0.0, 0.0, currentLoadWatts, 0.0, 0.0, isEstimated = false, incompleteCoverage = false, buckets = emptyList())
@@ -324,13 +329,103 @@ class EnergyEngine(
         )
     }
 
-    private fun isInPeriodWindow(sampleZdt: ZonedDateTime, nowZdt: ZonedDateTime, period: EnergyPeriod): Boolean =
-        when (period) {
-            EnergyPeriod.DAY -> sampleZdt.toLocalDate() == nowZdt.toLocalDate()
-            EnergyPeriod.WEEK -> !sampleZdt.toLocalDate().isBefore(nowZdt.toLocalDate().minusDays(6))
-            EnergyPeriod.MONTH -> sampleZdt.year == nowZdt.year && sampleZdt.monthValue == nowZdt.monthValue
-            EnergyPeriod.YEAR -> sampleZdt.year == nowZdt.year
+    fun formatPeriodLabel(
+        period: EnergyPeriod,
+        periodOffset: Int = 0,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        nowEpochMs: Long = clockMs(),
+    ): String {
+        val nowZdt = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId)
+        val offset = periodOffset.coerceAtMost(0)
+        return when (period) {
+            EnergyPeriod.DAY -> nowZdt.plusDays(offset.toLong()).toLocalDate().toString()
+            EnergyPeriod.WEEK -> {
+                val endDate = nowZdt.toLocalDate().plusWeeks(offset.toLong())
+                val startDate = endDate.minusDays(6)
+                "%02d/%02d – %02d/%02d".format(startDate.monthValue, startDate.dayOfMonth, endDate.monthValue, endDate.dayOfMonth)
+            }
+            EnergyPeriod.MONTH -> {
+                val target = nowZdt.plusMonths(offset.toLong())
+                "${target.month.name.take(3)} ${target.year}"
+            }
+            EnergyPeriod.YEAR -> nowZdt.plusYears(offset.toLong()).year.toString()
         }
+    }
+
+    suspend fun computeOperationStats(
+        deviceId: Long,
+        windowHours: Int = 24,
+        nowEpochMs: Long = clockMs(),
+    ): OperationStats {
+        val cutoffMs = nowEpochMs - windowHours.coerceAtLeast(1) * 3_600_000L
+        val samples = smartRepo.listEnergySamples(deviceId)
+            .filter { it.timestampEpochMs >= cutoffMs }
+            .sortedBy { it.timestampEpochMs }
+        val state = smartRepo.getIotDeviceState(deviceId)
+        val wattsSeries = samples.mapNotNull { s -> s.powerW?.let { s.timestampEpochMs to it } }
+        val minW = wattsSeries.minOfOrNull { it.second } ?: 0.0
+        val maxW = wattsSeries.maxOfOrNull { it.second } ?: 0.0
+        val avgW = if (wattsSeries.isNotEmpty()) wattsSeries.sumOf { it.second } / wattsSeries.size else 0.0
+
+        var activeSec = 0L
+        for (i in 0 until wattsSeries.size - 1) {
+            val (t1, w1) = wattsSeries[i]
+            val (t2, w2) = wattsSeries[i + 1]
+            val dt = ((t2 - t1) / 1000L).coerceAtLeast(0L)
+            if (dt <= RemoteTimeouts.ENERGY_MAX_GAP_SEC && (w1 > 1.0 || w2 > 1.0)) {
+                activeSec += dt
+            }
+        }
+        val pf = state?.powerFactor ?: run {
+            val w = state?.activePowerW
+            val v = state?.voltageV
+            val ma = state?.currentMa
+            if (w != null && v != null && ma != null && v > 0.0 && ma > 0.0) {
+                (w / (v * (ma / 1000.0))).coerceIn(0.0, 1.0)
+            } else {
+                null
+            }
+        }
+        val step = (wattsSeries.size / 48).coerceAtLeast(1)
+        val trend = wattsSeries.filterIndexed { index, _ -> index % step == 0 || index == wattsSeries.lastIndex }
+        return OperationStats(
+            minWatts = minW,
+            maxWatts = maxW,
+            avgWatts = avgW,
+            activeDurationMinutes = activeSec / 60L,
+            sampleCount = samples.size,
+            faultCode = state?.faultCode ?: 0,
+            powerFactor = pf,
+            trendPoints = trend,
+        )
+    }
+
+    suspend fun clearLocalEnergyAndVerify(deviceId: Long): Int {
+        smartRepo.clearEnergyForDevice(deviceId)
+        return smartRepo.countEnergySamples(deviceId)
+    }
+
+    private fun isInPeriodWindow(
+        sampleZdt: ZonedDateTime,
+        nowZdt: ZonedDateTime,
+        period: EnergyPeriod,
+        periodOffset: Int,
+    ): Boolean {
+        val offset = periodOffset.coerceAtMost(0)
+        return when (period) {
+            EnergyPeriod.DAY -> sampleZdt.toLocalDate() == nowZdt.toLocalDate().plusDays(offset.toLong())
+            EnergyPeriod.WEEK -> {
+                val endDay = nowZdt.toLocalDate().plusWeeks(offset.toLong())
+                val startDay = endDay.minusDays(6)
+                !sampleZdt.toLocalDate().isBefore(startDay) && !sampleZdt.toLocalDate().isAfter(endDay)
+            }
+            EnergyPeriod.MONTH -> {
+                val target = nowZdt.plusMonths(offset.toLong())
+                sampleZdt.year == target.year && sampleZdt.monthValue == target.monthValue
+            }
+            EnergyPeriod.YEAR -> sampleZdt.year == nowZdt.plusYears(offset.toLong()).year
+        }
+    }
 
     private fun bucketKeyAndLabel(zdt: ZonedDateTime, period: EnergyPeriod): Pair<String, String> =
         when (period) {

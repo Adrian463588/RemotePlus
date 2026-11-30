@@ -57,6 +57,7 @@ import com.remoteplus.feature.automation.AutomationEditorViewModel
 import com.remoteplus.feature.automation.SceneEditorRoute
 import com.remoteplus.feature.automation.SmartHubRoute
 import com.remoteplus.feature.automation.SmartHubViewModel
+import com.remoteplus.feature.devices.AddDeviceMode
 import com.remoteplus.feature.devices.AddDeviceRoute
 import com.remoteplus.feature.devices.AddDeviceViewModel
 import com.remoteplus.feature.devices.DevicesHomeRoute
@@ -88,25 +89,28 @@ private object RemoteRoutes {
     const val ASSISTANT = "assistant"
     const val SETTINGS = "settings"
 
-    const val ADD = "add"
+    const val ADD = "add?mode={mode}"
     const val IR_LAB = "ir_lab"
     const val PAIR = "pair/{profileId}"
     const val REMOTE = "remote/{deviceId}"
     const val IOT_PLUG = "iot_plug/{deviceId}"
     const val IOT_BULB = "iot_bulb/{deviceId}"
     const val GROUP = "group/{groupId}"
-    const val AUTOMATION_EDIT = "automation_edit?id={id}&target={target}"
+    const val AUTOMATION_EDIT = "automation_edit?id={id}&target={target}&template={template}"
     const val SCENE_EDIT = "scene_edit?id={id}"
 
+    fun add(mode: String? = null): String =
+        if (mode.isNullOrBlank()) "add" else "add?mode=${Uri.encode(mode)}"
     fun pair(profileId: String) = "pair/${Uri.encode(profileId)}"
     fun remote(deviceId: Long) = "remote/$deviceId"
     fun iotPlug(deviceId: Long) = "iot_plug/$deviceId"
     fun iotBulb(deviceId: Long) = "iot_bulb/$deviceId"
     fun group(groupId: Long) = "group/$groupId"
-    fun automationEdit(id: Long? = null, target: String? = null): String {
+    fun automationEdit(id: Long? = null, target: String? = null, template: String? = null): String {
         val idPart = id?.toString() ?: ""
         val targetPart = target?.let { Uri.encode(it) } ?: ""
-        return "automation_edit?id=$idPart&target=$targetPart"
+        val templatePart = template?.let { Uri.encode(it) } ?: ""
+        return "automation_edit?id=$idPart&target=$targetPart&template=$templatePart"
     }
 
     fun sceneEdit(id: Long? = null): String = "scene_edit?id=${id?.toString() ?: ""}"
@@ -256,13 +260,17 @@ internal fun RemotePlusNavHost(
                     )
                     DevicesHomeRoute(
                         viewModel = viewModel,
-                        onAddDevice = { navController.navigate(RemoteRoutes.ADD) },
+                        onAddDevice = { navController.navigate(RemoteRoutes.add()) },
                         onOpenRemote = { deviceId -> navController.navigate(RemoteRoutes.remote(deviceId)) },
                         onOpenSmartPlug = { deviceId -> navController.navigate(RemoteRoutes.iotPlug(deviceId)) },
                         onOpenSmartBulb = { deviceId -> navController.navigate(RemoteRoutes.iotBulb(deviceId)) },
                         onOpenGroup = { groupId -> navController.navigate(RemoteRoutes.group(groupId)) },
                         onOpenEnergy = { navController.navigate(RemoteRoutes.ENERGY) { launchSingleTop = true } },
                         onOpenSmart = { navController.navigate(RemoteRoutes.SMART) { launchSingleTop = true } },
+                        onCreateAutomation = { navController.navigate(RemoteRoutes.automationEdit()) },
+                        onCreateTapToRun = { navController.navigate(RemoteRoutes.sceneEdit()) },
+                        onScanQrCode = { navController.navigate(RemoteRoutes.add(AddDeviceMode.SCAN_QR.name)) },
+                        onOpenAssistant = { navController.navigate(RemoteRoutes.ASSISTANT) { launchSingleTop = true } },
                         onRequestAuth = onRequestAuth,
                     )
                 }
@@ -305,6 +313,7 @@ internal fun RemotePlusNavHost(
                         onEditAutomation = { id -> navController.navigate(RemoteRoutes.automationEdit(id = id)) },
                         onCreateScene = { navController.navigate(RemoteRoutes.sceneEdit()) },
                         onEditScene = { id -> navController.navigate(RemoteRoutes.sceneEdit(id = id)) },
+                        onApplyTemplate = { key -> navController.navigate(RemoteRoutes.automationEdit(template = key)) },
                     )
                 }
 
@@ -367,8 +376,16 @@ internal fun RemotePlusNavHost(
                     )
                 }
 
-                composable(RemoteRoutes.ADD) {
+                composable(
+                    route = RemoteRoutes.ADD,
+                    arguments = listOf(
+                        navArgument("mode") { type = NavType.StringType; nullable = true; defaultValue = "" },
+                    ),
+                ) { backStackEntry ->
+                    val modeArg = backStackEntry.arguments?.getString("mode")
+                    val parsedMode = AddDeviceMode.entries.firstOrNull { it.name == modeArg } ?: AddDeviceMode.INFRARED
                     val viewModel: AddDeviceViewModel = viewModel(
+                        key = "add-${modeArg.orEmpty()}",
                         factory = viewModelFactory {
                             initializer {
                                 AddDeviceViewModel(
@@ -378,6 +395,7 @@ internal fun RemotePlusNavHost(
                                     credentialStore = sharedContainer.credentialStore,
                                     lanDiscovery = sharedContainer.lanDiscoveryManager,
                                     universalDispatcher = sharedContainer.universalDispatcher,
+                                    initialMode = parsedMode,
                                 )
                             }
                         },
@@ -563,12 +581,14 @@ internal fun RemotePlusNavHost(
                     arguments = listOf(
                         navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = "" },
                         navArgument("target") { type = NavType.StringType; nullable = true; defaultValue = "" },
+                        navArgument("template") { type = NavType.StringType; nullable = true; defaultValue = "" },
                     ),
                 ) { backStackEntry ->
                     val editId = backStackEntry.arguments?.getString("id")?.toLongOrNull()
                     val target = backStackEntry.arguments?.getString("target")?.takeIf { it.isNotBlank() }
+                    val template = backStackEntry.arguments?.getString("template")?.takeIf { it.isNotBlank() }
                     val vm: AutomationEditorViewModel = viewModel(
-                        key = "auto-edit-$editId-$target",
+                        key = "auto-edit-$editId-$target-$template",
                         factory = viewModelFactory {
                             initializer {
                                 AutomationEditorViewModel(
@@ -578,6 +598,8 @@ internal fun RemotePlusNavHost(
                                     smartRepo = sharedContainer.smartHomeRepository,
                                     deviceRepo = sharedContainer.repository,
                                     scheduler = sharedContainer.automationScheduler,
+                                    templateKey = template,
+                                    automationEngine = sharedContainer.automationEngine,
                                 )
                             }
                         },

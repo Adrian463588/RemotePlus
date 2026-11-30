@@ -229,8 +229,11 @@ class UniversalDeviceDispatcher(
             )
         }
 
-        // High-risk heater/load guard
-        if (device.isHighRiskLoad && command.action == UniversalActionType.POWER_ON && !command.confirmHighRisk) {
+        // High-risk heater / smart pump load guard
+        if ((device.isHighRiskLoad || device.category == DeviceCategory.SMART_PUMP) &&
+            command.action == UniversalActionType.POWER_ON &&
+            !command.confirmHighRisk
+        ) {
             return recordOutcome(
                 device = device,
                 command = command,
@@ -471,8 +474,15 @@ class UniversalDeviceDispatcher(
         UniversalActionType.SET_RELAY_RESTORE -> DeviceCapability.RELAY_RESTORE
         UniversalActionType.SET_LED_MODE -> DeviceCapability.LED_MODE
         UniversalActionType.SET_COUNTDOWN -> DeviceCapability.NATIVE_COUNTDOWN
+        UniversalActionType.SET_INCHING -> DeviceCapability.INCHING
+        UniversalActionType.CLEAR_ENERGY_HARDWARE -> DeviceCapability.ENERGY_CLEAR_HARDWARE
+        UniversalActionType.SET_CURTAIN_POSITION -> DeviceCapability.CURTAIN_POSITION
         UniversalActionType.AC_CONTROL -> DeviceCapability.AC_FULL_STATE
-        UniversalActionType.IR_SIGNAL -> null
+        UniversalActionType.IR_SIGNAL,
+        UniversalActionType.DELAY_SECONDS,
+        UniversalActionType.TRIGGER_SCENE,
+        UniversalActionType.SEND_LOCAL_NOTIFICATION,
+        -> null
     }
 
     private fun isStateMutating(action: UniversalActionType): Boolean = when (action) {
@@ -486,9 +496,16 @@ class UniversalDeviceDispatcher(
         UniversalActionType.SET_RELAY_RESTORE,
         UniversalActionType.SET_LED_MODE,
         UniversalActionType.SET_COUNTDOWN,
+        UniversalActionType.SET_INCHING,
+        UniversalActionType.CLEAR_ENERGY_HARDWARE,
+        UniversalActionType.SET_CURTAIN_POSITION,
         UniversalActionType.AC_CONTROL,
         UniversalActionType.IR_SIGNAL,
         -> true
+        UniversalActionType.DELAY_SECONDS,
+        UniversalActionType.TRIGGER_SCENE,
+        UniversalActionType.SEND_LOCAL_NOTIFICATION,
+        -> false
     }
 
     private fun rememberRequestId(requestId: String): Boolean = synchronized(seenLock) {

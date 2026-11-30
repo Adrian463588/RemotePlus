@@ -1,5 +1,7 @@
 package com.remoteplus.feature.devices
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -24,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +40,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.remoteplus.core.designsystem.CategorySketch
 import com.remoteplus.core.designsystem.ReceiptBanner
@@ -105,6 +113,7 @@ fun AddDeviceRoute(
         onPickDiscovered = viewModel::configureDiscoveredDevice,
         onUpdateManualDraft = viewModel::updateManualDraft,
         onSaveManualSmart = viewModel::saveManualSmartDevice,
+        onApplyQrPayload = viewModel::applyQrPayload,
         onPickImportJson = { jsonPicker.launch(arrayOf("application/json", "text/*")) },
         onDismissBanner = viewModel::dismissBanner,
     )
@@ -127,11 +136,33 @@ fun AddDeviceScreen(
     onPickDiscovered: (DiscoveredLanDevice) -> Unit = {},
     onUpdateManualDraft: ((ManualIoTDraft) -> ManualIoTDraft) -> Unit = {},
     onSaveManualSmart: (Boolean) -> Unit = {},
+    onApplyQrPayload: (String) -> Unit = {},
     onPickImportJson: () -> Unit = {},
     onDismissBanner: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    val context = LocalContext.current
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    var cameraScannerActive by remember { mutableStateOf(false) }
+    var qrCameraError by remember { mutableStateOf<String?>(null) }
+    var qrPayloadDraft by remember { mutableStateOf("") }
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasCameraPermission = granted
+        cameraScannerActive = granted
+        qrCameraError = if (granted) {
+            null
+        } else {
+            "Camera permission denied. Paste local QR JSON or remoteplus://pair?... URI manually below."
+        }
+    }
 
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
         BoxWithConstraints(
@@ -506,6 +537,73 @@ fun AddDeviceScreen(
                         }
                     }
 
+                    AddDeviceMode.SCAN_QR -> {
+                        Text("Offline QR Device Provisioning", style = typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Scan a local provisioning QR (remoteplus://pair?... or local JSON) using ZXing offline, or paste the QR payload directly below. Camera permission is requested strictly when you start scanning.",
+                            style = typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        qrCameraError?.let { err ->
+                            ReceiptBanner(title = "Camera Scanner", detail = err, isPositive = false)
+                        }
+                        if (hasCameraPermission && cameraScannerActive) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(240.dp),
+                                shape = MaterialTheme.shapes.medium,
+                                border = BorderStroke(1.dp, colors.outline),
+                            ) {
+                                OfflineQrCameraView(
+                                    onQrDetected = { raw ->
+                                        cameraScannerActive = false
+                                        qrPayloadDraft = raw
+                                        onApplyQrPayload(raw)
+                                    },
+                                    onError = { msg ->
+                                        cameraScannerActive = false
+                                        qrCameraError = msg
+                                    },
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { cameraScannerActive = false },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
+                            ) {
+                                Text("Pause Camera Scanner")
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    qrCameraError = null
+                                    if (hasCameraPermission) {
+                                        cameraScannerActive = true
+                                    } else {
+                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
+                            ) {
+                                Text(if (hasCameraPermission) "Start Camera QR Scanner" else "Enable Camera Scanner")
+                            }
+                        }
+                        OutlinedTextField(
+                            value = qrPayloadDraft,
+                            onValueChange = { qrPayloadDraft = it },
+                            label = { Text("Paste / Enter QR Payload (remoteplus://pair?... or JSON)") },
+                            minLines = 2,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Button(
+                            onClick = { onApplyQrPayload(qrPayloadDraft) },
+                            enabled = qrPayloadDraft.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = Layout.minTouch),
+                        ) {
+                            Text("Parse QR Payload")
+                        }
+                    }
+
                     AddDeviceMode.MANUAL_IOT -> {
                         val d = state.manualDraft
                         Text("Manual Smart Device Setup", style = typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -527,23 +625,30 @@ fun AddDeviceScreen(
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.space8), verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
                             listOf(
                                 DeviceCategory.SMART_PLUG,
+                                DeviceCategory.SMART_PUMP,
                                 DeviceCategory.SMART_BULB,
                                 DeviceCategory.SMART_SWITCH,
                                 DeviceCategory.SMART_STRIP,
                                 DeviceCategory.LIGHTING,
                                 DeviceCategory.SENSOR_TEMP,
+                                DeviceCategory.IOT_GATEWAY,
                             ).forEach { cat ->
                                 FilterChip(
                                     selected = d.category == cat,
                                     onClick = {
                                         onUpdateManualDraft {
+                                            val defaultProfile = when (cat) {
+                                                DeviceCategory.SMART_BULB, DeviceCategory.LIGHTING -> TuyaDpsProfile.TUYA_BULB_RGBCW
+                                                DeviceCategory.SMART_PUMP -> TuyaDpsProfile.TUYA_PUMP_PLUG
+                                                DeviceCategory.SMART_STRIP -> TuyaDpsProfile.TUYA_POWER_STRIP
+                                                DeviceCategory.SENSOR_TEMP -> TuyaDpsProfile.TUYA_SENSOR_ENV
+                                                DeviceCategory.IOT_GATEWAY -> TuyaDpsProfile.MQTT_SWITCH_OR_PLUG
+                                                else -> TuyaDpsProfile.TUYA_PLUG_METERING_V2
+                                            }
                                             it.copy(
                                                 category = cat,
-                                                dpsProfile = if (cat == DeviceCategory.SMART_BULB || cat == DeviceCategory.LIGHTING) {
-                                                    TuyaDpsProfile.TUYA_BULB_RGBCW
-                                                } else {
-                                                    TuyaDpsProfile.TUYA_PLUG_METERING_V1
-                                                },
+                                                dpsProfile = defaultProfile,
+                                                isHighRiskLoad = cat == DeviceCategory.SMART_PUMP,
                                             )
                                         }
                                     },
@@ -604,11 +709,17 @@ fun AddDeviceScreen(
                                 }
                             }
                             Text("DPS Profile", style = typography.labelLarge)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(Layout.space8), verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
                                 listOf(
                                     TuyaDpsProfile.TUYA_PLUG_METERING_V1,
+                                    TuyaDpsProfile.TUYA_PLUG_METERING_V2,
+                                    TuyaDpsProfile.TUYA_PUMP_PLUG,
+                                    TuyaDpsProfile.TUYA_POWER_STRIP,
                                     TuyaDpsProfile.TUYA_PLUG_BASIC,
                                     TuyaDpsProfile.TUYA_BULB_RGBCW,
+                                    TuyaDpsProfile.TUYA_CURTAIN,
+                                    TuyaDpsProfile.TUYA_SENSOR_ENV,
+                                    TuyaDpsProfile.TUYA_SENSOR_BINARY,
                                 ).forEach { prof ->
                                     FilterChip(
                                         selected = d.dpsProfile == prof,
@@ -617,6 +728,18 @@ fun AddDeviceScreen(
                                     )
                                 }
                             }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Checkbox(
+                                checked = d.isHighRiskLoad || d.category == DeviceCategory.SMART_PUMP,
+                                onCheckedChange = { checked ->
+                                    onUpdateManualDraft { it.copy(isHighRiskLoad = checked) }
+                                },
+                            )
+                            Text("High-risk load / water pump (require explicit confirmation to turn ON)", style = typography.bodySmall)
                         }
                         OutlinedTextField(
                             value = d.secretKey,

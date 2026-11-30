@@ -31,7 +31,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -79,6 +82,8 @@ fun EnergyDashboardRoute(
     EnergyDashboardScreen(
         state = state,
         onSelectPeriod = viewModel::selectPeriod,
+        onPreviousPeriod = viewModel::previousPeriod,
+        onNextPeriod = viewModel::nextPeriod,
         onRefreshMeters = viewModel::refreshAllMeters,
         onExportCsv = { exportLauncher.launch("remoteplus-energy-${state.selectedPeriod.name.lowercase()}.csv") },
         onOpenDevice = onOpenDevice,
@@ -96,9 +101,12 @@ fun EnergyDashboardScreen(
     onOpenDevice: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     onDismissBanner: () -> Unit,
+    onPreviousPeriod: () -> Unit = {},
+    onNextPeriod: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    var selectedBucketIndex by remember(state.selectedPeriod, state.periodOffset) { mutableStateOf<Int?>(null) }
 
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
         BoxWithConstraints(
@@ -154,7 +162,7 @@ fun EnergyDashboardScreen(
                     }
                 }
 
-                // Period selector
+                // Period selector & < Prev / Next > navigation
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(Layout.space8),
@@ -165,6 +173,31 @@ fun EnergyDashboardScreen(
                             onClick = { onSelectPeriod(period) },
                             label = { Text(period.labelEn) },
                         )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = onPreviousPeriod,
+                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                    ) {
+                        Text("< Prev")
+                    }
+                    Text(
+                        text = state.periodLabel,
+                        style = typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    TextButton(
+                        onClick = onNextPeriod,
+                        enabled = state.periodOffset < 0,
+                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                    ) {
+                        Text("Next >")
                     }
                 }
 
@@ -219,13 +252,17 @@ fun EnergyDashboardScreen(
                         verticalArrangement = Arrangement.spacedBy(Layout.space12),
                     ) {
                         Text(
-                            text = "Consumption (${state.selectedPeriod.labelEn})",
+                            text = "Consumption (${state.selectedPeriod.labelEn} · ${state.periodLabel})",
                             style = typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
                         EnergyBarChart(
                             buckets = state.summary.buckets,
                             emptyMessage = "No recorded energy telemetry for this period yet.",
+                            selectedIndex = selectedBucketIndex,
+                            onSelectBucket = { idx ->
+                                selectedBucketIndex = if (selectedBucketIndex == idx) null else idx
+                            },
                         )
                     }
                 }

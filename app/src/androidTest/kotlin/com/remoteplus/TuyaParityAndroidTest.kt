@@ -1,0 +1,139 @@
+package com.remoteplus
+
+import android.content.pm.PackageManager
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.core.content.ContextCompat
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class TuyaParityAndroidTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    fun tuyaDashboardMenuQrProvisioningFourTabPlugAndAutomationTemplatesEndToEnd() {
+        assertEquals(
+            PackageManager.PERMISSION_DENIED,
+            ContextCompat.checkSelfPermission(compose.activity, android.Manifest.permission.CAMERA),
+        )
+        assertEquals(
+            PackageManager.PERMISSION_DENIED,
+            ContextCompat.checkSelfPermission(compose.activity, android.Manifest.permission.RECORD_AUDIO),
+        )
+
+        // 1. Home dashboard tabs, honest Indoor Environment empty state, Local AI bar, and 5-item + Add menu
+        compose.onNodeWithText("Favorites").assertIsDisplayed()
+        compose.onNodeWithText("All").assertIsDisplayed()
+        compose.onNodeWithText("Unassigned").assertIsDisplayed()
+        compose.onNodeWithText("No local sensor paired").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Ask Local AI").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithText("+ Add").performClick()
+        compose.onNodeWithText("Add Device").assertIsDisplayed()
+        compose.onNodeWithText("Create Automation").assertIsDisplayed()
+        compose.onNodeWithText("Create Tap-to-Run").assertIsDisplayed()
+        compose.onNodeWithText("Add Card").assertIsDisplayed()
+        compose.onNodeWithText("Scan QR Code").assertIsDisplayed()
+
+        // 2. Customize Dashboard Cards dialog
+        compose.onNodeWithText("Add Card").performClick()
+        compose.onNodeWithText("Customize Dashboard Cards").assertIsDisplayed()
+        compose.onNodeWithText("Save").performClick()
+
+        // 3. Open Scan QR Code via + Add without requesting CAMERA at screen arrival
+        compose.onNodeWithText("+ Add").performClick()
+        compose.onNodeWithText("Scan QR Code").performClick()
+        compose.onNodeWithText("Offline QR Device Provisioning").assertIsDisplayed()
+        compose.onNodeWithText("Enable Camera Scanner").performScrollTo().assertIsDisplayed()
+        assertEquals(
+            PackageManager.PERMISSION_DENIED,
+            ContextCompat.checkSelfPermission(compose.activity, android.Manifest.permission.CAMERA),
+        )
+
+        // 4. Verify Matter MT: rejection, public IP rejection, and valid local Pump provisioning
+        val qrInput = compose.onNodeWithText("Paste / Enter QR Payload (remoteplus://pair?... or JSON)")
+        qrInput.performScrollTo()
+        qrInput.performTextReplacement("MT:Y.K9042C00KA0648G00")
+        compose.onNodeWithText("Parse QR Payload").performScrollTo().performClick()
+        compose.onNodeWithText("Dismiss").performScrollTo().performClick()
+
+        qrInput.performScrollTo()
+        qrInput.performTextReplacement("remoteplus://pair?ip=8.8.8.8&deviceId=pub1&localKey=0123456789abcdef&name=PublicPlug")
+        compose.onNodeWithText("Parse QR Payload").performScrollTo().performClick()
+        compose.onNodeWithText("Dismiss").performScrollTo().performClick()
+
+        qrInput.performScrollTo()
+        qrInput.performTextReplacement(
+            "remoteplus://pair?ip=192.168.1.55&deviceId=pump01&localKey=0123456789abcdef&name=Pompa%20Sumur&category=SMART_PUMP",
+        )
+        compose.onNodeWithText("Parse QR Payload").performScrollTo().performClick()
+        compose.onNodeWithText("Manual Smart Device Setup").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Save Locally").performScrollTo().performClick()
+        compose.waitForIdle()
+
+        // 5. Inspect saved Smart Pump on Home -> open 4-tab SmartPlugDetailScreen -> clean up
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Pompa Sumur").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText("Pompa Sumur").onFirst().performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Pompa Sumur").onFirst().performClick()
+
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Turn ON").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText("Power").onFirst().performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Timer").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Electricity").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Settings").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithText("Timer").performScrollTo().performClick()
+        compose.onNodeWithText("Astronomical").performScrollTo().performClick()
+        compose.onNodeWithText("Save Astronomical").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithText("Electricity").performScrollTo().performClick()
+        compose.onNodeWithText("< Prev").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Next >").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Operation Monitoring").performScrollTo().performClick()
+        compose.onNodeWithText("24h Operation Monitoring").performScrollTo().assertIsDisplayed()
+
+        compose.onNodeWithText("Settings").performScrollTo().performClick()
+        compose.onNodeWithText("Clear Power Data").performScrollTo().performClick()
+        compose.onNodeWithText("Clear Power Data?").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+
+        compose.onNodeWithText("Back").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Pompa Sumur").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText("Remove").onFirst().performScrollTo().performClick()
+        compose.onNodeWithText("Remove Pompa Sumur?").assertIsDisplayed()
+        compose.onAllNodesWithText("Remove").onLast().performClick()
+        compose.waitForIdle()
+
+        // 6. Energy Dashboard historical navigation
+        compose.onNodeWithText("Energy").performClick()
+        compose.onNodeWithText("< Prev").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Next >").performScrollTo().assertIsDisplayed()
+
+        // 7. Smart Hub Recommended Local Templates -> Automation Editor IF/Conditions/THEN
+        compose.onNodeWithText("Smart").performClick()
+        compose.onNodeWithText("Recommended Local Templates").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Use").onFirst().performScrollTo().performClick()
+        compose.onNodeWithText("New Automation").assertIsDisplayed()
+        compose.onNodeWithText("1. IF Trigger").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("2. Conditions (Optional)").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("3. THEN Actions", substring = true).onFirst().performScrollTo().assertIsDisplayed()
+    }
+}

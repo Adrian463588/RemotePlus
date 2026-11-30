@@ -31,6 +31,8 @@ enum class DeviceCategory(
     SENSOR_TEMP("Temperature Sensor", "Sensor Suhu", supportsIrCatalog = false),
     SENSOR_MOTION("Motion Sensor", "Sensor Gerak", supportsIrCatalog = false),
     SENSOR_CONTACT("Contact Sensor", "Sensor Pintu / Jendela", supportsIrCatalog = false),
+    SMART_PUMP("Smart Pump", "Pompa Pintar", supportsIrCatalog = false),
+    IOT_GATEWAY("Local Gateway", "Gateway Lokal", supportsIrCatalog = false),
 }
 
 data class IrProfileProvenance(

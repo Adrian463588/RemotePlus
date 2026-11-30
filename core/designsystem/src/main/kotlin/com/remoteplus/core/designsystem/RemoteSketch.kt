@@ -231,6 +231,8 @@ fun CategorySketch(
             DeviceCategory.SMART_BULB -> "M50 18 Q30 18 30 38 Q30 50 40 58 L40 70 L60 70 L60 58 Q70 50 70 38 Q70 18 50 18 Z M42 78 L58 78"
             DeviceCategory.SMART_SWITCH, DeviceCategory.SMART_CURTAIN -> "M22 20 L78 20 Q84 20 84 26 L84 74 Q84 80 78 80 L22 80 Q16 80 16 74 L16 26 Q16 20 22 20 Z M50 28 L50 72"
             DeviceCategory.SENSOR_TEMP, DeviceCategory.SENSOR_MOTION, DeviceCategory.SENSOR_CONTACT -> "M26 26 Q50 14 74 26 L74 70 Q50 84 26 70 Z M44 46 A6 6 0 1 0 56 46 A6 6 0 1 0 44 46"
+            DeviceCategory.SMART_PUMP -> "M22 44 A24 24 0 1 0 70 44 A24 24 0 1 0 22 44 M46 20 L46 8 L66 8 M70 44 L86 44 L86 64 M20 76 L72 76"
+            DeviceCategory.IOT_GATEWAY -> "M18 30 L82 30 Q88 30 88 36 L88 74 Q88 80 82 80 L18 80 Q12 80 12 74 L12 36 Q12 30 18 30 Z M32 55 A4 4 0 1 0 40 55 A4 4 0 1 0 32 55 M60 55 A4 4 0 1 0 68 55 A4 4 0 1 0 60 55"
         }
     }
     val accentPathData = remember(category) {
@@ -244,12 +246,14 @@ fun CategorySketch(
             DeviceCategory.WATER_HEATER -> "M32 76 L32 86 M50 76 L50 86 M68 76 L68 86"
             DeviceCategory.PROJECTOR -> "M86 44 L96 38 M86 58 L96 64"
             DeviceCategory.CUSTOM -> "M42 10 Q50 6 58 10 M38 4 Q50 -2 62 4"
+            DeviceCategory.SMART_PUMP -> "M40 44 L52 44 M46 38 L46 50 M18 84 Q50 78 82 84"
+            DeviceCategory.IOT_GATEWAY -> "M36 20 Q50 10 64 20 M28 12 Q50 -2 72 12"
             else -> ""
         }
     }
     val fillTint = when (category) {
-        DeviceCategory.AC, DeviceCategory.AIR_PURIFIER, DeviceCategory.FAN, DeviceCategory.SMART_PLUG -> colors.primaryContainer
-        DeviceCategory.TV, DeviceCategory.MI_TV_BOX, DeviceCategory.PROJECTOR, DeviceCategory.SET_TOP_BOX, DeviceCategory.CHINESE_SATELLITE_TV, DeviceCategory.SMART_BOX -> colors.secondaryContainer
+        DeviceCategory.AC, DeviceCategory.AIR_PURIFIER, DeviceCategory.FAN, DeviceCategory.SMART_PLUG, DeviceCategory.SMART_PUMP -> colors.primaryContainer
+        DeviceCategory.TV, DeviceCategory.MI_TV_BOX, DeviceCategory.PROJECTOR, DeviceCategory.SET_TOP_BOX, DeviceCategory.CHINESE_SATELLITE_TV, DeviceCategory.SMART_BOX, DeviceCategory.IOT_GATEWAY -> colors.secondaryContainer
         DeviceCategory.LIGHTING, DeviceCategory.WATER_HEATER, DeviceCategory.CAMERA, DeviceCategory.SMART_BULB -> colors.tertiaryContainer
         else -> colors.surfaceVariant
     }

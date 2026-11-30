@@ -9,8 +9,11 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import com.remoteplus.core.model.AutomationAction
+import com.remoteplus.core.model.AutomationCondition
+import com.remoteplus.core.model.AutomationConditionType
 import com.remoteplus.core.model.AutomationRule
 import com.remoteplus.core.model.AutomationRuleType
+import com.remoteplus.core.model.ConditionLogic
 import com.remoteplus.core.model.DeviceCapability
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.DeviceGroup
@@ -27,6 +30,7 @@ import com.remoteplus.core.model.RelayRestoreMode
 import com.remoteplus.core.model.Scene
 import com.remoteplus.core.model.SmartDevice
 import com.remoteplus.core.model.SmartDeviceState
+import com.remoteplus.core.model.SolarEvent
 import com.remoteplus.core.model.StateConfirmationSource
 import com.remoteplus.core.model.TransportType
 import com.remoteplus.core.model.TuyaDpsProfile
@@ -67,6 +71,39 @@ internal data class AutomationActionDto(
             intParam = a.intParam,
             strParam = a.strParam,
             allowWhenLocked = a.allowWhenLocked,
+        )
+    }
+}
+
+@Serializable
+internal data class AutomationConditionDto(
+    val type: String,
+    val deviceUniversalId: String = "",
+    val expectedPowerOn: Boolean? = null,
+    val thresholdValue: Double? = null,
+    val timeStartMinutes: Int = 0,
+    val timeEndMinutes: Int = 1439,
+) {
+    fun toDomain(): AutomationCondition? {
+        val parsed = AutomationConditionType.entries.firstOrNull { it.name == type } ?: return null
+        return AutomationCondition(
+            type = parsed,
+            deviceUniversalId = deviceUniversalId,
+            expectedPowerOn = expectedPowerOn,
+            thresholdValue = thresholdValue,
+            timeStartMinutes = timeStartMinutes,
+            timeEndMinutes = timeEndMinutes,
+        )
+    }
+
+    companion object {
+        fun fromDomain(c: AutomationCondition): AutomationConditionDto = AutomationConditionDto(
+            type = c.type.name,
+            deviceUniversalId = c.deviceUniversalId,
+            expectedPowerOn = c.expectedPowerOn,
+            thresholdValue = c.thresholdValue,
+            timeStartMinutes = c.timeStartMinutes,
+            timeEndMinutes = c.timeEndMinutes,
         )
     }
 }
@@ -285,6 +322,7 @@ data class IotDeviceStateEntity(
     @ColumnInfo(name = "confirmation_source") val confirmationSource: String,
     @ColumnInfo(name = "last_seen_epoch_ms") val lastSeenEpochMs: Long,
     @ColumnInfo(name = "last_error") val lastError: String?,
+    @ColumnInfo(name = "fault_code", defaultValue = "0") val faultCode: Int = 0,
 ) {
     fun toDomain(): SmartDeviceState = SmartDeviceState(
         deviceId = deviceId,
@@ -308,6 +346,7 @@ data class IotDeviceStateEntity(
             ?: StateConfirmationSource.OFFLINE,
         lastSeenEpochMs = lastSeenEpochMs,
         lastError = lastError,
+        faultCode = faultCode,
     )
 
     companion object {
@@ -332,6 +371,7 @@ data class IotDeviceStateEntity(
             confirmationSource = s.confirmationSource.name,
             lastSeenEpochMs = s.lastSeenEpochMs,
             lastError = s.lastError,
+            faultCode = s.faultCode,
         )
     }
 }
@@ -449,10 +489,25 @@ data class AutomationRuleEntity(
     @ColumnInfo(name = "actions_json") val actionsJson: String,
     @ColumnInfo(name = "last_run_epoch_ms") val lastRunEpochMs: Long,
     @ColumnInfo(name = "last_outcome") val lastOutcome: String,
+    @ColumnInfo(name = "end_hour", defaultValue = "23") val endHour: Int = 23,
+    @ColumnInfo(name = "end_minute", defaultValue = "0") val endMinute: Int = 0,
+    @ColumnInfo(name = "solar_event") val solarEvent: String? = null,
+    @ColumnInfo(name = "solar_offset_minutes", defaultValue = "0") val solarOffsetMinutes: Int = 0,
+    @ColumnInfo(name = "circulate_on_minutes", defaultValue = "15") val circulateOnMinutes: Int = 15,
+    @ColumnInfo(name = "circulate_off_minutes", defaultValue = "15") val circulateOffMinutes: Int = 15,
+    @ColumnInfo(name = "inching_seconds", defaultValue = "60") val inchingSeconds: Int = 60,
+    @ColumnInfo(name = "condition_logic", defaultValue = "ALL_AND") val conditionLogic: String = ConditionLogic.ALL_AND.name,
+    @ColumnInfo(name = "conditions_json", defaultValue = "[]") val conditionsJson: String = "[]",
+    @ColumnInfo(name = "trigger_device_id") val triggerDeviceId: String? = null,
+    @ColumnInfo(name = "trigger_metric") val triggerMetric: String? = null,
+    @ColumnInfo(name = "trigger_threshold") val triggerThreshold: Double? = null,
 ) {
     fun toDomain(): AutomationRule {
         val actions = runCatching {
             smartJson.decodeFromString<List<AutomationActionDto>>(actionsJson).mapNotNull { it.toDomain() }
+        }.getOrDefault(emptyList())
+        val conditions = runCatching {
+            smartJson.decodeFromString<List<AutomationConditionDto>>(conditionsJson).mapNotNull { it.toDomain() }
         }.getOrDefault(emptyList())
         return AutomationRule(
             id = id,
@@ -473,6 +528,18 @@ data class AutomationRuleEntity(
             actions = actions,
             lastRunEpochMs = lastRunEpochMs,
             lastOutcome = lastOutcome,
+            endHour = endHour,
+            endMinute = endMinute,
+            solarEvent = SolarEvent.entries.firstOrNull { it.name == solarEvent },
+            solarOffsetMinutes = solarOffsetMinutes,
+            circulateOnMinutes = circulateOnMinutes,
+            circulateOffMinutes = circulateOffMinutes,
+            inchingSeconds = inchingSeconds,
+            conditionLogic = ConditionLogic.entries.firstOrNull { it.name == conditionLogic } ?: ConditionLogic.ALL_AND,
+            conditions = conditions,
+            triggerDeviceId = triggerDeviceId,
+            triggerMetric = triggerMetric,
+            triggerThreshold = triggerThreshold,
         )
     }
 
@@ -496,6 +563,18 @@ data class AutomationRuleEntity(
             actionsJson = smartJson.encodeToString(r.actions.map(AutomationActionDto::fromDomain)),
             lastRunEpochMs = r.lastRunEpochMs,
             lastOutcome = r.lastOutcome,
+            endHour = r.endHour,
+            endMinute = r.endMinute,
+            solarEvent = r.solarEvent?.name,
+            solarOffsetMinutes = r.solarOffsetMinutes,
+            circulateOnMinutes = r.circulateOnMinutes,
+            circulateOffMinutes = r.circulateOffMinutes,
+            inchingSeconds = r.inchingSeconds,
+            conditionLogic = r.conditionLogic.name,
+            conditionsJson = smartJson.encodeToString(r.conditions.map(AutomationConditionDto::fromDomain)),
+            triggerDeviceId = r.triggerDeviceId,
+            triggerMetric = r.triggerMetric,
+            triggerThreshold = r.triggerThreshold,
         )
     }
 }
@@ -684,6 +763,9 @@ interface EnergySampleDao {
 
     @Query("DELETE FROM energy_samples WHERE device_id = :deviceId")
     suspend fun clearForDevice(deviceId: Long)
+
+    @Query("SELECT COUNT(*) FROM energy_samples WHERE device_id = :deviceId")
+    suspend fun countForDevice(deviceId: Long): Int
 }
 
 @Dao

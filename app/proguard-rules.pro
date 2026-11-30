@@ -10,6 +10,12 @@
     <methods>;
 }
 
+# Offline QR barcode scanning (ZXing Core)
+-dontwarn com.google.zxing.**
+-keep class com.google.zxing.MultiFormatReader { *; }
+-keep class com.google.zxing.PlanarYUVLuminanceSource { *; }
+-keep class com.google.zxing.common.HybridBinarizer { *; }
+
 # Kotlinx Serialization runtime metadata
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.AnnotationsKt
