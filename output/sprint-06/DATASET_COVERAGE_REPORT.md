@@ -55,7 +55,7 @@
 | Distinct protocols (`signal` + `ac_protocols`) | `18` manifest tags / `15` AC engines | `72` protocol summary variants in catalog + `15` stateful Rust AC encoders |
 | Physical hardware verified profiles (`POCO X7 Pro`) | `Transmitted (ConsumerIrManager)` | Android hardware IR emission verified (`30–56 kHz`, `LG2` & `Sanyo` JNI); external target appliance reception `BLOCKED` |
 | Final offline SQLite catalog size | `27,289,761` B gz (`103,784,448` B SQLite) | Packaged cleanly in `core/remote/src/main/assets/unified_ir_catalog.db.gz` |
-| Final R8 Release / Debug APK size | `87,131,805` B Rel / `114,488,954` B Dbg | Includes both `unified_ir_catalog.db.gz` (`~26 MiB`) and `unified_iot_catalog.db.gz` (`~2.9 MiB`) |
+| Final R8 Release / Debug APK size | `87,131,805` B Rel / `113,381,376` B Dbg | Includes both `unified_ir_catalog.db.gz` (`~26 MiB`) and `unified_iot_catalog.db.gz` (`~2.9 MiB`) |
 
 ## Top Rust Validation Rejections
 

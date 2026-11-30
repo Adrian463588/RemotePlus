@@ -1,6 +1,6 @@
 # Sprint 07 Summary — Unified IoT Database (`9,097`), Multi-Protocol LAN Engine, Dynamic Crayon Controllers & High-Risk Safety
 
-- **Version:** `0.5.0` (`versionCode = 5`)
+- **Version:** `0.7.0` (`versionCode = 7`)
 - **Branch:** `feat/sprint-06-unified-ir-edge-ai-redesign` (combined Sprint 06 + Sprint 07 delivery)
 - **Canonical OpenSpec Change:** [openspec/changes/sprint-07-universal-iot-profiles/](../../openspec/changes/sprint-07-universal-iot-profiles/proposal.md)
   - `FR-701` / `FR-702`: Deterministic build-time IoT ingestion pipeline (`tools/build_unified_iot_db.py`) with strict `GPL-3.0-or-later` license gating across 11 compatible upstream sources (`make-all/tuya-local`, `gtbuchanan/tuya-local-devices`, `jasonacox/tinytuya`, `home-assistant/core`, `al-one/hass-xiaomi-miot`, `AlexxIT/SonoffLAN`, `home-assistant-libs/aioshelly`, `python-kasa/python-kasa`, `Koenkk/zigbee-herdsman-converters`, `OpenBekenIOT/webapp`, and clean-room Matter/ESPHome/MQTT templates), producing indexed gzipped SQLite `core/iot/src/main/assets/unified_iot_catalog.db.gz` (`9,097` profiles, `38,454` DP/entity schemas, `1,840` manufacturers).

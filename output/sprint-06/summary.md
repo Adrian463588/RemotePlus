@@ -1,6 +1,6 @@
 # Sprint 06 Summary — Unified IR Database, Expanded Rust AC Engines, Multi-Model Edge Gallery SAF & Clean Crayon UI
 
-- **Version:** `0.5.0` (`versionCode = 5`)
+- **Version:** `0.7.0` (`versionCode = 7`)
 - **Branch:** `feat/sprint-06-unified-ir-edge-ai-redesign`
 - **Canonical OpenSpec Change:** [openspec/changes/sprint-06-unified-ir-edge-ai-redesign/](../../openspec/changes/sprint-06-unified-ir-edge-ai-redesign/proposal.md)
   - `FR-601` / `FR-602`: Deterministic build-time IR ingestion pipeline (`tools/build_unified_ir_db.py`) with strict `GPL-3.0-or-later` license gating across 10 compatible open-source repositories, Rust signal validation (`validate_catalog.rs`), SHA-256 + signal fingerprint deduplication (`20,217` exact + `467` fingerprint collisions removed), and gzipped indexed SQLite packaging (`core/remote/src/main/assets/unified_ir_catalog.db.gz`: `12,124` profiles, `458,118` validated signals, `2,448` brands).

@@ -18,7 +18,7 @@
     <string name="settings_prefs_title">Tampilan &amp; Bahasa</string>
     <string name="settings_devices_title">Perangkat &amp; Keamanan</string>
     <string name="settings_about_title">Tentang</string>
-    <string name="settings_about_body">RemotePlus v0.5.0 · Hak Cipta (c) 2026 Adrian Syah Abidin · GNU General Public License v3.0 atau lebih baru (GPL-3.0-or-later).</string>
+    <string name="settings_about_body">RemotePlus v%1$s · Hak Cipta (c) 2026 Adrian Syah Abidin · GNU General Public License v3.0 atau lebih baru (GPL-3.0-or-later).</string>
     <string name="settings_notices_btn">Lisensi &amp; pemberitahuan sumber terbuka</string>
     <string name="settings_open_app_settings">Izin Aplikasi di Pengaturan Sistem</string>
 </resources>

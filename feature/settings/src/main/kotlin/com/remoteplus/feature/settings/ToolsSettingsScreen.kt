@@ -735,10 +735,25 @@ fun ToolsSettingsScreen(
                 }
 
                 // 6. About & Permissions
+                val aboutContext = LocalContext.current
+                val appVersionName = remember(aboutContext) {
+                    runCatching {
+                        val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            aboutContext.packageManager.getPackageInfo(
+                                aboutContext.packageName,
+                                android.content.pm.PackageManager.PackageInfoFlags.of(0),
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            aboutContext.packageManager.getPackageInfo(aboutContext.packageName, 0)
+                        }
+                        pkgInfo.versionName ?: "0.7.0"
+                    }.getOrDefault("0.7.0")
+                }
                 SettingsSectionCard(title = stringResource(R.string.settings_about_title)) {
                     SettingsRow(
                         title = stringResource(R.string.settings_about_title),
-                        subtitle = stringResource(R.string.settings_about_body),
+                        subtitle = stringResource(R.string.settings_about_body, appVersionName),
                     )
                     SettingsRow(
                         title = stringResource(R.string.settings_notices_btn),

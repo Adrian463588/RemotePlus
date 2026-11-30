@@ -2,7 +2,7 @@
 
 - **Verification Date:** 2026-12-01
 - **Test Device (ADB):** Physical POCO X7 Pro (`2412DPC0AG`, serial `QSWSEMRKNFZ9LJRC`, Android `16`, `arm64-v8a`, `ConsumerIrManager` ready `30000..56000 Hz`, `com.google.ai.edge.gallery` v`1.0.23` installed, `305G` free)
-- **Branch:** `feat/sprint-06-unified-ir-edge-ai-redesign` (`versionCode = 5`, `versionName = "0.5.0"`)
+- **Branch:** `feat/sprint-06-unified-ir-edge-ai-redesign` (`versionCode = 7`, `versionName = "0.7.0"`)
 
 ## 1. Automated Verification Summary (Post-Final-Edit)
 
@@ -15,7 +15,7 @@
 | `.\gradlew.bat :core:model:test testDebugUnitTest --no-daemon` | Debug JVM unit suites (`UnifiedIrCatalogAndImporterTest`, `EdgeGalleryAndLocalServerTest`, `AddDeviceViewModelTest`, etc.) | **PASS** (`41` XML suites / `126` tests, `0` failed, `0` skipped) | `0` |
 | `.\gradlew.bat testReleaseUnitTest --no-daemon` | Release JVM unit suites | **PASS** (`40` XML suites / `123` tests, `0` failed, `0` skipped) | `0` |
 | `.\gradlew.bat :app:lintDebug --no-daemon` | Full Android Lint across app + library modules | **PASS** | `0` |
-| `.\gradlew.bat :app:assembleDebug :app:assembleRelease --no-daemon` | Debug APK (`114,488,954` B) + R8 Release APK (`87,131,805` B) | **PASS** | `0` |
+| `.\gradlew.bat :app:assembleDebug :app:assembleRelease --no-daemon` | Debug APK (`113,381,376` B) + R8 Release APK (`87,131,805` B) | **PASS** | `0` |
 | `zipalign -c -P 16 -v 4 app-release-unsigned.apk` + `llvm-readobj --program-headers` | `build-tools/36.0.0` 16 KB alignment & all 6 `arm64-v8a` `.so` (`Alignment: 16384`) | **PASS** | `0` |
 | `.\gradlew.bat :core:database:connectedDebugAndroidTest --no-daemon` | `DatabaseMigrationTest` (`v1 -> v7`, `MIGRATION_6_7`) on POCO X7 Pro | **PASS** (`10` passed, `0` failed, `0` skipped) | `0` |
 | `.\gradlew.bat :app:connectedDebugAndroidTest --no-daemon` | `Sprint06And07EndToEndAndroidTest`, `MiRemoteParityAndroidTest`, `TvPairingAndRemoteAndroidTest`, `Sprint04ContinuationAndroidTest`, `Sprint05FixesAndPermissionsAndroidTest`, `DeviceStatusAndroidTest`, etc. | **PASS** (`25` XML cases: `24` passed, `0` failed, `1` expected skip on IR device `actualNoEmitterDeviceShowsLocalStatusAndCanCheckAgain`) | `0` |

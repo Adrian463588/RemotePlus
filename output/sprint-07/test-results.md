@@ -1,6 +1,7 @@
 # Sprint 07 Verification & Test Results
 
 - **Verification Date:** 2026-12-01
+- **Version:** `0.7.0` (`versionCode = 7`)
 - **Test Device (ADB):** Physical POCO X7 Pro (`2412DPC0AG`, serial `QSWSEMRKNFZ9LJRC`, Android `16`, `arm64-v8a`)
 
 ## 1. Automated Verification Summary (Post-Final-Edit)
@@ -11,7 +12,7 @@
 | `cargo test --manifest-path native/Cargo.toml --workspace --locked` | Rust `ir-core` (`21`) + `ir-jni` (`3`) incl. `iot_codec` CRC32 & `55aa` fuzz | **PASS** (`24 passed, 0 failed`) | `0` |
 | `.\gradlew.bat :core:model:test testDebugUnitTest --no-daemon` | `UnifiedIotCatalogAndImporterTest`, `MultiVendorLanAndSafetyTest`, `AddDeviceViewModelTest`, `RemoteToolExecutorTest`, etc. | **PASS** (`41` XML suites / `126` tests, `0` failed, `0` skipped) | `0` |
 | `.\gradlew.bat testReleaseUnitTest --no-daemon` | Release JVM unit test suites | **PASS** (`40` XML suites / `123` tests, `0` failed, `0` skipped) | `0` |
-| `.\gradlew.bat :app:lintDebug :app:assembleDebug :app:assembleRelease --no-daemon` | Lint + Debug (`114,488,954` B) + R8 Release (`87,131,805` B) | **PASS** | `0` |
+| `.\gradlew.bat :app:lintDebug :app:assembleDebug :app:assembleRelease --no-daemon` | Lint + Debug (`113,381,376` B) + R8 Release (`87,131,805` B) | **PASS** | `0` |
 | `.\gradlew.bat :core:database:connectedDebugAndroidTest --no-daemon` | Room `v1..v7` & `MIGRATION_6_7` | **PASS** (`10` passed, `0` failed, `0` skipped) | `0` |
 | `.\gradlew.bat :core:iot:connectedDebugAndroidTest --no-daemon` | Hardware-backed `AndroidKeystoreCredentialStore` | **PASS** (`1` passed, `0` failed, `0` skipped) | `0` |
 | `.\gradlew.bat :app:connectedDebugAndroidTest --no-daemon` | `Sprint06And07EndToEndAndroidTest` (`>= 9,000` SQLite profiles, Lock interlock, Curtain, Color Wheel) + `TuyaParityAndroidTest` + full regression suite | **PASS** (`25` XML cases: `24` passed, `0` failed, `1` expected non-IR skip) | `0` |

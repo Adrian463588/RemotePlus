@@ -18,7 +18,7 @@
     <string name="settings_prefs_title">Appearance</string>
     <string name="settings_devices_title">Devices &amp; Security</string>
     <string name="settings_about_title">About</string>
-    <string name="settings_about_body">RemotePlus v0.5.0 · Copyright (c) 2026 Adrian Syah Abidin · GNU General Public License v3.0 or later (GPL-3.0-or-later).</string>
+    <string name="settings_about_body">RemotePlus v%1$s · Copyright (c) 2026 Adrian Syah Abidin · GNU General Public License v3.0 or later (GPL-3.0-or-later).</string>
     <string name="settings_notices_btn">Open-source licenses &amp; notices</string>
     <string name="settings_open_app_settings">App Permissions in System Settings</string>
 </resources>
