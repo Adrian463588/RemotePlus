@@ -321,4 +321,73 @@ class UniversalDispatcherAutomationLockTest {
         val rapid = disp.dispatch(UniversalCommand("ir-2", "ir:55", UniversalActionType.POWER_ON, CommandSource.MANUAL_UI))
         assertEquals(UniversalDispatchStatus.RATE_LIMITED, rapid.status)
     }
+
+    @Test
+    fun `smart off respects startup grace period hysteresis and rejects stale telemetry`() = runTest {
+        var now = 1_735_000_000_000L
+        val (repo, transport, disp) = buildEnv { now }
+        val plug = SmartDevice(
+            id = 31L,
+            externalId = "chg-grace",
+            name = "Desk Charger",
+            room = "Study",
+            brand = "Tuya",
+            model = "Plug",
+            category = DeviceCategory.SMART_PLUG,
+            transportType = TransportType.TUYA_LAN,
+            capabilities = setOf(DeviceCapability.POWER, DeviceCapability.ENERGY_POWER_W),
+        )
+        repo.devices[31L] = plug
+        val engine = AutomationEngine(repo, disp, clockMs = { now })
+        val rule = AutomationRule(
+            id = 9L,
+            name = "Smart Off Desk",
+            ruleType = AutomationRuleType.OVERCHARGE_CUTOFF,
+            thresholdWatts = 5.0,
+            belowWattsDurationMinutes = 10,
+            durationMinutes = 5, // 5 min startup grace period
+            actions = listOf(AutomationAction("iot:31", "Desk Charger", UniversalActionType.POWER_OFF)),
+        )
+
+        // 1. Stale telemetry must NOT start or advance cutoff even at very low power
+        val staleState = SmartDeviceState(
+            deviceId = 31L,
+            online = true,
+            powerOn = true,
+            activePowerW = 1.0,
+            lastSeenEpochMs = now - 600_000L,
+            confirmationSource = StateConfirmationSource.STALE,
+        )
+        assertTrue(engine.evaluateTelemetryTriggers(plug, staleState, listOf(rule), nowEpochMs = now).isEmpty())
+
+        // 2. Fresh low-power reading at t=0..4m (within 5m grace period) starts grace clock only
+        val freshLow = SmartDeviceState(
+            deviceId = 31L,
+            online = true,
+            powerOn = true,
+            activePowerW = 2.0,
+            lastSeenEpochMs = now,
+            confirmationSource = StateConfirmationSource.READBACK_CONFIRMED,
+        )
+        assertTrue(engine.evaluateTelemetryTriggers(plug, freshLow, listOf(rule), nowEpochMs = now).isEmpty())
+        now += 4 * 60_000L
+        assertTrue(engine.evaluateTelemetryTriggers(plug, freshLow.copy(lastSeenEpochMs = now), listOf(rule), nowEpochMs = now).isEmpty())
+
+        // 3. Past 5m grace period, observation window starts now; +1.0W spike resets hysteresis cleanly
+        now += 2 * 60_000L
+        assertTrue(engine.evaluateTelemetryTriggers(plug, freshLow.copy(lastSeenEpochMs = now), listOf(rule), nowEpochMs = now).isEmpty())
+        now += 6 * 60_000L
+        val normalLoad = freshLow.copy(activePowerW = 18.0, lastSeenEpochMs = now)
+        assertTrue(engine.evaluateTelemetryTriggers(plug, normalLoad, listOf(rule), nowEpochMs = now).isEmpty())
+
+        // 4. Restart low-power window: +9m must NOT fire yet, +11m fires exactly once
+        now += 1 * 60_000L
+        assertTrue(engine.evaluateTelemetryTriggers(plug, freshLow.copy(lastSeenEpochMs = now), listOf(rule), nowEpochMs = now).isEmpty())
+        now += 9 * 60_000L
+        assertTrue(engine.evaluateTelemetryTriggers(plug, freshLow.copy(lastSeenEpochMs = now), listOf(rule), nowEpochMs = now).isEmpty())
+        now += 2 * 60_000L
+        val triggered = engine.evaluateTelemetryTriggers(plug, freshLow.copy(lastSeenEpochMs = now), listOf(rule), nowEpochMs = now)
+        assertEquals(1, triggered.size)
+        assertEquals(UniversalActionType.POWER_OFF, transport.executedCommands.single().action)
+    }
 }

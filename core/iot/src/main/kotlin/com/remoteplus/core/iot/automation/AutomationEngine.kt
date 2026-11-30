@@ -11,8 +11,10 @@ import com.remoteplus.core.model.CommandSource
 import com.remoteplus.core.model.ConditionLogic
 import com.remoteplus.core.model.ExecutionLog
 import com.remoteplus.core.model.MissedRunPolicy
+import com.remoteplus.core.model.RemoteTimeouts
 import com.remoteplus.core.model.SmartDevice
 import com.remoteplus.core.model.SmartDeviceState
+import com.remoteplus.core.model.StateConfirmationSource
 import com.remoteplus.core.model.UniversalActionType
 import com.remoteplus.core.model.UniversalCommand
 import com.remoteplus.core.model.UniversalDispatchStatus
@@ -37,6 +39,7 @@ class AutomationEngine(
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     private val lowPowerStartedAtMs = ConcurrentHashMap<Long, Long>()
+    private val powerOnObservedAtMs = ConcurrentHashMap<Long, Long>()
     private val ruleLastTriggeredMs = ConcurrentHashMap<Long, Long>()
 
     suspend fun runScene(sceneId: Long, recursionDepth: Int = 0): List<String> {
@@ -169,8 +172,16 @@ class AutomationEngine(
         val power = state.activePowerW ?: return emptyList()
         if (!state.online || state.powerOn != true) {
             lowPowerStartedAtMs.remove(device.id)
+            powerOnObservedAtMs.remove(device.id)
             return emptyList()
         }
+        val staleTelemetry = state.confirmationSource == StateConfirmationSource.STALE ||
+            (state.lastSeenEpochMs > 0L && (nowEpochMs - state.lastSeenEpochMs) > RemoteTimeouts.TELEMETRY_STALE_MS)
+        if (staleTelemetry) {
+            lowPowerStartedAtMs.remove(device.id)
+            return emptyList()
+        }
+        val onSinceMs = powerOnObservedAtMs.getOrPut(device.id) { nowEpochMs }
         val triggered = mutableListOf<String>()
         val targetId = device.universalId
 
@@ -180,6 +191,11 @@ class AutomationEngine(
             if (!appliesToDevice) continue
 
             if (rule.ruleType == AutomationRuleType.OVERCHARGE_CUTOFF) {
+                val graceMin = rule.durationMinutes.coerceIn(0, 60)
+                if ((nowEpochMs - onSinceMs) < graceMin * 60_000L) {
+                    lowPowerStartedAtMs.remove(device.id)
+                    continue
+                }
                 val threshold = rule.thresholdWatts ?: device.overchargeCutoffWatts ?: 3.0
                 if (power < threshold) {
                     val startMs = lowPowerStartedAtMs.getOrPut(device.id) { nowEpochMs }

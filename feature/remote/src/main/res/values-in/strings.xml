@@ -120,6 +120,8 @@
     <string name="remote_more_actions">Aksi lainnya</string>
     <string name="remote_menu_rename">Ubah Nama / Ruangan</string>
     <string name="remote_menu_favorite">Ubah favorit</string>
+    <string name="remote_menu_edit_buttons">Edit tombol</string>
+    <string name="remote_menu_export_json">Ekspor JSON (SAF)</string>
     <string name="remote_menu_duplicate">Duplikat remote</string>
     <string name="remote_menu_delete">Hapus remote</string>
 </resources>

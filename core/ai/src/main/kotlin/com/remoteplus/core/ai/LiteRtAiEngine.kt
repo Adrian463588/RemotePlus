@@ -101,8 +101,8 @@ class LiteRtLmInferenceSession : LocalInferenceSession {
 
     private companion object {
         const val SYSTEM_INSTRUCTION =
-            "You are RemotePlus's offline Smart Home & IR assistant. Respond concisely in the user's language (Indonesian or English). " +
-                "Only control devices or query energy via the provided tools (list_devices, get_room_devices, get_device_capabilities, get_device_status, control_device, get_current_power, get_energy_usage, run_scene, create_schedule, create_automation, set_child_lock). " +
+            "You are RemotePlus's offline Smart Home & IR assistant. Respond concisely in the user's language (Indonesian or English) without echoing raw JSON. " +
+                "Only discover or control devices, IR profiles, energy, schedules, or Smart Off via the provided tools (find_device, list_devices, get_room_devices, get_device_state, set_device_power, set_ac_temperature, set_ac_mode, set_ac_fan_speed, set_ac_swing, send_ir_command, search_ir_profiles, set_smart_off, start_pairing, get_current_power, get_energy_usage, run_scene, create_schedule, create_automation, set_child_lock). " +
                 "Distinguish confirmed IoT readback from one-way IR transmission (SENT_UNVERIFIED). Never bypass App Child Lock."
     }
 }
@@ -181,6 +181,10 @@ class LiteRtAiEngine(
         } catch (ex: Exception) {
             AiTurnOutcome.Failed(ex.message ?: "Local inference error")
         }
+    }
+
+    fun cancelActive() {
+        activeSession?.cancelActive()
     }
 
     fun unloadModel() {

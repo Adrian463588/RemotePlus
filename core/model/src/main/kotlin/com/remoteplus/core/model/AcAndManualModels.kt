@@ -380,3 +380,39 @@ sealed interface ExternalIrReceiverStatus {
         val deviceName: String,
     ) : ExternalIrReceiverStatus
 }
+
+sealed interface IrSequenceStep {
+    val id: String
+    val label: String
+
+    data class EmitSignal(
+        override val id: String,
+        override val label: String,
+        val protocolLabel: String,
+        val carrierHz: Int,
+        val timingsUs: List<Int>,
+    ) : IrSequenceStep
+
+    data class DelayMs(
+        override val id: String,
+        override val label: String,
+        val delayMs: Int,
+    ) : IrSequenceStep
+}
+
+data class IrTestHistoryEntry(
+    val label: String,
+    val carrierHz: Int,
+    val protocolLabel: String,
+    val receiptLabel: String,
+    val timestampEpochMs: Long,
+)
+
+data class IrCatalogSearchMatch(
+    val profileId: String,
+    val category: DeviceCategory,
+    val brand: String,
+    val model: String,
+    val protocolLabel: String,
+    val isNativeAc: Boolean,
+)

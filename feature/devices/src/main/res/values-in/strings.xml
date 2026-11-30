@@ -101,8 +101,9 @@
     <string name="ir_lab_back">Kembali</string>
     <string name="ir_lab_title">Manual IR Lab</string>
     <string name="ir_lab_wavelength_notice">Panjang gelombang optik: Tidak diukur atau diatur melalui API Android.</string>
-    <string name="ir_lab_mode_easy">Mode Mudah</string>
-    <string name="ir_lab_mode_advanced">Mode Lanjut</string>
+    <string name="ir_lab_mode_easy">Mudah</string>
+    <string name="ir_lab_mode_advanced">Lanjut</string>
+    <string name="ir_lab_mode_sequence">Sekuens</string>
     <string name="ir_lab_save_heading">Simpan sinyal terverifikasi sebagai remote kustom</string>
     <string name="ir_lab_save_action">Simpan Remote Kustom</string>
     <string name="ir_lab_usb_title">Pembelajaran IR Eksternal (USB)</string>

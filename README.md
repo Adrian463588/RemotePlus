@@ -16,24 +16,24 @@ RemotePlus pairs a memory-safe Rust core (`native/ir-core` + `native/ir-jni`) wi
    - Covers all 18 Mi Remote IR categories (`Mi TV / Mi Box`, `TV`, `Set-top Box`, `AC`, `Fan`, `Smart Box`, `A/V Receiver`, `DVD / Blu-ray`, `Projector`, `Chinese Satellite TV`, `Camera`, `Soundbar`, `Home Theater`, `HDMI Switch`, `Lighting`, `Air Purifier`, `Water Heater / Heater`, and `Custom IR Remote`).
    - Bundles **48** SHA-256 verified `CC0-1.0` `.ir` profiles (`Lucaslhm/Flipper-IRDB`) plus **14** A/C catalog entries powered by **9 clean-room stateful Rust A/C encoders** (`LG 28-bit`, `Coolix 24-bit`, `Gree 64-bit`, `Daikin ARC433`, `Panasonic 27-byte Kaseikyo`, `Mitsubishi 144-bit`, `Sharp 13-byte`, `Samsung 14-byte`, `TCL/Hisense 112-bit`), alongside `NEC`/`NECext`, `Kaseikyo`, `Samsung32`, `Sony SIRC` (3-burst repeat), `Philips RC5/RC6`, `JVC`, and bounded `Raw`.
    - Includes guided multi-profile pairing (`Test Power` -> `Profile 1 of N` switching -> secondary key test), capability-gated AC controls (`More AC Controls` + `Timer` sheets), Water Heater confirmation prompts, `IrDispatcher` rapid-tap debounce + async inter-frame cooldown, and Room `v4` state persistence.
-2. **Manual IR Lab & Calibration (`Easy` & `Advanced`)**
+2. **Manual IR Lab, Guided Discovery & Custom Remote Editor (`Easy Mode`, `Advanced`, `Sequence`)**
    - Accessible via **Settings → Open Manual IR Lab** or **+ Add → Infrared → Open Manual IR Lab**.
    - Reports `ConsumerIrManager.hasIrEmitter()`, exact disjoint carrier intervals in Hz, and explicitly discloses `Optical wavelength: Not measured or configurable via Android APIs`.
-   - Includes Easy Mode, Advanced Mode (disjoint-validated carrier slider + protocol encoder + live `µs` waveform canvas + SAF JSON import/export), and honest `UsbManager` IR-receiver gating.
+   - Includes **Global IR Code Discovery Search** across bundled Flipper-IRDB + native AC profiles, **4-step Guided Discovery** (`Step 1..4 of 4`, live `kHz` waveform preview, `Prev`/`Retry`/`Skip`/`Pause`/`Stop`, secondary command verification), **Sequence Builder** (ordered IR signal steps + bounded `50..10000 ms` waits, `Run Sequence`/`Step`/`Stop`, session history), **Custom IR Remote Layout Editor** (`Add`/`Rename`/`Move`/`Remove`/`Reset` + SAF JSON export while keeping bundled presets immutable), and honest `UsbManager` IR-receiver gating.
 3. **Local Smart Home IoT Control (`Tuya LAN v3.1–v3.5`, `MQTT`, `Home Assistant LAN`)**
    - Tuya-style Smart Home dashboard with `Favorites | All | Unassigned` tabs, a 5-item `+ Add` dropdown (`Add Device`, `Create Automation`, `Create Tap-to-Run`, `Add Card`, `Scan QR Code`), customizable dashboard cards (`Add Card`), honest offline `Indoor Environment` telemetry (shows `No local sensor paired` without fabricating weather), `Ask Local AI` shortcut bar, device availability badges (`Online`, `Offline`, `Connecting...`, `Unavailable`), favorites, and high-risk confirmation for `SMART_PUMP` / pump loads.
-   - Bounded LAN discovery (`Tuya UDP 6666/6667`, `NSD/mDNS`, `SSDP`), on-demand Camera2 + `zxing-core` offline QR provisioning (`remoteplus://pair?...` and JSON with honest `MT:` Matter rejection), and RFC1918/loopback validation (`LanAddressValidator`) blocking public internet hosts.
+   - Contextual **Protocol-Specific Pairing Guides** (`Tuya Wi-Fi EZ/AP`, `Local MQTT`, `Home Assistant LAN`) + honest BLE/Matter capability disclosure inside `AddDeviceScreen`, bounded LAN discovery (`Tuya UDP 6666/6667`, `NSD/mDNS`, `SSDP`), on-demand Camera2 + `zxing-core` offline QR provisioning (`remoteplus://pair?...` and JSON with honest `MT:` Matter rejection), and RFC1918/loopback validation (`LanAddressValidator`).
    - `TuyaLocal` (`3.1`, `3.3`, `3.4` session HMAC-SHA256, `3.5` 6699 AES-GCM) and SAF JSON credential import, with all `localKey` / broker secrets / bearer tokens encrypted at rest in **Android Keystore AES-256-GCM** (`CredentialStore`) and never stored in Room SQLite.
    - Multi-home / Room organization and **Device Groups** for simultaneous multi-bulb/multi-device control and scheduling.
 4. **4-Tab Smart Plug Control & Energy Monitoring (`:feature:energy`)**
-   - Organizes smart plugs into 4 tabs: `Power`, 6-mode `Timer` (`Countdown`, `Schedule`, `Circulate`, `Random`, `Inching` DP 44, `Astronomical` offline NOAA sunrise/sunset with persisted coordinates), 2-subtab `Electricity` (`Statistics` with `< Prev / Next >` historical navigation + interactive bar chart tooltips + `Today`/`Month` kWh, and `Operation Monitoring` with 24h `TelemetryTrendChart`, PF, Min/Avg/Max W, active minutes, and DP 26 fault status), and 5-section `Settings` (`Safety & Locks`, `Relay Restore`, `LED Mode`, `Overcharge/Overload Guard`, and confirmed `Clear Power Data`).
+   - Organizes smart plugs into 4 tabs: **Power** (side-by-side `Live power` + `Today` tiles and **2×2 `Quick controls` grid** for `Schedule`, `Countdown`, `Child lock`, and `Smart Off`), 6-mode `Timer` (`Countdown`, `Schedule`, `Circulate`, `Random`, `Inching` DP 44, `Astronomical` offline NOAA sunrise/sunset with persisted coordinates), 2-subtab `Electricity` (`Statistics` with `< Prev / Next >` historical navigation + interactive bar chart tooltips + `Today`/`Month` kWh, and `Operation Monitoring` with 24h `TelemetryTrendChart`, PF, Min/Avg/Max W, active minutes, and DP 26 fault status), and 5-section `Settings` (including Smart Off **Threshold (`W`) / Obs (`min`) / Grace (`min`, `0..60`)** with stale-telemetry rejection & high-risk pump warnings).
    - Displays live Watt (`W`), Voltage (`V`), Current (`mA`), and Cumulative `kWh` (non-metering plugs show `—`; never fabricated), submeter non-double-counting, and timezone-aware SAF CSV export.
 5. **Automation Engine, Templates & Defense-in-Depth Child Lock (`:feature:automation`)**
-   - **Tap-to-Run Scenes**, **Recommended Local Templates** (`Evening Living Room Lights`, `Sunset Porch`, `Overcharge Cutoff`, `Safe Water Pump Timer`), and a structured `1. IF Trigger -> 2. Conditions (ALL AND / ANY OR) -> 3. THEN Actions` builder supporting `DELAY_SECONDS`, `TRIGGER_SCENE`, `SEND_LOCAL_NOTIFICATION`, and live conflict advisories via `AlarmManager` + 15-min `WorkManager` reconciliation + `BOOT_COMPLETED` recovery.
+   - **Tap-to-Run Scenes**, **Recommended Local Templates** (`Evening Living Room Lights`, `Sunset Porch`, `Overcharge Cutoff`, `Safe Water Pump Timer`), and a structured `1. IF Trigger -> 2. Conditions (ALL AND / ANY OR) -> 3. THEN Actions` builder supporting `DELAY_SECONDS`, `TRIGGER_SCENE`, `SEND_LOCAL_NOTIFICATION`, startup grace period + stale telemetry guard on `OVERCHARGE_CUTOFF`, and live conflict advisories via `AlarmManager` + 15-min `WorkManager` reconciliation + `BOOT_COMPLETED` recovery.
    - **Child Lock Security:** Distinct **Physical Button Lock** (Tuya DP 41, disclosing hardware firmware 4-press/power-cycle override behavior), **App Child Lock** (`BiometricPrompt` + salted SHA-256 PIN across UI, Scenes, and AI), and **Anti Rapid-Tap** per-plug cooldown.
 6. **Local Agentic AI (`Gemma 4 E2B IT`) & Bilingual Push-to-Talk (`ID / EN`)**
    - Uses `com.google.ai.edge.litertlm:litertlm-android` (`0.13.1`) with SAF `.litertlm` model import (no weights bundled in repo/APK).
-   - Allowlisted `RemoteToolExecutor` supports all 9 AC protocols, IR key normalization, Water Heater safety confirmation, Smart Plugs, Room Groups, live wattage, energy usage queries, scenes, and schedule proposals requiring explicit user confirmation in UI.
+   - Allowlisted `RemoteToolExecutor` exposes **26 typed tools** across all 9 AC protocols, IR key normalization, IR catalog search, Water Heater safety confirmation, Smart Plugs, Smart Off proposals, pairing guidance, Room Groups, live wattage, energy usage queries, scenes, `1500 ms` identical-call deduplication (`DUPLICATE_SUPPRESSED`), `"Name (Room)"` disambiguation chips, `ActionFeedbackCard` verification without raw JSON, dynamic Room prompt suggestions, active-turn `Cancel`, and top-bar `Clear session`.
 7. **Release Hardening & Security**
    - Zero startup runtime permission popups; zero automatic App Settings redirects.
    - `networkSecurityConfig` enforces `cleartextTrafficPermitted="false"`; R8 minification & resource shrinking verified on physical Android 16 ARM64 hardware (`16 KB` ELF `PT_LOAD` and `zipalign -P 16` aligned).
@@ -61,6 +61,12 @@ Captured on physical **POCO X7 Pro (`2412DPC0AG`, Android 16, `arm64-v8a`)**:
 | Redesigned Home (`Paper`) | Single-Viewport AC Remote | 4-Tab Smart Plug (`108dp` Power) | Pinned AI Composer (`adjustResize`) |
 | :---: | :---: | :---: | :---: |
 | ![Home Light](output/sprint-04/evidence/after/14-home-light.png) | ![AC Remote Dark](output/sprint-04/evidence/after/06-ac-remote-dark.png) | ![Smart Plug Dark](output/sprint-04/evidence/after/08-smart-plug-4tabs-dark.png) | ![AI IME Dark](output/sprint-04/evidence/after/12-ai-ime-dark.png) |
+
+### Sprint 04 Continuation Highlights (POCO X7 Pro)
+
+| IR Lab Guided Waveform | IR Lab Sequence Builder | Plug 2×2 Quick Controls (`Pompa Air`) | AI Dynamic Prompts & IME |
+| :---: | :---: | :---: | :---: |
+| ![IR Lab Easy](output/sprint-04/revision-01/evidence/01-ir-lab-easy-light.png) | ![IR Lab Sequence](output/sprint-04/revision-01/evidence/03-ir-lab-sequence.png) | ![Plug Quick Controls](output/sprint-04/revision-01/evidence/05-smart-plug-power-light.png) | ![AI IME Dynamic](output/sprint-04/revision-01/evidence/07-assistant-ime-light.png) |
 
 ---
 
@@ -116,6 +122,15 @@ $env:ANDROID_SERIAL="QSWSEMRKNFZ9LJRC"
 
 ## Documentation, Security & Verification Reports
 
+- **Sprint 04 Rev 01 (Continuation — Agentic AI, IR Lab Sequence & Search, Smart Off Grace, Pairing Guides):**
+  - [output/sprint-04/revision-01/summary.md](output/sprint-04/revision-01/summary.md)
+  - [output/sprint-04/revision-01/checklist.md](output/sprint-04/revision-01/checklist.md)
+  - [output/sprint-04/revision-01/test-results.md](output/sprint-04/revision-01/test-results.md)
+  - [output/sprint-04/revision-01/screen-coverage.md](output/sprint-04/revision-01/screen-coverage.md)
+  - [output/sprint-04/revision-01/feature-parity-matrix.md](output/sprint-04/revision-01/feature-parity-matrix.md)
+  - [output/sprint-04/revision-01/device-capability-matrix.md](output/sprint-04/revision-01/device-capability-matrix.md)
+  - [output/sprint-04/revision-01/ai-tool-registry.md](output/sprint-04/revision-01/ai-tool-registry.md)
+  - [output/sprint-04/revision-01/MANUAL_GUIDE.md](output/sprint-04/revision-01/MANUAL_GUIDE.md)
 - **Sprint 04 (UI/UX Redesign, Anti-AI Slop & Full IR / Tuya Regression):**
   - [output/sprint-04/summary.md](output/sprint-04/summary.md)
   - [output/sprint-04/checklist.md](output/sprint-04/checklist.md)
@@ -145,7 +160,7 @@ $env:ANDROID_SERIAL="QSWSEMRKNFZ9LJRC"
 
 ## Current Verification Status
 
-- **Offline Rust (`18` `ir-core` + `2` `ir-jni` = `20` tests, `fmt`, `clippy`), JVM Unit Tests (`58` XML suites / `182` tests: `91` debug + `91` release, `0` failed, `0` skipped), OpenSpec (`7/7`), Room `v1->v5` (`7/7`), Keystore AES-GCM (`1/1`), POCO X7 Pro `:app` UI & Parity Tests (`17` executed: `16` passed including `Sprint04UiRedesignAndroidTest`, `Sprint03EndToEndAndroidTest`, `MiRemoteParityAndroidTest`, `TvPairingAndRemoteAndroidTest`, `TuyaParityAndroidTest`; `1` expected non-IR skip on physical IR phone; `0` failed), and R8 Release (`55,659,700` B, `zipalign -c -P 16` exit `0`, `16384` ELF `PT_LOAD` aligned):** `PASS`
+- **Offline Rust (`18` `ir-core` + `2` `ir-jni` = `20` tests, `fmt`, `clippy`), JVM Unit Tests (`64` XML suites / `194` tests: `97` debug + `97` release, `0` failed, `0` skipped), OpenSpec (`8/8`), Room `v1->v5` (`7/7`), Keystore AES-GCM (`1/1`), POCO X7 Pro `:app` UI & Parity Tests (`21` executed: `20` passed including `Sprint04ContinuationAndroidTest`, `Sprint04UiRedesignAndroidTest`, `Sprint03EndToEndAndroidTest`, `MiRemoteParityAndroidTest`, `TvPairingAndRemoteAndroidTest`, `TuyaParityAndroidTest`; `1` expected non-IR skip on physical IR phone; `0` failed), and R8 Release (`55,712,072` B, `zipalign -c -P 16` exit `0`, `16384` ELF `PT_LOAD` aligned):** `PASS`
 - **External Physical Appliance IR Reception & Live Physical Tuya Smart Plug / Bulb LAN Actuation:** `BLOCKED` pending physical external IR targets and Tuya port-6668 hardware on the local subnet (verified via clean-room encoders, hardware `ConsumerIrManager` transmission on POCO X7 Pro, and loopback `UniversalDeviceDispatcher`).
 - **On-Device `.litertlm` Token Generation:** `BLOCKED` until external `gemma-4-E2B-it-litert-lm` weights are imported via SAF on the physical phone.
 - **GitHub Release & Signing Boundary:** Google Play Store excluded per spec; unsigned R8 pre-releases (`zipalign -P 16` + `SHA256SUMS.txt`) are published via GitHub Actions unless `ANDROID_KEYSTORE_*` secrets are configured.

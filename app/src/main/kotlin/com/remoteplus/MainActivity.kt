@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -215,31 +216,31 @@ internal fun RemotePlusNavHost(
                             selected = currentRoute == RemoteRoutes.DEVICES,
                             onClick = { navigateTop(RemoteRoutes.DEVICES) },
                             icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                            label = { Text("Home") },
+                            label = { Text("Home", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                         )
                         NavigationBarItem(
                             selected = currentRoute == RemoteRoutes.ENERGY,
                             onClick = { navigateTop(RemoteRoutes.ENERGY) },
                             icon = { Icon(Icons.Filled.Bolt, contentDescription = null) },
-                            label = { Text("Energy") },
+                            label = { Text("Energy", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                         )
                         NavigationBarItem(
                             selected = currentRoute == RemoteRoutes.SMART,
                             onClick = { navigateTop(RemoteRoutes.SMART) },
                             icon = { Icon(Icons.Filled.Schedule, contentDescription = null) },
-                            label = { Text("Smart") },
+                            label = { Text("Smart", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                         )
                         NavigationBarItem(
                             selected = currentRoute == RemoteRoutes.ASSISTANT,
                             onClick = { navigateTop(RemoteRoutes.ASSISTANT) },
                             icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null) },
-                            label = { Text("AI") },
+                            label = { Text("AI", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                         )
                         NavigationBarItem(
                             selected = currentRoute == RemoteRoutes.SETTINGS,
                             onClick = { navigateTop(RemoteRoutes.SETTINGS) },
                             icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                            label = { Text("Settings") },
+                            label = { Text("Settings", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
                         )
                     }
                 }
@@ -355,11 +356,20 @@ internal fun RemotePlusNavHost(
                                     speechController = sharedContainer.createSpeechController(coroutineScope),
                                     smartRepo = sharedContainer.smartHomeRepository,
                                     scheduler = sharedContainer.automationScheduler,
+                                    deviceRepository = sharedContainer.repository,
                                 )
                             }
                         },
                     )
-                    AssistantRoute(viewModel = viewModel)
+                    AssistantRoute(
+                        viewModel = viewModel,
+                        onNavigateRoute = { routeKey ->
+                            when (routeKey) {
+                                "ir_lab" -> navController.navigate(RemoteRoutes.IR_LAB)
+                                "add_device" -> navController.navigate(RemoteRoutes.add())
+                            }
+                        },
+                    )
                 }
 
                 composable(RemoteRoutes.SETTINGS) {

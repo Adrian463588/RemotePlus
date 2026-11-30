@@ -587,6 +587,7 @@ fun AddDeviceScreen(
                                 )
                             }
                         }
+                        PairingGuideCard(transportType = TransportType.TUYA_LAN)
                     }
 
                     AddDeviceMode.SCAN_QR -> {
@@ -737,6 +738,7 @@ fun AddDeviceScreen(
                                 )
                             }
                         }
+                        PairingGuideCard(transportType = d.transportType)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.space8)) {
                             OutlinedTextField(
                                 value = d.ipAddress,
@@ -845,6 +847,49 @@ fun AddDeviceScreen(
                     }
                 }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PairingGuideCard(transportType: TransportType) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val (title, steps) = when (transportType) {
+        TransportType.TUYA_LAN -> "Tuya Wi-Fi / LAN Pairing Guide" to listOf(
+            "1. Hold device button 5s for fast-blink EZ mode (or hold again for slow-blink AP mode per manual).",
+            "2. Ensure device & phone share the same 2.4 GHz Wi-Fi LAN.",
+            "3. Enter Local IP, Device ID, protocol (v3.1–v3.5), and 16-char Local Key (or import offline JSON).",
+        )
+        TransportType.MQTT -> "Local MQTT / Tasmota / ESPHome Guide" to listOf(
+            "1. Open device Wi-Fi portal and enable local MQTT on port 1883.",
+            "2. Point broker IP to your LAN Mosquitto/broker host and confirm topic/device ID.",
+            "3. Enter optional broker username/password (stored encrypted in Android Keystore).",
+        )
+        TransportType.LAN_HTTP -> "Home Assistant Local LAN Guide" to listOf(
+            "1. Open Home Assistant Profile -> Long-Lived Access Tokens and generate a local token.",
+            "2. Confirm HA LAN IP & port (default 8123) and entity ID (e.g. switch.living_plug).",
+            "3. Paste token into Local Key / Token below; zero cloud URLs leave your LAN.",
+        )
+        else -> "Local Adapter Pairing Disclosure" to listOf(
+            "1. Connect phone and local gateway to the same LAN.",
+            "2. BLE mesh / uncommissioned Matter/Thread require dedicated commissioning adapters (not emulated).",
+        )
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = colors.secondaryContainer.copy(alpha = 0.5f),
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(Layout.space12),
+            verticalArrangement = Arrangement.spacedBy(Layout.space4),
+        ) {
+            Text(title, style = typography.titleSmall, fontWeight = FontWeight.Bold)
+            steps.forEach { step ->
+                Text(step, style = typography.bodySmall, color = colors.onSurface)
             }
         }
     }

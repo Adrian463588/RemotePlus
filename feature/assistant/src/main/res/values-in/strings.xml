@@ -17,4 +17,8 @@
     <string name="assistant_chip_1">Set bedroom AC to 24°C Cool</string>
     <string name="assistant_chip_2">Nyalakan AC kamar dan atur ke 24 derajat</string>
     <string name="assistant_chip_3">Daftar semua perangkat tersimpan</string>
+    <string name="assistant_clear_session">Bersihkan sesi</string>
+    <string name="assistant_cancel_generation">Batalkan</string>
+    <string name="assistant_suggested_actions">Saran perintah</string>
+    <string name="assistant_choose_device">Pilih perangkat</string>
 </resources>

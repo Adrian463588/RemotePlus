@@ -3,9 +3,12 @@ package com.remoteplus.feature.remote
 import com.remoteplus.core.database.DeviceRepository
 import com.remoteplus.core.database.SaveDeviceResult
 import com.remoteplus.core.model.CarrierRange
+import com.remoteplus.core.model.CustomProfile
+import com.remoteplus.core.model.CustomRemoteSignal
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.IrCapabilities
 import com.remoteplus.core.model.IrFrame
+import com.remoteplus.core.model.ManualProtocol
 import com.remoteplus.core.model.PairedDevice
 import com.remoteplus.core.model.TvAction
 import com.remoteplus.core.model.TvSignal
@@ -226,6 +229,57 @@ class TvRemoteViewModelTest {
         assertEquals(1, deletedCount)
     }
 
+    @Test
+    fun customRemoteEditorSupportsAddRenameReorderRemoveResetAndExport() = runTest(dispatcher) {
+        val customProfile = CustomProfile(
+            profileId = "custom-abc",
+            name = "Projector Custom",
+            room = "Study",
+            category = DeviceCategory.PROJECTOR,
+            signals = listOf(
+                CustomRemoteSignal("Power", ManualProtocol.NEC, 38_000, "00", "01", listOf(9_000, 4_500, 560)),
+                CustomRemoteSignal("Menu", ManualProtocol.NEC, 38_000, "00", "02", listOf(9_000, 4_500, 560)),
+            ),
+        )
+        val device = PairedDevice(11L, "p-custom", "custom-abc", "Custom IR", "NEC", "Projector Custom", "Study", 1L, category = DeviceCategory.PROJECTOR)
+        val repo = InMemoryRepo(device, initialCustom = customProfile)
+        val irDispatcher = IrDispatcher(
+            object : IrTransport {
+                override fun capabilities() = IrCapabilities.Ready(listOf(CarrierRange(30_000, 56_000)))
+                override fun transmit(frame: IrFrame) = Unit
+            },
+            dispatcher,
+        )
+        val vm = TvRemoteViewModel(11L, repo, createCatalog(IrProfileDecodeResult.Rejected), irDispatcher, dispatcher)
+        advanceUntilIdle()
+
+        val initialReady = vm.uiState.value as TvRemoteUiState.Ready
+        assertTrue(initialReady.isCustomProfile)
+        assertEquals(listOf("Power", "Menu"), initialReady.profile.signals.map { it.name })
+
+        vm.addCustomButton("HDMI 1", "Menu")
+        advanceUntilIdle()
+        vm.renameCustomButton(2, "Source HDMI")
+        advanceUntilIdle()
+        vm.moveCustomButton(2, 0)
+        // delta move up cleanly
+        vm.moveCustomButton(2, -1)
+        advanceUntilIdle()
+        assertEquals(listOf("Power", "Source HDMI", "Menu"), (vm.uiState.value as TvRemoteUiState.Ready).profile.signals.map { it.name })
+
+        vm.removeCustomButton(2)
+        advanceUntilIdle()
+        assertEquals(2, (vm.uiState.value as TvRemoteUiState.Ready).profile.signals.size)
+
+        val exported = vm.exportCustomProfileJson()
+        assertNotNull(exported)
+        assertTrue(exported!!.contains("Source HDMI"))
+
+        vm.resetCustomLayout()
+        advanceUntilIdle()
+        assertEquals(listOf("Power", "Menu"), (vm.uiState.value as TvRemoteUiState.Ready).profile.signals.map { it.name })
+    }
+
     private fun createCatalog(decodeResult: IrProfileDecodeResult): BundledTvCatalog {
         val assetsDir = listOf(
             File("app/src/main/assets"),
@@ -238,10 +292,20 @@ class TvRemoteViewModelTest {
         )
     }
 
-    private class InMemoryRepo(initial: PairedDevice?) : DeviceRepository {
+    private class InMemoryRepo(
+        initial: PairedDevice?,
+        initialCustom: CustomProfile? = null,
+    ) : DeviceRepository {
         private val flow = MutableStateFlow(listOfNotNull(initial))
+        private val customProfiles = MutableStateFlow(
+            initialCustom?.let { mapOf(it.profileId to it) } ?: emptyMap(),
+        )
         var duplicated: PairedDevice? = null
         override fun observeDevices(): Flow<List<PairedDevice>> = flow
+        override suspend fun getCustomProfile(profileId: String): CustomProfile? = customProfiles.value[profileId]
+        override suspend fun saveCustomProfile(profile: CustomProfile) {
+            customProfiles.value = customProfiles.value + (profile.profileId to profile)
+        }
         override fun observeDevice(id: Long): Flow<PairedDevice?> =
             flow.map { list -> list.firstOrNull { it.id == id } }
 
