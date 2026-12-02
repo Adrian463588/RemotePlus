@@ -7,6 +7,8 @@ pub const AC_FLAG_TURBO: i32 = 1 << 3;
 pub const AC_FLAG_ECO: i32 = 1 << 4;
 pub const AC_FLAG_QUIET: i32 = 1 << 5;
 pub const AC_FLAG_DISPLAY_LED: i32 = 1 << 6;
+pub const AC_FLAG_ECO_LEVEL_SHIFT: i32 = 8;
+pub const AC_FLAG_ECO_LEVEL_MASK: i32 = 0x3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AcProtocol {
@@ -25,6 +27,7 @@ pub enum AcProtocol {
     ToshibaAc,
     FujitsuAc,
     Kelvinator64,
+    LgEsaver28,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +86,7 @@ pub struct AcRequest {
     pub sleep: bool,
     pub turbo: bool,
     pub eco: bool,
+    pub eco_level: u8,
     pub quiet: bool,
     pub display_led: bool,
     pub trigger: AcTrigger,
@@ -106,6 +110,7 @@ impl AcProtocol {
             12 => Ok(Self::ToshibaAc),
             13 => Ok(Self::FujitsuAc),
             14 => Ok(Self::Kelvinator64),
+            15 => Ok(Self::LgEsaver28),
             _ => Err(ParseError::UnsupportedProtocol),
         }
     }
@@ -213,6 +218,7 @@ fn finalize_lg_word(command16: u32) -> u32 {
 fn encode_lg_request(
     req: &AcRequest,
     is_dual_inverter: bool,
+    is_esaver: bool,
 ) -> Result<(u32, Vec<i32>), ParseError> {
     if !(16..=30).contains(&req.temp_c) {
         return Err(ParseError::CommandOutOfRange);
@@ -242,6 +248,35 @@ fn encode_lg_request(
         AcTrigger::Turbo if req.power && req.turbo => 0x881_0089,
         AcTrigger::DisplayLed => 0x88C_00A6,
         AcTrigger::Sleep if req.power && req.sleep => 0x881_3E02,
+        AcTrigger::Eco => {
+            if !req.power {
+                return Err(ParseError::CommandOutOfRange);
+            }
+            if is_esaver {
+                if req.eco {
+                    0x881_0045
+                } else {
+                    encode_lg_ac_word(true, req.temp_c, req.mode, req.fan, req.swing_v)?
+                }
+            } else if !req.eco {
+                // ESPHome climate_ir_lg COOL_ENERG_CTRL_OFF (0x88C0000 | 0x7F0 | checksum 0x2)
+                0x88C_7F02
+            } else {
+                // ESPHome climate_ir_lg COOL_ENERG_CTRL_80/60/40
+                match req.eco_level {
+                    2 => 0x88C_7E01,
+                    3 => 0x88C_8004,
+                    _ => 0x88C_7D00,
+                }
+            }
+        }
+        AcTrigger::Quiet => {
+            if !req.power {
+                return Err(ParseError::CommandOutOfRange);
+            }
+            // ESPHome climate_ir_lg QUIET_OUTDOOR_ON/OFF
+            if req.quiet { 0x88C_A60C } else { 0x88C_A70D }
+        }
         _ => encode_lg_ac_word(req.power, req.temp_c, req.mode, req.fan, req.swing_v)?,
     };
     let (hdr_mark, hdr_space, bit_mark) = if is_dual_inverter {
@@ -1264,7 +1299,7 @@ fn encode_kelvinator_64(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> 
 /// Packs extended AC full-state frame `[carrier_hz, summary_word, timings_len, ...timings_us]`.
 pub fn encode_ac_request_packed(req: &AcRequest) -> Result<Vec<i32>, ParseError> {
     let (word, timings) = match req.protocol {
-        AcProtocol::Lg28 => encode_lg_request(req, false)?,
+        AcProtocol::Lg28 => encode_lg_request(req, false, false)?,
         AcProtocol::Coolix24 => encode_coolix_request(req)?,
         AcProtocol::Gree64 => encode_gree_64(req)?,
         AcProtocol::DaikinArc => encode_daikin_arc(req)?,
@@ -1273,12 +1308,13 @@ pub fn encode_ac_request_packed(req: &AcRequest) -> Result<Vec<i32>, ParseError>
         AcProtocol::SharpAc => encode_sharp_ac(req)?,
         AcProtocol::SamsungAc => encode_samsung_ac(req)?,
         AcProtocol::Tcl112 => encode_tcl_112(req)?,
-        AcProtocol::Lg2Dual28 => encode_lg_request(req, true)?,
+        AcProtocol::Lg2Dual28 => encode_lg_request(req, true, false)?,
         AcProtocol::Midea48 => encode_midea_48(req)?,
         AcProtocol::HaierAc => encode_haier_ac(req)?,
         AcProtocol::ToshibaAc => encode_toshiba_ac(req)?,
         AcProtocol::FujitsuAc => encode_fujitsu_ac(req)?,
         AcProtocol::Kelvinator64 => encode_kelvinator_64(req)?,
+        AcProtocol::LgEsaver28 => encode_lg_request(req, false, true)?,
     };
     crate::validate_frame(NEC_CARRIER_HZ, &timings)?;
     let mut packed = Vec::with_capacity(3 + timings.len());
@@ -1307,6 +1343,7 @@ mod tests {
             sleep: false,
             turbo: false,
             eco: false,
+            eco_level: 0,
             quiet: false,
             display_led: true,
             trigger: AcTrigger::FullState,
@@ -1383,8 +1420,8 @@ mod tests {
     }
 
     #[test]
-    fn all_fifteen_ac_protocols_stay_within_android_limits_and_react_to_state_changes() {
-        for id in 0..=14 {
+    fn all_ac_protocols_stay_within_android_limits_and_react_to_state_changes() {
+        for id in 0..=15 {
             let proto = AcProtocol::from_id(id).expect("valid AC protocol id");
             let r1 = base_req(proto);
             let p1 = encode_ac_request_packed(&r1).expect("base encode");
@@ -1452,5 +1489,126 @@ mod tests {
             encode_ac_request_packed(&base_req(AcProtocol::Kelvinator64)).expect("Kelvinator");
         assert_eq!(&kelv[3..5], &[9_010, 4_505]);
         assert_eq!(kelv[2], 279);
+    }
+
+    #[test]
+    fn lg_and_lg2_eco_and_quiet_encode_documented_energy_control_frames() {
+        // ESPHome climate_ir_lg CommandSys documented vectors:
+        // COOL_ENERG_CTRL_80 = 0x88C7D00, 60 = 0x88C7E01, 40 = 0x88C8004, OFF = 0x88C7F02
+        // QUIET_OUTDOOR_ON = 0x88CA60C, QUIET_OUTDOOR_OFF = 0x88CA70D
+        let eco_80 = crate::encode_ac_state_v2_packed(
+            0,
+            true,
+            24,
+            0,
+            0,
+            AC_FLAG_ECO | AC_FLAG_DISPLAY_LED | (1 << 8),
+            0,
+            0,
+            AcTrigger::Eco as i32,
+        )
+        .expect("LG Eco 80%");
+        assert_eq!(eco_80[1], 0x88C_7D00_u32 as i32);
+        assert_eq!(&eco_80[3..5], &[8_500, 4_250]);
+
+        let eco_60 = crate::encode_ac_state_v2_packed(
+            9,
+            true,
+            24,
+            0,
+            0,
+            AC_FLAG_ECO | AC_FLAG_DISPLAY_LED | (2 << 8),
+            0,
+            0,
+            AcTrigger::Eco as i32,
+        )
+        .expect("LG2 Eco 60%");
+        assert_eq!(eco_60[1], 0x88C_7E01_u32 as i32);
+        assert_eq!(&eco_60[3..5], &[3_200, 9_900]);
+
+        let eco_40 = crate::encode_ac_state_v2_packed(
+            0,
+            true,
+            24,
+            0,
+            0,
+            AC_FLAG_ECO | (3 << 8),
+            0,
+            0,
+            AcTrigger::Eco as i32,
+        )
+        .expect("LG Eco 40%");
+        assert_eq!(eco_40[1], 0x88C_8004_u32 as i32);
+
+        let eco_off = crate::encode_ac_state_v2_packed(
+            0,
+            true,
+            24,
+            0,
+            0,
+            AC_FLAG_DISPLAY_LED,
+            0,
+            0,
+            AcTrigger::Eco as i32,
+        )
+        .expect("LG Eco OFF");
+        assert_eq!(eco_off[1], 0x88C_7F02_u32 as i32);
+
+        let quiet_on = crate::encode_ac_state_v2_packed(
+            0,
+            true,
+            24,
+            0,
+            0,
+            AC_FLAG_QUIET,
+            0,
+            0,
+            AcTrigger::Quiet as i32,
+        )
+        .expect("LG Quiet ON");
+        assert_eq!(quiet_on[1], 0x88C_A60C_u32 as i32);
+
+        let quiet_off =
+            crate::encode_ac_state_v2_packed(9, true, 24, 0, 0, 0, 0, 0, AcTrigger::Quiet as i32)
+                .expect("LG2 Quiet OFF");
+        assert_eq!(quiet_off[1], 0x88C_A70D_u32 as i32);
+
+        // Power OFF + Eco must fail explicitly
+        assert_eq!(
+            crate::encode_ac_state_v2_packed(
+                0,
+                false,
+                24,
+                0,
+                0,
+                AC_FLAG_ECO,
+                0,
+                0,
+                AcTrigger::Eco as i32,
+            ),
+            Err(ParseError::CommandOutOfRange)
+        );
+
+        // Legacy LG e-Saver toggle (id 15) emits documented 0x8810045 without leaking to other brands
+        let esaver = crate::encode_ac_state_v2_packed(
+            15,
+            true,
+            24,
+            0,
+            0,
+            AC_FLAG_ECO,
+            0,
+            0,
+            AcTrigger::Eco as i32,
+        )
+        .expect("LG e-Saver");
+        assert_eq!(esaver[1], 0x881_0045_u32 as i32);
+        assert_eq!(&esaver[3..5], &[8_500, 4_250]);
+
+        let mut coolix = base_req(AcProtocol::Coolix24);
+        coolix.eco = true;
+        coolix.trigger = AcTrigger::Eco;
+        let coolix_word = encode_ac_request_packed(&coolix).expect("Coolix Eco");
+        assert_ne!(coolix_word[1], 0x88C_7D00_u32 as i32);
     }
 }

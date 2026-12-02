@@ -83,6 +83,10 @@ class AcRemoteViewModelTest {
             deviceFlow.value = deviceFlow.value.copy(name = name, room = room)
             return true
         }
+        override suspend fun updateDeviceProfile(id: Long, profileId: String, model: String, protocolLabel: String): Boolean {
+            deviceFlow.value = deviceFlow.value.copy(profileId = profileId, model = model, protocolLabel = protocolLabel)
+            return true
+        }
         override suspend fun duplicateDevice(id: Long, newPairingId: String, copySuffix: String): SaveDeviceResult {
             duplicated = deviceFlow.value.copy(id = 99L, pairingId = newPairingId, name = "${deviceFlow.value.name} ($copySuffix)")
             return SaveDeviceResult.Saved(99L)
@@ -226,5 +230,54 @@ class AcRemoteViewModelTest {
         advanceUntilIdle()
         job.cancel()
         assertEquals(1, deletedCount)
+    }
+
+    @Test
+    fun `lg standard 28-bit supports eco and quiet state transitions without silent rejection`() = runTest(dispatcher) {
+        val lgAc = PairedDevice(10L, "p10", "ac-lg-standard-28", "LG", "Split AC", "AC LG", "Kamar", 1L, category = DeviceCategory.AC)
+        val lgRepo = FakeAcRepo(lgAc)
+        val lgTransport = FakeTransport()
+        val triggers = mutableListOf<AcCommandTrigger>()
+        val vm = AcRemoteViewModel(
+            10L,
+            lgRepo,
+            IrDispatcher(lgTransport, dispatcher),
+            { _, st ->
+                triggers.add(st.trigger)
+                NativeEncodeResult.Ready(IrFrame(38_000, intArrayOf(8_500, 4_250)), packetWord = 0x88C7D00)
+            },
+            dispatcher,
+        )
+        advanceUntilIdle()
+
+        vm.toggleEco()
+        advanceUntilIdle()
+        val afterEco = vm.uiState.value as AcRemoteUiState.Ready
+        assertNull("LG_28BIT Eco must be supported, got: ${afterEco.errorBanner}", afterEco.errorBanner)
+        assertTrue(afterEco.desired.ecoMode)
+        assertEquals(AcMode.COOL, afterEco.desired.mode)
+        assertEquals(listOf(AcCommandTrigger.ECO), triggers)
+
+        vm.toggleQuiet()
+        advanceUntilIdle()
+        val afterQuiet = vm.uiState.value as AcRemoteUiState.Ready
+        assertTrue(afterQuiet.desired.quietMode)
+        assertEquals(listOf(AcCommandTrigger.ECO, AcCommandTrigger.QUIET), triggers)
+
+        // Setting Eco level 60% & 40% propagates cleanly and switching variant preserves name & room
+        vm.setEcoLevel(60)
+        advanceUntilIdle()
+        assertEquals(60, (vm.uiState.value as AcRemoteUiState.Ready).desired.ecoLevelPct)
+
+        vm.selectMode(AcMode.DRY)
+        advanceUntilIdle()
+        assertEquals(false, (vm.uiState.value as AcRemoteUiState.Ready).desired.ecoMode)
+
+        vm.switchProfileVariant("ac-lg-esaver-28", "Split AC e-Saver", "LG AC e-Saver (28-bit)")
+        advanceUntilIdle()
+        val switched = vm.uiState.value as AcRemoteUiState.Ready
+        assertEquals("AC LG", switched.device.name)
+        assertEquals("Kamar", switched.device.room)
+        assertEquals(AcProtocol.LG_ESAVER_28BIT, switched.desired.protocol)
     }
 }

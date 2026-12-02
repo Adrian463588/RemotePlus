@@ -185,6 +185,7 @@ class UniversalDeviceCatalog(
         val NATIVE_AC_ENTRIES: List<NativeAcCatalogEntry> = listOf(
             NativeAcCatalogEntry("ac-lg-standard-28", "LG", "Split AC Standard (28-bit Checksum)", AcProtocol.LG_28BIT),
             NativeAcCatalogEntry("ac-lg-inverter-dual", "LG", "Dual Inverter Split AC (3200/9900 us)", AcProtocol.LG2_DUAL_28BIT),
+            NativeAcCatalogEntry("ac-lg-esaver-28", "LG", "Split AC e-Saver (0x8810045 Toggle)", AcProtocol.LG_ESAVER_28BIT),
             NativeAcCatalogEntry("ac-daikin-arc433", "Daikin", "ARC433 Series Split AC (35-Byte)", AcProtocol.DAIKIN_ARC),
             NativeAcCatalogEntry("ac-daikin-ftxm", "Daikin", "FTXM / Inverter AC (35-Byte Profile B)", AcProtocol.DAIKIN_ARC),
             NativeAcCatalogEntry("ac-coolix-midea-24", "Midea / Coolix", "Coolix Complementary AC (24-bit)", AcProtocol.COOLIX_24BIT),

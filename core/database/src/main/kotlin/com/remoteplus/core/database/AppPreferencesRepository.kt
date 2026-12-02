@@ -41,6 +41,7 @@ data class UserPreferences(
     val edgeAiServerEnabled: Boolean = false,
     val edgeAiServerUrl: String = "http://127.0.0.1:8080/v1",
     val edgeAiServerModelName: String = "gemma-4-e2b-it",
+    val lastAssistantDiagnosticJson: String? = null,
 )
 
 class AppPreferencesRepository internal constructor(
@@ -73,7 +74,18 @@ class AppPreferencesRepository internal constructor(
             edgeAiServerEnabled = prefs[KEY_EDGE_AI_SERVER_ENABLED] ?: false,
             edgeAiServerUrl = prefs[KEY_EDGE_AI_SERVER_URL]?.takeIf { it.isNotBlank() } ?: "http://127.0.0.1:8080/v1",
             edgeAiServerModelName = prefs[KEY_EDGE_AI_SERVER_MODEL]?.takeIf { it.isNotBlank() } ?: "gemma-4-e2b-it",
+            lastAssistantDiagnosticJson = prefs[KEY_LAST_ASSISTANT_DIAGNOSTIC]?.takeIf { it.isNotBlank() },
         )
+    }
+
+    suspend fun setLastAssistantDiagnostic(jsonSnapshot: String?) {
+        dataStore.edit {
+            if (jsonSnapshot.isNullOrBlank()) {
+                it.remove(KEY_LAST_ASSISTANT_DIAGNOSTIC)
+            } else {
+                it[KEY_LAST_ASSISTANT_DIAGNOSTIC] = jsonSnapshot
+            }
+        }
     }
 
     suspend fun setSafWorkspace(treeUri: String?, displayPath: String) {
@@ -220,6 +232,7 @@ class AppPreferencesRepository internal constructor(
         val KEY_EDGE_AI_SERVER_ENABLED = booleanPreferencesKey("edge_ai_server_enabled")
         val KEY_EDGE_AI_SERVER_URL = stringPreferencesKey("edge_ai_server_url")
         val KEY_EDGE_AI_SERVER_MODEL = stringPreferencesKey("edge_ai_server_model")
+        val KEY_LAST_ASSISTANT_DIAGNOSTIC = stringPreferencesKey("last_assistant_diagnostic_json")
     }
 
     object TestFactory {

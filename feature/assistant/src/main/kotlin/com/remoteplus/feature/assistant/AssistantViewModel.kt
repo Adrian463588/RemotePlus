@@ -4,13 +4,18 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.remoteplus.core.ai.AiDiagnosticSnapshot
 import com.remoteplus.core.ai.AiStreamEvent
 import com.remoteplus.core.ai.AiTurnOutcome
+import com.remoteplus.core.ai.AssistantContextBudget
+import com.remoteplus.core.ai.AssistantIntentRouter
 import com.remoteplus.core.ai.AutomationProposalDto
+import com.remoteplus.core.ai.ChatContextTurn
 import com.remoteplus.core.ai.EdgeGalleryIntegration
 import com.remoteplus.core.ai.LiteRtAiEngine
 import com.remoteplus.core.ai.LocalModelController
 import com.remoteplus.core.ai.LocalOpenAiServerAiClient
+import com.remoteplus.core.ai.RemoteToolExecutor
 import com.remoteplus.core.ai.ToolExecutionResult
 import com.remoteplus.core.database.AiChatRepository
 import com.remoteplus.core.database.AppPreferencesRepository
@@ -70,6 +75,8 @@ data class AssistantUiState(
     val edgeAiServerUrl: String = "http://127.0.0.1:8080/v1",
     val edgeAiServerModelName: String = "gemma-4-e2b-it",
     val edgeGalleryInstalled: Boolean = false,
+    val hasDeterministicRouter: Boolean = false,
+    val latestDiagnosticJson: String? = null,
 )
 
 class AssistantViewModel(
@@ -83,11 +90,13 @@ class AssistantViewModel(
     private val preferencesRepository: AppPreferencesRepository? = null,
     private val localOpenAiClient: LocalOpenAiServerAiClient? = null,
     private val appContext: Context? = null,
+    private val toolExecutor: RemoteToolExecutor? = null,
 ) : ViewModel() {
     private val draftAndChat = MutableStateFlow(LocalChatState())
     private val json = Json { ignoreUnknownKeys = true }
     private var activeTurnJob: Job? = null
     private var messageIdSeq = 0L
+    private val intentRouter: AssistantIntentRouter? = toolExecutor?.let { AssistantIntentRouter(it) }
     private val edgeGalleryInstalledNow = appContext?.let {
         runCatching { EdgeGalleryIntegration.inspect(it).isInstalled }.getOrDefault(false)
     } ?: false
@@ -112,16 +121,22 @@ class AssistantViewModel(
         } else {
             local.inputDraft
         }
+        val effectiveLanguage = if (preferencesRepository != null) {
+            local.manualLanguageOverride ?: prefs.language
+        } else {
+            local.speechLanguage
+        }
+        val isId = effectiveLanguage == AppLanguage.INDONESIAN
         AssistantUiState(
             modelStatus = model,
             discoveredModels = discovered,
             speechState = speech,
-            speechLanguage = local.speechLanguage,
+            speechLanguage = effectiveLanguage,
             inputDraft = updatedDraft,
             isGenerating = local.isGenerating,
             messages = local.messages,
             approvedProposalKeys = local.approvedProposals,
-            suggestedPrompts = buildSuggestedPrompts(irDevices, iotDevices),
+            suggestedPrompts = buildSuggestedPrompts(irDevices, iotDevices, isId),
             showMicRationale = local.showMicRationale,
             micPermanentlyDenied = local.micPermanentlyDenied,
             bannerError = local.bannerError,
@@ -130,6 +145,8 @@ class AssistantViewModel(
             edgeAiServerUrl = prefs.edgeAiServerUrl,
             edgeAiServerModelName = prefs.edgeAiServerModelName,
             edgeGalleryInstalled = edgeGalleryInstalledNow,
+            hasDeterministicRouter = intentRouter != null,
+            latestDiagnosticJson = local.lastDiagnosticJson ?: prefs.lastAssistantDiagnosticJson,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -186,7 +203,8 @@ class AssistantViewModel(
     }
 
     fun onSelectSpeechLanguage(language: AppLanguage) {
-        draftAndChat.update { it.copy(speechLanguage = language) }
+        draftAndChat.update { it.copy(speechLanguage = language, manualLanguageOverride = language) }
+        viewModelScope.launch { preferencesRepository?.setLanguage(language) }
     }
 
     fun onImportModelUri(uri: Uri) {
@@ -338,33 +356,71 @@ class AssistantViewModel(
     fun regenerateLast() {
         if (activeTurnJob?.isActive == true) return
         val lastUserPrompt = draftAndChat.value.messages.lastOrNull { it.fromUser }?.text ?: return
-        sendPrompt(lastUserPrompt)
+        sendPromptInternal(
+            rawPrompt = lastUserPrompt,
+            clearDraftAfterSubmit = false,
+            bypassDeterministic = true,
+            forceTextOnlyRegenerate = true,
+        )
     }
 
     fun selectDisambiguationOption(originPrompt: String, chosenLabel: String) {
-        val clarified = if (originPrompt.isBlank()) {
-            "Control $chosenLabel"
-        } else {
-            "$originPrompt ($chosenLabel)"
+        val hadDeterministicClarification = draftAndChat.value.lastTurnWasDeterministicClarification
+        val amRegex = Regex("""\b(am|pagi)\b""", RegexOption.IGNORE_CASE)
+        val pmRegex = Regex("""\b(pm|siang|sore|malam)\b""", RegexOption.IGNORE_CASE)
+        val isMorning = amRegex.containsMatchIn(chosenLabel) && !pmRegex.containsMatchIn(chosenLabel)
+        val isEvening = pmRegex.containsMatchIn(chosenLabel) && !amRegex.containsMatchIn(chosenLabel)
+        val bareTimeRegex = Regex("""\b(?:jam|pukul|at)\s+\d{1,2}(?:[:.]\d{2})?\b""", RegexOption.IGNORE_CASE)
+        val resolved = when {
+            hadDeterministicClarification && isMorning ->
+                if (bareTimeRegex.containsMatchIn(originPrompt)) {
+                    originPrompt.replace(bareTimeRegex) { "${it.value} pagi" }
+                } else {
+                    "$originPrompt 07:00 AM".trim()
+                }
+            hadDeterministicClarification && isEvening ->
+                if (bareTimeRegex.containsMatchIn(originPrompt)) {
+                    originPrompt.replace(bareTimeRegex) { "${it.value} malam" }
+                } else {
+                    "$originPrompt 19:00".trim()
+                }
+            originPrompt.isBlank() -> "Control $chosenLabel"
+            else -> "$originPrompt ($chosenLabel)"
         }
-        sendPrompt(clarified)
+        sendPromptInternal(
+            rawPrompt = resolved,
+            clearDraftAfterSubmit = false,
+            bypassDeterministic = !hadDeterministicClarification,
+            forceTextOnlyRegenerate = false,
+        )
     }
 
     fun sendPrompt(overridePrompt: String? = null) {
-        val text = (overridePrompt ?: draftAndChat.value.inputDraft).trim()
+        val raw = (overridePrompt ?: draftAndChat.value.inputDraft).trim()
+        sendPromptInternal(
+            rawPrompt = raw,
+            clearDraftAfterSubmit = overridePrompt == null,
+            bypassDeterministic = false,
+            forceTextOnlyRegenerate = false,
+        )
+    }
+
+    private fun sendPromptInternal(
+        rawPrompt: String,
+        clearDraftAfterSubmit: Boolean,
+        bypassDeterministic: Boolean,
+        forceTextOnlyRegenerate: Boolean,
+    ) {
+        val text = rawPrompt.trim()
         if (text.isEmpty() || activeTurnJob?.isActive == true) return
         val curUi = uiState.value
+        val isId = curUi.speechLanguage == AppLanguage.INDONESIAN
         val useLocalServer = curUi.edgeAiServerEnabled && localOpenAiClient != null
         val ready = modelManager.status.value as? LocalModelStatus.Ready
-        if (!useLocalServer && ready == null) {
-            draftAndChat.update {
-                it.copy(bannerError = "Download/import a .litertlm model, attach external SAF folder, or enable Local AI Server first.")
-            }
-            return
-        }
+        val priorMessages = draftAndChat.value.messages
+        val lastBotBeforeRegen = if (forceTextOnlyRegenerate) priorMessages.lastOrNull { !it.fromUser } else null
 
         val sessionId = draftAndChat.value.activeSessionId
-        val userMsg = AssistantChatMessage(++messageIdSeq, fromUser = true, text = text, originPrompt = text)
         val botId = ++messageIdSeq
         val placeholderBot = AssistantChatMessage(
             id = botId,
@@ -373,32 +429,91 @@ class AssistantViewModel(
             originPrompt = text,
             isStreaming = true,
         )
-        draftAndChat.update {
-            it.copy(
-                inputDraft = if (overridePrompt == null) "" else it.inputDraft,
+        val userMsg = if (forceTextOnlyRegenerate) null else {
+            AssistantChatMessage(++messageIdSeq, fromUser = true, text = text, originPrompt = text)
+        }
+        draftAndChat.update { state ->
+            val updatedMessages = if (forceTextOnlyRegenerate && state.messages.lastOrNull()?.fromUser == false) {
+                state.messages.dropLast(1) + placeholderBot
+            } else {
+                state.messages + listOfNotNull(userMsg, placeholderBot)
+            }
+            state.copy(
+                inputDraft = if (clearDraftAfterSubmit) "" else state.inputDraft,
                 isGenerating = true,
                 bannerError = null,
-                messages = it.messages + userMsg + placeholderBot,
+                lastTurnWasDeterministicClarification = false,
+                messages = updatedMessages,
             )
         }
 
         activeTurnJob = viewModelScope.launch {
-            aiChatRepository?.appendMessage(
-                AiStoredMessage(
-                    sessionId = sessionId,
-                    fromUser = true,
-                    text = text,
-                    originPrompt = text,
-                    timestampEpochMs = System.currentTimeMillis(),
-                ),
-            )
+            if (userMsg != null) {
+                aiChatRepository?.appendMessage(
+                    AiStoredMessage(
+                        sessionId = sessionId,
+                        fromUser = true,
+                        text = text,
+                        originPrompt = text,
+                        timestampEpochMs = System.currentTimeMillis(),
+                    ),
+                )
+            }
 
             try {
+                if (!bypassDeterministic && !forceTextOnlyRegenerate && intentRouter != null) {
+                    val irDevices = runCatching { deviceRepository?.observeDevices()?.first() }.getOrNull().orEmpty()
+                    val iotDevices = runCatching { smartRepo?.observeIotDevices()?.first() }.getOrNull().orEmpty()
+                    val groups = runCatching { smartRepo?.observeDeviceGroups(1L)?.first() }.getOrNull().orEmpty()
+                    val routed = intentRouter.tryHandle(
+                        prompt = text,
+                        irDevices = irDevices,
+                        iotDevices = iotDevices,
+                        groups = groups,
+                        isIdPreferred = isId,
+                    )
+                    if (routed != null) {
+                        val detSnap = AiDiagnosticSnapshot(
+                            bucket = AssistantContextBudget.classifyIntent(text).name,
+                            estimatedInputTokens = 0,
+                            routeKind = "DETERMINISTIC",
+                            timestampEpochMs = System.currentTimeMillis(),
+                        )
+                        val detJson = json.encodeToString(detSnap)
+                        draftAndChat.update {
+                            it.copy(
+                                lastTurnWasDeterministicClarification = routed.requiresClarification,
+                                lastDiagnosticJson = detJson,
+                            )
+                        }
+                        preferencesRepository?.setLastAssistantDiagnostic(detJson)
+                        finalizeStreamingBotMessage(
+                            botId = botId,
+                            sessionId = sessionId,
+                            text = routed.replyText,
+                            tools = listOf(routed.toolResult),
+                            originPrompt = text,
+                        )
+                        return@launch
+                    }
+                }
+
+                if (!useLocalServer && ready == null) {
+                    val needModelMsg = if (isId) {
+                        "Model AI lokal belum siap untuk percakapan bebas. Pilih file .litertlm terlebih dahulu atau pakai perintah langsung seperti \"nyalakan ac lg\"."
+                    } else {
+                        "Local AI model is not imported yet for open-ended chat. Select a .litertlm model or use direct commands like \"turn on AC LG\"."
+                    }
+                    finalizeStreamingBotMessage(botId, sessionId, needModelMsg, emptyList(), text)
+                    return@launch
+                }
+
                 if (useLocalServer) {
+                    val promptForServer = buildRegenerateOrStandardPrompt(text, lastBotBeforeRegen, isId)
                     val outcome = localOpenAiClient.ask(
                         baseUrl = curUi.edgeAiServerUrl,
                         modelName = curUi.edgeAiServerModelName,
-                        prompt = text,
+                        prompt = promptForServer,
                     )
                     val (finalText, finalTools) = when (outcome) {
                         is AiTurnOutcome.Reply -> outcome.text to outcome.toolResults
@@ -414,18 +529,38 @@ class AssistantViewModel(
                 if (!aiEngine.isModelLoaded()) {
                     val initResult = aiEngine.loadModel(readyModel.metadata)
                     if (initResult !is AiTurnOutcome.Reply) {
-                        val errMsg = when (initResult) {
+                        val rawErr = when (initResult) {
                             is AiTurnOutcome.Failed -> initResult.message
                             is AiTurnOutcome.TimedOut -> initResult.stage
                             is AiTurnOutcome.ModelUnavailable -> initResult.reason
                             is AiTurnOutcome.Reply -> ""
                         }
+                        val errMsg = AssistantContextBudget.sanitizeErrorForChat(rawErr, isId)
+                        persistDiagnosticSnapshot(
+                            AiDiagnosticSnapshot(
+                                bucket = AssistantContextBudget.classifyIntent(text).name,
+                                estimatedInputTokens = 0,
+                                lastErrorDetail = rawErr,
+                                routeKind = "MODEL_INIT",
+                                timestampEpochMs = System.currentTimeMillis(),
+                            ),
+                        )
                         finalizeStreamingBotMessage(botId, sessionId, errMsg, emptyList(), text)
                         return@launch
                     }
                 }
 
-                aiEngine.askStreaming(text).collect { event ->
+                val historyTurns = priorMessages
+                    .filterNot { forceTextOnlyRegenerate && it.id == lastBotBeforeRegen?.id }
+                    .map { ChatContextTurn(fromUser = it.fromUser, text = it.text) }
+                val effectivePrompt = buildRegenerateOrStandardPrompt(text, lastBotBeforeRegen, isId)
+
+                aiEngine.askStreaming(
+                    prompt = effectivePrompt,
+                    history = historyTurns,
+                    allowTools = !forceTextOnlyRegenerate,
+                    isIdLanguage = isId,
+                ).collect { event ->
                     when (event) {
                         is AiStreamEvent.Delta -> {
                             draftAndChat.update { state ->
@@ -437,11 +572,12 @@ class AssistantViewModel(
                             }
                         }
                         is AiStreamEvent.Completed -> {
+                            aiEngine.latestDiagnostic()?.let { snap -> persistDiagnosticSnapshot(snap) }
                             val (finalText, finalTools) = when (val turn = event.outcome) {
                                 is AiTurnOutcome.Reply -> turn.text to turn.toolResults
-                                is AiTurnOutcome.TimedOut -> "Response timed out: ${turn.stage}" to emptyList()
+                                is AiTurnOutcome.TimedOut -> AssistantContextBudget.sanitizeErrorForChat(turn.stage, isId) to emptyList()
                                 is AiTurnOutcome.ModelUnavailable -> turn.reason to emptyList()
-                                is AiTurnOutcome.Failed -> "Inference failed: ${turn.message}" to emptyList()
+                                is AiTurnOutcome.Failed -> turn.message to emptyList()
                             }
                             finalizeStreamingBotMessage(botId, sessionId, finalText, finalTools, text)
                         }
@@ -459,6 +595,26 @@ class AssistantViewModel(
                 throw cancel
             }
         }
+    }
+
+    private fun buildRegenerateOrStandardPrompt(
+        prompt: String,
+        lastBotBeforeRegen: AssistantChatMessage?,
+        isId: Boolean,
+    ): String {
+        if (lastBotBeforeRegen == null || lastBotBeforeRegen.toolResults.isEmpty()) return prompt
+        val summary = lastBotBeforeRegen.toolResults.joinToString("; ") { it.message }
+        return if (isId) {
+            "Susun ulang ringkasan hasil eksekusi berikut secara singkat tanpa menjalankan perintah baru ($prompt): $summary"
+        } else {
+            "Rephrase this already-executed result concisely without triggering any new actions ($prompt): $summary"
+        }
+    }
+
+    private suspend fun persistDiagnosticSnapshot(snapshot: AiDiagnosticSnapshot) {
+        val encoded = json.encodeToString(snapshot)
+        draftAndChat.update { it.copy(lastDiagnosticJson = encoded) }
+        preferencesRepository?.setLastAssistantDiagnostic(encoded)
     }
 
     private suspend fun finalizeStreamingBotMessage(
@@ -500,21 +656,30 @@ class AssistantViewModel(
     private fun buildSuggestedPrompts(
         irDevices: List<PairedDevice>,
         iotDevices: List<SmartDevice>,
+        isId: Boolean,
     ): List<String> {
         if (irDevices.isEmpty() && iotDevices.isEmpty()) return emptyList()
         val suggestions = mutableListOf<String>()
         irDevices.firstOrNull { it.category == DeviceCategory.AC }?.let { ac ->
-            suggestions += "Set ${ac.name} to 24°C Cool"
+            suggestions += if (isId) "Nyalakan ${ac.name}" else "Turn on ${ac.name}"
+            suggestions += if (isId) "Atur ${ac.name} ke 24°C" else "Set ${ac.name} to 24°C Cool"
+        }
+        iotDevices.firstOrNull {
+            it.category == DeviceCategory.SMART_BULB || it.name.contains("lampu", ignoreCase = true) || it.name.contains("lamp", ignoreCase = true)
+        }?.let { lamp ->
+            suggestions += if (isId) "Nyalakan ${lamp.name} jam 7 malam" else "Turn on ${lamp.name} at 7 PM"
         }
         iotDevices.firstOrNull { DeviceCapability.ENERGY_POWER_W in it.capabilities }?.let { meter ->
-            suggestions += "Check power usage of ${meter.name}"
+            suggestions += if (isId) "Cek daya ${meter.name}" else "Check power usage of ${meter.name}"
         }
-        iotDevices.firstOrNull()?.let { iot ->
-            suggestions += "Turn off ${iot.name}"
-        } ?: irDevices.firstOrNull { it.category != DeviceCategory.AC }?.let { tv ->
-            suggestions += "Mute ${tv.name}"
+        if (suggestions.size < 3) {
+            iotDevices.firstOrNull()?.let { iot ->
+                suggestions += if (isId) "Matikan ${iot.name}" else "Turn off ${iot.name}"
+            } ?: irDevices.firstOrNull { it.category != DeviceCategory.AC }?.let { tv ->
+                suggestions += if (isId) "Bisukan ${tv.name}" else "Mute ${tv.name}"
+            }
         }
-        suggestions += "List all saved devices"
+        suggestions += if (isId) "Daftar perangkat tersimpan" else "List all saved devices"
         return suggestions.distinct().take(3)
     }
 
@@ -526,6 +691,7 @@ class AssistantViewModel(
     private data class LocalChatState(
         val inputDraft: String = "",
         val speechLanguage: AppLanguage = AppLanguage.INDONESIAN,
+        val manualLanguageOverride: AppLanguage? = null,
         val isGenerating: Boolean = false,
         val messages: List<AssistantChatMessage> = emptyList(),
         val approvedProposals: Set<String> = emptySet(),
@@ -534,5 +700,7 @@ class AssistantViewModel(
         val bannerError: String? = null,
         val lastAppliedTranscript: String? = null,
         val activeSessionId: Long = 1L,
+        val lastTurnWasDeterministicClarification: Boolean = false,
+        val lastDiagnosticJson: String? = null,
     )
 }

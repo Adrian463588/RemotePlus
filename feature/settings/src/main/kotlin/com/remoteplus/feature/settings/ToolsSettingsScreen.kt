@@ -6,7 +6,7 @@ import android.content.res.Configuration
 import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.remoteplus.core.ai.AssistantContextBudget
 import com.remoteplus.core.ai.EdgeGalleryIntegration
 import com.remoteplus.core.designsystem.PermissionUiState
 import com.remoteplus.core.designsystem.ReceiptBanner
@@ -224,7 +225,7 @@ fun ToolsSettingsScreen(
     var expandSecurity by remember { mutableStateOf(false) }
 
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(insets),
@@ -712,7 +713,7 @@ fun ToolsSettingsScreen(
                     }
                 }
 
-                // 5B. Hardware & Native IR Engine Diagnostics (Relocated from Home)
+                // 5B. Hardware & Native IR Engine Diagnostics (Relocated from Home & Remote)
                 SettingsSectionCard(title = "Hardware & Native Engine Diagnostics") {
                     val irDesc = when (val ir = state.irCapabilities) {
                         null -> "Checking ConsumerIrManager…"
@@ -725,8 +726,19 @@ fun ToolsSettingsScreen(
                         is NativeBridgeStatus.Ready -> "Rust Native IR Engine Ready · JNI ABI v${br.abiVersion}"
                         else -> "Bridge issue: ${br::class.simpleName}"
                     }
+                    val latestReceipt = state.recentReceipts.firstOrNull()
+                    val signalDesc = if (latestReceipt != null) {
+                        "${latestReceipt.deviceName} · ${latestReceipt.actionLabel}\n${latestReceipt.detail}"
+                    } else {
+                        "No IR commands dispatched yet"
+                    }
+                    val aiDiagDesc = remember(state.preferences.lastAssistantDiagnosticJson) {
+                        AssistantContextBudget.parseDiagnosticSummary(state.preferences.lastAssistantDiagnosticJson)
+                    } ?: "No local AI runtime telemetry recorded yet"
                     SettingsRow(title = "Infrared Blaster", subtitle = irDesc)
                     SettingsRow(title = "Rust IR & AC Codec Bridge", subtitle = bridgeDesc)
+                    SettingsRow(title = "Latest Signal Encoded", subtitle = signalDesc)
+                    SettingsRow(title = "Local AI Runtime & Token Budget", subtitle = aiDiagDesc)
                     SettingsRow(
                         title = "Refresh Hardware Diagnostics",
                         showDivider = false,
@@ -747,8 +759,8 @@ fun ToolsSettingsScreen(
                             @Suppress("DEPRECATION")
                             aboutContext.packageManager.getPackageInfo(aboutContext.packageName, 0)
                         }
-                        pkgInfo.versionName ?: "0.7.0"
-                    }.getOrDefault("0.7.0")
+                        pkgInfo.versionName ?: "0.8.0"
+                    }.getOrDefault("0.8.0")
                 }
                 SettingsSectionCard(title = stringResource(R.string.settings_about_title)) {
                     SettingsRow(

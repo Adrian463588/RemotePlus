@@ -38,6 +38,7 @@ interface DeviceRepository {
     suspend fun getDevice(id: Long): PairedDevice?
     suspend fun savePairedDevice(device: PairedDevice): SaveDeviceResult
     suspend fun updateDeviceMetadata(id: Long, name: String, room: String): Boolean = false
+    suspend fun updateDeviceProfile(id: Long, profileId: String, model: String, protocolLabel: String): Boolean = false
     suspend fun setDeviceFavorite(id: Long, isFavorite: Boolean): Boolean = false
     suspend fun duplicateDevice(id: Long, newPairingId: String, copySuffix: String = "Copy"): SaveDeviceResult =
         SaveDeviceResult.Failed("Unsupported")
@@ -111,6 +112,20 @@ class RoomDeviceRepository(
         return withTimeoutOrNull(RemoteTimeouts.DATABASE_OPERATION_MS) {
             withContext(ioDispatcher) {
                 dao.updateMetadata(id, trimmedName, trimmedRoom) > 0
+            }
+        } == true
+    }
+
+    override suspend fun updateDeviceProfile(
+        id: Long,
+        profileId: String,
+        model: String,
+        protocolLabel: String,
+    ): Boolean {
+        if (profileId.isBlank() || protocolLabel.isBlank()) return false
+        return withTimeoutOrNull(RemoteTimeouts.DATABASE_OPERATION_MS) {
+            withContext(ioDispatcher) {
+                dao.updateProfileVariant(id, profileId.trim(), model.trim(), protocolLabel.trim()) > 0
             }
         } == true
     }

@@ -4,6 +4,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -59,6 +60,21 @@ class MiRemoteParityAndroidTest {
             val ready = result as NativeEncodeResult.Ready
             assertEquals(38_000, ready.frame.carrierHz)
             assertTrue("Frame for $proto too short: ${ready.frame.copyTimingsUs().size}", ready.frame.copyTimingsUs().size >= 30)
+        }
+
+        // Verify live ARM64 Rust JNI encodes documented LG Energy Control golden frames.
+        for ((pct, expectedWord) in listOf(80 to 0x088C7D00, 60 to 0x088C7E01, 40 to 0x088C8004)) {
+            val lgEco = DesiredAcState(
+                deviceId = 1L,
+                protocol = AcProtocol.LG_28BIT,
+                powerOn = true,
+                temperatureC = 24,
+                ecoMode = true,
+                ecoLevelPct = pct,
+                trigger = com.remoteplus.core.model.AcCommandTrigger.ECO,
+            )
+            val ecoReady = NativeBridge.encodeAcState(AcProtocol.LG_28BIT, lgEco) as NativeEncodeResult.Ready
+            assertEquals("Expected LG Eco $pct%", expectedWord, ecoReady.packetWord)
         }
 
         val catalog = UniversalDeviceCatalog(compose.activity)
@@ -135,18 +151,20 @@ class MiRemoteParityAndroidTest {
             }
         }
         compose.onNodeWithText("18°C").assertIsDisplayed()
-        compose.onNodeWithText("Power (ON)").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Direction").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Swing").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Timer").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Sleep").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Mode").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Fan").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Swing").onLast().performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Eco").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("More").performScrollTo().performClick()
 
         val moreTitle = compose.activity.getString(com.remoteplus.feature.remote.R.string.ac_more_sheet_title)
         compose.waitUntil(5_000) { compose.onAllNodesWithText(moreTitle).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(moreTitle).assertIsDisplayed()
-        val infoTitle = compose.activity.getString(com.remoteplus.feature.remote.R.string.ac_protocol_info)
-        compose.onNodeWithText(infoTitle).assertIsDisplayed()
+        compose.onNodeWithText("Timer").assertIsDisplayed()
+        compose.onNodeWithText("Energy saving level").assertIsDisplayed()
+        org.junit.Assert.assertTrue(
+            compose.onAllNodesWithText("Protocol & Checksum", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
     }
 
     @Test

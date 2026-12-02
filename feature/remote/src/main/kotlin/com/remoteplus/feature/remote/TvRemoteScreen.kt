@@ -161,7 +161,7 @@ fun TvRemoteScreen(
     var newButtonDraft by remember { mutableStateOf("") }
 
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(insets),
@@ -242,13 +242,10 @@ fun TvRemoteScreen(
                     ) {
                         RemoteTopBar(
                             title = device.name,
-                            subtitle = stringResource(
-                                R.string.remote_subtitle,
-                                device.brand,
-                                device.model,
-                                device.room,
-                                profile.entry.protocolLabel,
-                            ),
+                            subtitle = listOfNotNull(
+                                device.room.takeIf { it.isNotBlank() },
+                                listOf(device.brand, device.model).filter { it.isNotBlank() }.joinToString(" ").takeIf { it.isNotBlank() },
+                            ).joinToString(" · "),
                             onBack = onBack,
                             backContentDescription = stringResource(R.string.remote_back),
                             modifier = Modifier.padding(

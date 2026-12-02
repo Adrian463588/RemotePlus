@@ -413,6 +413,7 @@ internal fun RemotePlusNavHost(
                                     preferencesRepository = sharedContainer.preferencesRepository,
                                     localOpenAiClient = sharedContainer.localOpenAiClient,
                                     appContext = sharedContainer.applicationContext(),
+                                    toolExecutor = sharedContainer.toolExecutor,
                                 )
                             }
                         },
@@ -420,9 +421,25 @@ internal fun RemotePlusNavHost(
                     AssistantRoute(
                         viewModel = viewModel,
                         onNavigateRoute = { routeKey ->
-                            when (routeKey) {
-                                "ir_lab" -> navController.navigate(RemoteRoutes.IR_LAB)
-                                "add_device" -> navController.navigate(RemoteRoutes.add())
+                            when {
+                                routeKey == "ir_lab" -> navController.navigate(RemoteRoutes.IR_LAB)
+                                routeKey == "add_device" -> navController.navigate(RemoteRoutes.add())
+                                routeKey == "settings" -> navController.navigate(RemoteRoutes.SETTINGS) { launchSingleTop = true }
+                                routeKey.startsWith("ir_remote:") -> routeKey.removePrefix("ir_remote:").toLongOrNull()?.let { id ->
+                                    navController.navigate(RemoteRoutes.remote(id))
+                                }
+                                routeKey.startsWith("iot_plug:") -> routeKey.removePrefix("iot_plug:").toLongOrNull()?.let { id ->
+                                    navController.navigate(RemoteRoutes.iotPlug(id))
+                                }
+                                routeKey.startsWith("iot_bulb:") -> routeKey.removePrefix("iot_bulb:").toLongOrNull()?.let { id ->
+                                    navController.navigate(RemoteRoutes.iotBulb(id))
+                                }
+                                routeKey.startsWith("iot_universal:") -> routeKey.removePrefix("iot_universal:").toLongOrNull()?.let { id ->
+                                    navController.navigate(RemoteRoutes.iotUniversal(id))
+                                }
+                                routeKey.startsWith("group:") -> routeKey.removePrefix("group:").toLongOrNull()?.let { id ->
+                                    navController.navigate(RemoteRoutes.group(id))
+                                }
                             }
                         },
                     )

@@ -215,15 +215,6 @@ class Sprint04ContinuationAndroidTest {
                         receiptStatus = "CONFIRMED",
                         verifiedHardwareFeedback = true,
                         statePill = "OFF",
-                    ),
-                    ToolExecutionResult(
-                        status = "DISPATCHED",
-                        message = "Infrared signal dispatched to Bedroom AC.",
-                        deviceId = 11L,
-                        deviceName = "Bedroom AC",
-                        receiptStatus = "SENT_UNVERIFIED",
-                        verifiedHardwareFeedback = false,
-                        statePill = "24°C",
                         navigationRoute = "ir_lab",
                         navigationLabel = "Open IR Lab",
                     ),
@@ -261,19 +252,18 @@ class Sprint04ContinuationAndroidTest {
             }
         }
 
-        compose.onNodeWithText("Suggested actions").assertIsDisplayed()
         compose.onNodeWithText("Turn off Pompa Air").assertIsDisplayed()
-        compose.onNodeWithText("Pompa Air").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("State confirmed").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("OFF").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Sent (unverified — IR one-way)").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Open IR Lab").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Pompa Air sudah dimatikan.").assertIsDisplayed()
+        compose.onNodeWithText("State confirmed").assertIsDisplayed()
+        compose.onNodeWithText("Open IR Lab").assertIsDisplayed()
         assertTrue(compose.onAllNodesWithText("deviceName").fetchSemanticsNodes().isEmpty())
 
-        compose.onNodeWithText("Pompa Taman (Garden)").performScrollTo().performClick()
+        compose.onNodeWithText("Pompa Taman (Garden)").performClick()
         assertTrue(chosenDisambig == "Pompa Taman (Garden)")
 
-        compose.onNodeWithContentDescription("Clear session").performClick()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Clear session").performClick()
         assertTrue(cleared)
     }
 

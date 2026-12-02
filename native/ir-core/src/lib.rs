@@ -4,9 +4,10 @@ pub mod ac_protocols;
 pub mod iot_codec;
 
 pub use ac_protocols::{
-    AC_FLAG_DISPLAY_LED, AC_FLAG_ECO, AC_FLAG_QUIET, AC_FLAG_SLEEP, AC_FLAG_SWING_H,
-    AC_FLAG_SWING_V, AC_FLAG_TURBO, AcAirflow, AcFan, AcMode, AcProtocol, AcRequest, AcTrigger,
-    encode_ac_request_packed, encode_coolix_ac_word, encode_lg_ac_word,
+    AC_FLAG_DISPLAY_LED, AC_FLAG_ECO, AC_FLAG_ECO_LEVEL_MASK, AC_FLAG_ECO_LEVEL_SHIFT,
+    AC_FLAG_QUIET, AC_FLAG_SLEEP, AC_FLAG_SWING_H, AC_FLAG_SWING_V, AC_FLAG_TURBO, AcAirflow,
+    AcFan, AcMode, AcProtocol, AcRequest, AcTrigger, encode_ac_request_packed,
+    encode_coolix_ac_word, encode_lg_ac_word,
 };
 
 use std::collections::HashSet;
@@ -373,6 +374,7 @@ pub fn encode_ac_state_v2_packed(
         sleep: (flags & AC_FLAG_SLEEP) != 0,
         turbo: (flags & AC_FLAG_TURBO) != 0,
         eco: (flags & AC_FLAG_ECO) != 0,
+        eco_level: ((flags >> AC_FLAG_ECO_LEVEL_SHIFT) & AC_FLAG_ECO_LEVEL_MASK) as u8,
         quiet: (flags & AC_FLAG_QUIET) != 0,
         display_led: (flags & AC_FLAG_DISPLAY_LED) != 0,
         trigger,

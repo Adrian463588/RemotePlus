@@ -129,6 +129,16 @@ class RoomDeviceRepositoryTest {
             return 1
         }
 
+        override suspend fun updateProfileVariant(id: Long, profileId: String, model: String, protocolLabel: String): Int {
+            val current = rows.value
+            val idx = current.indexOfFirst { it.id == id }
+            if (idx < 0) return 0
+            rows.value = current.toMutableList().apply {
+                this[idx] = this[idx].copy(profileId = profileId, model = model, protocolLabel = protocolLabel)
+            }
+            return 1
+        }
+
         override suspend fun deleteById(id: Long): Int {
             val before = rows.value.size
             rows.value = rows.value.filterNot { it.id == id }
