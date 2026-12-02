@@ -4,7 +4,7 @@ import com.remoteplus.core.designsystem.rememberSafeLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -112,7 +112,7 @@ fun EnergyDashboardScreen(
     var selectedBucketIndex by remember(state.selectedPeriod, state.periodOffset) { mutableStateOf<Int?>(null) }
 
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(insets),

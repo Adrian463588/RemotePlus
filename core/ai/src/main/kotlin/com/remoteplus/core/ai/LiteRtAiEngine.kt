@@ -35,20 +35,42 @@ sealed interface AiStreamEvent {
     data class Completed(val outcome: AiTurnOutcome) : AiStreamEvent
 }
 
+data class AiBenchmarkMetrics(
+    val prefillTokens: Int,
+    val decodeTokens: Int,
+    val timeToFirstTokenMs: Long,
+    val prefillTokPerSec: Double,
+    val decodeTokPerSec: Double,
+)
+
 interface LocalInferenceSession {
     fun initialize(modelPath: String, cacheDir: String, toolExecutor: RemoteToolExecutor, onTool: (ToolExecutionResult) -> Unit)
+    fun prepareTurn(
+        bucket: AssistantIntentBucket,
+        allowTools: Boolean = true,
+        resetConversation: Boolean = false,
+    ) {}
     fun sendPrompt(prompt: String): String
     fun sendPromptStreaming(prompt: String): Flow<String> = flow { emit(sendPrompt(prompt)) }
+    fun lastTokenCount(): Int? = null
+    fun lastBenchmarkMetrics(): AiBenchmarkMetrics? = null
+    fun activeMaxNumTokens(): Int = AssistantContextBudget.DEFAULT_ENGINE_MAX_TOKENS
     fun cancelActive()
     fun close()
 }
 
 /**
- * Production LiteRT-LM runtime wrapper (`gemma-4-E2B-it-litert-lm`) with bounded init/inference timeouts.
+ * Production LiteRT-LM runtime wrapper (`gemma-4-E2B-it-litert-lm`) with bounded init/inference timeouts,
+ * intent-scoped tool binding, and automatic context reset/compression recovery.
  */
 class LiteRtLmInferenceSession : LocalInferenceSession {
     private var engine: Engine? = null
     private var conversation: Conversation? = null
+    private var boundExecutor: RemoteToolExecutor? = null
+    private var boundOnTool: ((ToolExecutionResult) -> Unit)? = null
+    private var activeBucket: AssistantIntentBucket? = null
+    private var activeAllowTools: Boolean = true
+    private var maxTokensInUse: Int = AssistantContextBudget.DEFAULT_ENGINE_MAX_TOKENS
 
     override fun initialize(
         modelPath: String,
@@ -57,28 +79,74 @@ class LiteRtLmInferenceSession : LocalInferenceSession {
         onTool: (ToolExecutionResult) -> Unit,
     ) {
         close()
-        val createdEngine = Engine(
-            EngineConfig(
-                modelPath = modelPath,
-                backend = Backend.CPU(numOfThreads = 4),
-                maxNumTokens = 2048,
-                cacheDir = cacheDir,
-            ),
-        )
-        createdEngine.initialize()
-        val createdConversation = createdEngine.createConversation(
-            ConversationConfig(
-                systemInstruction = Contents.of(SYSTEM_INSTRUCTION),
-                tools = toolExecutor.openApiToolProviders(onTool),
-                samplerConfig = SamplerConfig(topK = 32, topP = 0.9, temperature = 0.2, seed = 42),
-                automaticToolCalling = true,
-            ),
-        )
+        boundExecutor = toolExecutor
+        boundOnTool = onTool
+        val createdEngine = try {
+            maxTokensInUse = AssistantContextBudget.DEFAULT_ENGINE_MAX_TOKENS
+            Engine(
+                EngineConfig(
+                    modelPath = modelPath,
+                    backend = Backend.CPU(numOfThreads = 4),
+                    maxNumTokens = AssistantContextBudget.DEFAULT_ENGINE_MAX_TOKENS,
+                    cacheDir = cacheDir,
+                ),
+            ).also { it.initialize() }
+        } catch (err: UnsatisfiedLinkError) {
+            throw err
+        } catch (_: RuntimeException) {
+            maxTokensInUse = AssistantContextBudget.FALLBACK_ENGINE_MAX_TOKENS
+            Engine(
+                EngineConfig(
+                    modelPath = modelPath,
+                    backend = Backend.CPU(numOfThreads = 4),
+                    maxNumTokens = AssistantContextBudget.FALLBACK_ENGINE_MAX_TOKENS,
+                    cacheDir = cacheDir,
+                ),
+            ).also { it.initialize() }
+        }
         engine = createdEngine
-        conversation = createdConversation
+    }
+
+    override fun activeMaxNumTokens(): Int = maxTokensInUse
+
+    override fun prepareTurn(
+        bucket: AssistantIntentBucket,
+        allowTools: Boolean,
+        resetConversation: Boolean,
+    ) {
+        val currentEngine = engine ?: throw IllegalStateException("Engine not initialized")
+        val executor = boundExecutor ?: throw IllegalStateException("Tool executor not bound")
+        val onTool = boundOnTool ?: {}
+        val currentTokens = runCatching { conversation?.getTokenCount() ?: 0 }.getOrDefault(0)
+        val shouldRecreate = conversation == null ||
+            conversation?.isAlive == false ||
+            resetConversation ||
+            activeBucket != bucket ||
+            activeAllowTools != allowTools ||
+            currentTokens >= AssistantContextBudget.CONVERSATION_RESET_TOKEN_THRESHOLD
+        if (!shouldRecreate) return
+
+        try {
+            conversation?.close()
+        } catch (_: RuntimeException) {
+        }
+        val tools = if (allowTools) executor.openApiToolProviders(onTool, bucket) else emptyList()
+        conversation = currentEngine.createConversation(
+            ConversationConfig(
+                systemInstruction = Contents.of(AssistantContextBudget.COMPACT_SYSTEM_INSTRUCTION),
+                tools = tools,
+                samplerConfig = SamplerConfig(topK = 32, topP = 0.9, temperature = 0.2, seed = 42),
+                automaticToolCalling = allowTools && tools.isNotEmpty(),
+            ),
+        )
+        activeBucket = bucket
+        activeAllowTools = allowTools
     }
 
     override fun sendPrompt(prompt: String): String {
+        if (conversation == null || conversation?.isAlive == false) {
+            prepareTurn(activeBucket ?: AssistantIntentBucket.GENERAL_CHAT, activeAllowTools, resetConversation = true)
+        }
         val conv = conversation ?: throw IllegalStateException("Conversation not initialized")
         val reply: Message = conv.sendMessage(Message.user(prompt), emptyMap())
         return reply.contents.contents
@@ -88,6 +156,9 @@ class LiteRtLmInferenceSession : LocalInferenceSession {
     }
 
     override fun sendPromptStreaming(prompt: String): Flow<String> = flow {
+        if (conversation == null || conversation?.isAlive == false) {
+            prepareTurn(activeBucket ?: AssistantIntentBucket.GENERAL_CHAT, activeAllowTools, resetConversation = true)
+        }
         val conv = conversation ?: throw IllegalStateException("Conversation not initialized")
         val acc = StringBuilder()
         conv.sendMessageAsync(Message.user(prompt), emptyMap()).collect { msg ->
@@ -110,6 +181,20 @@ class LiteRtLmInferenceSession : LocalInferenceSession {
         }
     }
 
+    override fun lastTokenCount(): Int? = runCatching { conversation?.getTokenCount() }.getOrNull()
+
+    @OptIn(com.google.ai.edge.litertlm.ExperimentalApi::class)
+    override fun lastBenchmarkMetrics(): AiBenchmarkMetrics? = runCatching {
+        val b = conversation?.getBenchmarkInfo() ?: return@runCatching null
+        AiBenchmarkMetrics(
+            prefillTokens = b.lastPrefillTokenCount,
+            decodeTokens = b.lastDecodeTokenCount,
+            timeToFirstTokenMs = (b.timeToFirstTokenInSecond * 1000.0).toLong(),
+            prefillTokPerSec = b.lastPrefillTokensPerSecond,
+            decodeTokPerSec = b.lastDecodeTokensPerSecond,
+        )
+    }.getOrNull()
+
     override fun cancelActive() {
         try {
             conversation?.cancelProcess()
@@ -129,13 +214,7 @@ class LiteRtLmInferenceSession : LocalInferenceSession {
         }
         conversation = null
         engine = null
-    }
-
-    private companion object {
-        const val SYSTEM_INSTRUCTION =
-            "You are RemotePlus's offline Smart Home & IR assistant. Respond concisely in the user's language (Indonesian or English) without echoing raw JSON. " +
-                "Only discover or control devices, IR profiles, energy, schedules, or Smart Off via the provided tools (find_device, list_devices, get_room_devices, get_device_state, set_device_power, set_ac_temperature, set_ac_mode, set_ac_fan, set_ac_fan_speed, set_ac_swing, set_tv_volume, set_tv_channel, send_ir_command, find_remote_profiles, search_ir_profiles, set_smart_off, start_pairing, get_current_power, get_energy_usage, get_energy_consumption, run_scene, create_schedule, create_automation, set_child_lock). " +
-                "Distinguish confirmed IoT readback from one-way IR transmission (SENT_UNVERIFIED). Never bypass App Child Lock."
+        activeBucket = null
     }
 }
 
@@ -148,8 +227,12 @@ class LiteRtAiEngine(
     private var activeSession: LocalInferenceSession? = null
     private var loadedModelPath: String? = null
     private val recordedToolResults = mutableListOf<ToolExecutionResult>()
+    @Volatile
+    private var lastDiagnosticSnapshot: AiDiagnosticSnapshot? = null
 
     fun isModelLoaded(): Boolean = activeSession != null && loadedModelPath != null
+
+    fun latestDiagnostic(): AiDiagnosticSnapshot? = lastDiagnosticSnapshot
 
     suspend fun loadModel(metadata: ModelMetadata): AiTurnOutcome = withContext(ioDispatcher) {
         if (loadedModelPath == metadata.filePath && activeSession != null) {
@@ -187,23 +270,48 @@ class LiteRtAiEngine(
         }
     }
 
-    suspend fun ask(prompt: String): AiTurnOutcome {
+    suspend fun ask(
+        prompt: String,
+        history: List<ChatContextTurn> = emptyList(),
+        allowTools: Boolean = true,
+        isIdLanguage: Boolean = true,
+    ): AiTurnOutcome {
         val trimmed = prompt.trim()
         if (trimmed.isEmpty()) return AiTurnOutcome.Failed("Prompt cannot be empty.")
         val session = activeSession
             ?: return AiTurnOutcome.ModelUnavailable("No local Gemma 4 model is currently loaded.")
 
+        val bucket = if (!allowTools) AssistantIntentBucket.GENERAL_CHAT else AssistantContextBudget.classifyIntent(trimmed)
+        val schemas = if (allowTools) toolExecutor.toolSchemasForBucket(bucket) else emptyList()
+        val overhead = AssistantContextBudget.estimatePromptOverheadTokens(schemas)
+        val maxCeiling = minOf(AssistantContextBudget.SAFE_INPUT_TOKEN_CEILING, (session.activeMaxNumTokens() * 3) / 4)
+        val bounded = AssistantContextBudget.buildBoundedPrompt(trimmed, history, overhead, maxCeiling)
+
         synchronized(recordedToolResults) { recordedToolResults.clear() }
+        var compressedRetry = false
         return try {
             val responseText = withTimeoutOrNull(RemoteTimeouts.AI_TOTAL_RESPONSE_MS) {
                 withContext(ioDispatcher) {
-                    session.sendPrompt(trimmed)
+                    try {
+                        session.prepareTurn(bucket = bucket, allowTools = allowTools, resetConversation = false)
+                        session.sendPrompt(bounded.formattedPrompt)
+                    } catch (ex: Exception) {
+                        if (ex is CancellationException || !AssistantContextBudget.isContextOverflowError(ex.message)) {
+                            throw ex
+                        }
+                        compressedRetry = true
+                        synchronized(recordedToolResults) { recordedToolResults.clear() }
+                        session.prepareTurn(bucket = bucket, allowTools = allowTools, resetConversation = true)
+                        session.sendPrompt(trimmed)
+                    }
                 }
             }
             if (responseText == null) {
                 session.cancelActive()
+                recordDiagnostic(session, bucket, bounded.estimatedTotalTokens, compressedRetry, "Timed out")
                 AiTurnOutcome.TimedOut("Inference timed out after ${RemoteTimeouts.AI_TOTAL_RESPONSE_MS / 1000}s.")
             } else {
+                recordDiagnostic(session, bucket, bounded.estimatedTotalTokens, compressedRetry, null)
                 val tools = synchronized(recordedToolResults) { recordedToolResults.toList() }
                 AiTurnOutcome.Reply(text = responseText, toolResults = tools)
             }
@@ -211,11 +319,17 @@ class LiteRtAiEngine(
             session.cancelActive()
             throw cancel
         } catch (ex: Exception) {
-            AiTurnOutcome.Failed(ex.message ?: "Local inference error")
+            recordDiagnostic(session, bucket, bounded.estimatedTotalTokens, compressedRetry, ex.message)
+            AiTurnOutcome.Failed(AssistantContextBudget.sanitizeErrorForChat(ex.message, isIdLanguage))
         }
     }
 
-    fun askStreaming(prompt: String): Flow<AiStreamEvent> = flow {
+    fun askStreaming(
+        prompt: String,
+        history: List<ChatContextTurn> = emptyList(),
+        allowTools: Boolean = true,
+        isIdLanguage: Boolean = true,
+    ): Flow<AiStreamEvent> = flow {
         val trimmed = prompt.trim()
         if (trimmed.isEmpty()) {
             emit(AiStreamEvent.Completed(AiTurnOutcome.Failed("Prompt cannot be empty.")))
@@ -226,26 +340,52 @@ class LiteRtAiEngine(
             emit(AiStreamEvent.Completed(AiTurnOutcome.ModelUnavailable("No local Gemma 4 model is currently loaded.")))
             return@flow
         }
+        val bucket = if (!allowTools) AssistantIntentBucket.GENERAL_CHAT else AssistantContextBudget.classifyIntent(trimmed)
+        val schemas = if (allowTools) toolExecutor.toolSchemasForBucket(bucket) else emptyList()
+        val overhead = AssistantContextBudget.estimatePromptOverheadTokens(schemas)
+        val maxCeiling = minOf(AssistantContextBudget.SAFE_INPUT_TOKEN_CEILING, (session.activeMaxNumTokens() * 3) / 4)
+        val bounded = AssistantContextBudget.buildBoundedPrompt(trimmed, history, overhead, maxCeiling)
+
         synchronized(recordedToolResults) { recordedToolResults.clear() }
         var latestText = ""
+        var compressedRetry = false
         try {
             val completed = withTimeoutOrNull(RemoteTimeouts.AI_TOTAL_RESPONSE_MS) {
-                session.sendPromptStreaming(trimmed).collect { chunk ->
-                    latestText = chunk
-                    if (chunk.isNotEmpty()) {
-                        emit(AiStreamEvent.Delta(chunk))
+                try {
+                    session.prepareTurn(bucket = bucket, allowTools = allowTools, resetConversation = false)
+                    session.sendPromptStreaming(bounded.formattedPrompt).collect { chunk ->
+                        latestText = chunk
+                        if (chunk.isNotEmpty()) {
+                            emit(AiStreamEvent.Delta(chunk))
+                        }
+                    }
+                } catch (ex: Exception) {
+                    if (ex is CancellationException || !AssistantContextBudget.isContextOverflowError(ex.message)) {
+                        throw ex
+                    }
+                    compressedRetry = true
+                    latestText = ""
+                    synchronized(recordedToolResults) { recordedToolResults.clear() }
+                    session.prepareTurn(bucket = bucket, allowTools = allowTools, resetConversation = true)
+                    session.sendPromptStreaming(trimmed).collect { chunk ->
+                        latestText = chunk
+                        if (chunk.isNotEmpty()) {
+                            emit(AiStreamEvent.Delta(chunk))
+                        }
                     }
                 }
                 true
             }
             if (completed == null) {
                 session.cancelActive()
+                recordDiagnostic(session, bucket, bounded.estimatedTotalTokens, compressedRetry, "Timed out")
                 emit(
                     AiStreamEvent.Completed(
                         AiTurnOutcome.TimedOut("Inference timed out after ${RemoteTimeouts.AI_TOTAL_RESPONSE_MS / 1000}s."),
                     ),
                 )
             } else {
+                recordDiagnostic(session, bucket, bounded.estimatedTotalTokens, compressedRetry, null)
                 val tools = synchronized(recordedToolResults) { recordedToolResults.toList() }
                 val finalText = latestText.ifBlank {
                     tools.lastOrNull()?.message ?: "Done."
@@ -256,9 +396,35 @@ class LiteRtAiEngine(
             session.cancelActive()
             throw cancel
         } catch (ex: Exception) {
-            emit(AiStreamEvent.Completed(AiTurnOutcome.Failed(ex.message ?: "Local inference error")))
+            recordDiagnostic(session, bucket, bounded.estimatedTotalTokens, compressedRetry, ex.message)
+            emit(AiStreamEvent.Completed(AiTurnOutcome.Failed(AssistantContextBudget.sanitizeErrorForChat(ex.message, isIdLanguage))))
         }
     }.flowOn(ioDispatcher)
+
+    private fun recordDiagnostic(
+        session: LocalInferenceSession,
+        bucket: AssistantIntentBucket,
+        estimatedTokens: Int,
+        compressedRetry: Boolean,
+        errorDetail: String?,
+    ) {
+        val bench = session.lastBenchmarkMetrics()
+        lastDiagnosticSnapshot = AiDiagnosticSnapshot(
+            bucket = bucket.name,
+            estimatedInputTokens = estimatedTokens,
+            actualTokenCount = session.lastTokenCount(),
+            maxNumTokens = session.activeMaxNumTokens(),
+            prefillTokens = bench?.prefillTokens,
+            decodeTokens = bench?.decodeTokens,
+            timeToFirstTokenMs = bench?.timeToFirstTokenMs,
+            prefillTokPerSec = bench?.prefillTokPerSec,
+            decodeTokPerSec = bench?.decodeTokPerSec,
+            compressedRetryUsed = compressedRetry,
+            lastErrorDetail = errorDetail,
+            routeKind = "LOCAL_LLM",
+            timestampEpochMs = System.currentTimeMillis(),
+        )
+    }
 
     fun cancelActive() {
         activeSession?.cancelActive()

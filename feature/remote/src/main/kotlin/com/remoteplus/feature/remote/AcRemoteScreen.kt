@@ -31,8 +31,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PowerSettingsNew
@@ -69,8 +71,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -95,7 +99,7 @@ import com.remoteplus.core.model.DesiredAcState
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.PairedDevice
 import com.remoteplus.core.remote.IrSendReceipt
-import com.remoteplus.core.remote.detailResId
+import com.remoteplus.core.remote.UniversalDeviceCatalog
 import com.remoteplus.core.remote.isTransmitted
 import com.remoteplus.core.remote.titleResId
 
@@ -128,10 +132,12 @@ fun AcRemoteRoute(
         onToggleSleep = viewModel::toggleSleep,
         onToggleTurbo = viewModel::toggleTurbo,
         onToggleEco = viewModel::toggleEco,
+        onSetEcoLevel = viewModel::setEcoLevel,
         onToggleQuiet = viewModel::toggleQuiet,
         onToggleDisplayLed = viewModel::toggleDisplayLed,
         onToggleFavorite = viewModel::toggleFavorite,
         onRenameDevice = viewModel::renameDevice,
+        onSwitchProfileVariant = viewModel::switchProfileVariant,
         onDuplicateDevice = viewModel::duplicateDevice,
         onDeleteDevice = viewModel::deleteDevice,
         onOpenAssistant = onOpenAssistant,
@@ -157,10 +163,12 @@ fun AcRemoteScreen(
     onToggleSleep: () -> Unit = {},
     onToggleTurbo: () -> Unit = {},
     onToggleEco: () -> Unit = {},
+    onSetEcoLevel: (Int) -> Unit = {},
     onToggleQuiet: () -> Unit = {},
     onToggleDisplayLed: () -> Unit = {},
     onToggleFavorite: () -> Unit = {},
     onRenameDevice: (String, String) -> Unit = { _, _ -> },
+    onSwitchProfileVariant: (String, String, String) -> Unit = { _, _, _ -> },
     onDuplicateDevice: () -> Unit = {},
     onDeleteDevice: () -> Unit = {},
 ) {
@@ -188,7 +196,7 @@ fun AcRemoteScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { insets ->
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(insets),
@@ -240,6 +248,21 @@ fun AcRemoteScreen(
                 is AcRemoteUiState.Ready -> {
                     val d = state.desired
                     val caps = d.protocol.capabilities
+                    val localeLang = LocalConfiguration.current.locales.let {
+                        if (it.isEmpty) "" else it[0].language.lowercase()
+                    }
+                    val isId = localeLang == "in" || localeLang == "id"
+                    val onText = stringResource(R.string.ac_on)
+                    val offText = stringResource(R.string.ac_off)
+                    val modeText = if (isId) d.mode.labelId else d.mode.labelEn
+                    val fanText = if (isId) d.fanSpeed.labelId else d.fanSpeed.labelEn
+                    val brandVariants = remember(state.device.brand) {
+                        UniversalDeviceCatalog.NATIVE_AC_ENTRIES.filter {
+                            it.brand.equals(state.device.brand, ignoreCase = true)
+                        }
+                    }
+                    var showVariantPicker by remember { mutableStateOf(false) }
+
                     Column(
                         modifier = Modifier
                             .widthIn(max = Layout.maxContentWidth)
@@ -247,7 +270,10 @@ fun AcRemoteScreen(
                     ) {
                         RemoteTopBar(
                             title = state.device.name,
-                            subtitle = "${state.device.brand} · ${d.protocol.label}",
+                            subtitle = listOfNotNull(
+                                state.device.room.takeIf { it.isNotBlank() },
+                                state.device.brand.takeIf { it.isNotBlank() },
+                            ).joinToString(" · "),
                             onBack = onBack,
                             backContentDescription = stringResource(R.string.remote_back),
                             modifier = Modifier.padding(
@@ -297,6 +323,16 @@ fun AcRemoteScreen(
                                                 onToggleFavorite()
                                             },
                                         )
+                                        if (brandVariants.size > 1) {
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.ac_try_other_profile)) },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    showVariantPicker = true
+                                                    showMoreSheet = true
+                                                },
+                                            )
+                                        }
                                         DropdownMenuItem(
                                             text = { Text(stringResource(R.string.remote_menu_duplicate)) },
                                             onClick = {
@@ -324,7 +360,7 @@ fun AcRemoteScreen(
                                 .padding(horizontal = Layout.screenPadding, vertical = Layout.space4),
                             verticalArrangement = Arrangement.spacedBy(Layout.space8),
                         ) {
-                        // Compact Mi Remote-style Hero Display Surface (keeps full keypad in 1 portrait viewport)
+                        // Clean Crayon Function-First Hero Display (zero technical jargon)
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.large,
@@ -343,83 +379,62 @@ fun AcRemoteScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "Desired · IR state unverified",
+                                        text = stringResource(R.string.ac_last_setting),
                                         style = typography.labelSmall,
                                         color = colors.onPrimaryContainer.copy(alpha = 0.8f),
                                     )
-                                    AcSketch(modifier = Modifier.size(54.dp, 36.dp))
+                                    AcSketch(modifier = Modifier.size(52.dp, 34.dp))
                                 }
 
-                                Row(
-                                    verticalAlignment = Alignment.Bottom,
-                                    horizontalArrangement = Arrangement.spacedBy(Layout.space10),
-                                ) {
-                                    val tempText = if (d.powerOn) "${d.temperatureC}°C" else "OFF"
-                                    AnimatedContent(
-                                        targetState = tempText,
-                                        transitionSpec = {
-                                            if (reducedMotion) {
-                                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                                            } else {
-                                                (fadeIn(tween(RemotePlusMotion.fastMs)) + slideInVertically(tween(RemotePlusMotion.fastMs)) { it / 4 }) togetherWith
-                                                    (fadeOut(tween(RemotePlusMotion.fastMs)) + slideOutVertically(tween(RemotePlusMotion.fastMs)) { -it / 4 })
-                                            }
-                                        },
-                                        label = "acTempDisplay",
-                                    ) { value ->
-                                        Text(
-                                            text = value,
-                                            style = TabularNumeralStyle.copy(
-                                                fontSize = 48.sp,
-                                                lineHeight = 52.sp,
-                                                fontWeight = FontWeight.Normal,
-                                            ),
-                                        )
-                                    }
+                                val tempText = if (d.powerOn) "${d.temperatureC}°C" else offText
+                                AnimatedContent(
+                                    targetState = tempText,
+                                    transitionSpec = {
+                                        if (reducedMotion) {
+                                            fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                                        } else {
+                                            (fadeIn(tween(RemotePlusMotion.fastMs)) + slideInVertically(tween(RemotePlusMotion.fastMs)) { it / 4 }) togetherWith
+                                                (fadeOut(tween(RemotePlusMotion.fastMs)) + slideOutVertically(tween(RemotePlusMotion.fastMs)) { -it / 4 })
+                                        }
+                                    },
+                                    label = "acTempDisplay",
+                                ) { value ->
                                     Text(
-                                        text = when (d.mode) {
-                                            AcMode.COOL -> "Cooling"
-                                            AcMode.HEAT -> "Heating"
-                                            AcMode.DRY -> "Dry"
-                                            AcMode.AUTO -> "Auto"
-                                            AcMode.FAN -> "Fan"
-                                        },
-                                        style = typography.titleMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.padding(bottom = 8.dp),
+                                        text = value,
+                                        style = TabularNumeralStyle.copy(
+                                            fontSize = 54.sp,
+                                            lineHeight = 58.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
                                     )
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                ) {
-                                    Text(
-                                        text = "${stringResource(R.string.ac_speed)}: ${d.fanSpeed.labelEn}",
-                                        style = typography.labelSmall,
-                                    )
-                                    if (caps.supportsAirflowDirection) {
-                                        Text(
-                                            text = "${stringResource(R.string.ac_direction)}: ${d.airflowDirection.labelEn}",
-                                            style = typography.labelSmall,
-                                        )
-                                    }
-                                    if (caps.supportsVerticalSwing) {
-                                        Text(
-                                            text = if (d.swing) "Swinging" else "Swing Fixed",
-                                            style = typography.labelSmall,
-                                        )
-                                    }
-                                }
+                                val fanPrefix = stringResource(R.string.ac_speed)
+                                val summaryText = if (d.powerOn) "$modeText · $fanPrefix $fanText" else offText
+                                Text(
+                                    text = summaryText,
+                                    style = typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.onPrimaryContainer.copy(alpha = 0.9f),
+                                )
 
                                 val badges = buildList {
-                                    if (d.horizontalSwing) add("H-Swing ON")
-                                    if (d.timerMinutes > 0) add("Timer ${d.timerMinutes}m")
-                                    if (d.sleepMode) add("Sleep ON")
-                                    if (d.turboMode) add("Turbo ON")
-                                    if (d.ecoMode) add("Eco ON")
-                                    if (d.quietMode) add("Quiet ON")
-                                    if (!d.displayLedOn) add("LED OFF")
+                                    if (d.ecoMode) {
+                                        add(
+                                            if (d.protocol == AcProtocol.LG_ESAVER_28BIT) {
+                                                stringResource(R.string.ac_eco)
+                                            } else {
+                                                "${stringResource(R.string.ac_eco)} ${d.ecoLevelPct}%"
+                                            },
+                                        )
+                                    }
+                                    if (d.swing) add(stringResource(R.string.ac_swing))
+                                    if (d.horizontalSwing) add(stringResource(R.string.ac_horizontal_swing))
+                                    if (d.sleepMode) add(stringResource(R.string.ac_sleep))
+                                    if (d.turboMode) add(stringResource(R.string.ac_turbo))
+                                    if (d.quietMode) add(stringResource(R.string.ac_quiet))
+                                    if (d.timerMinutes > 0) add("${d.timerMinutes}m")
+                                    if (!d.displayLedOn) add("LED $offText")
                                 }
                                 if (badges.isNotEmpty()) {
                                     FlowRow(
@@ -429,13 +444,13 @@ fun AcRemoteScreen(
                                         badges.forEach { badge ->
                                             Surface(
                                                 shape = MaterialTheme.shapes.small,
-                                                color = colors.surface.copy(alpha = 0.72f),
+                                                color = colors.surface.copy(alpha = 0.78f),
                                                 contentColor = colors.onSurface,
                                             ) {
                                                 Text(
                                                     text = badge,
                                                     style = typography.labelSmall,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                                 )
                                             }
                                         }
@@ -444,157 +459,151 @@ fun AcRemoteScreen(
                             }
                         }
 
-                        // Row 1: Power | Mode (2 columns, uniform height)
+                        // Primary Row 1: Mi Remote ergonomic cluster [ − ]  (Power)  [ + ]
+                        val minusDesc = stringResource(R.string.ac_decrease_temp)
+                        val plusDesc = stringResource(R.string.ac_increase_temp)
+                        val powerDesc = stringResource(R.string.ac_power_toggle)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = Layout.space4),
+                            horizontalArrangement = Arrangement.spacedBy(Layout.space16, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            AcGridCell(
-                                label = if (d.powerOn) "Power (ON)" else "Power (OFF)",
-                                subtitle = if (d.powerOn) "Turn OFF" else "Turn ON",
-                                active = d.powerOn,
+                            val minusInteraction = remember { MutableInteractionSource() }
+                            Surface(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onStepTemp(-1)
+                                },
+                                enabled = !state.isSending && d.temperatureC > d.protocol.minTempC,
+                                interactionSource = minusInteraction,
+                                shape = CircleShape,
+                                color = colors.surface,
+                                contentColor = colors.onSurface,
+                                border = BorderStroke(1.dp, colors.outlineVariant),
+                                modifier = Modifier
+                                    .size(width = 76.dp, height = 56.dp)
+                                    .tactilePressScale(minusInteraction, !state.isSending)
+                                    .semantics { contentDescription = minusDesc },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("−", fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
+
+                            val powerInteraction = remember { MutableInteractionSource() }
+                            Surface(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onPowerToggle(!d.powerOn)
+                                },
                                 enabled = !state.isSending,
-                                onClick = { onPowerToggle(!d.powerOn) },
-                                modifier = Modifier.weight(1f),
-                                inlineLeadingIcon = {
+                                interactionSource = powerInteraction,
+                                shape = CircleShape,
+                                color = if (d.powerOn) colors.primary else colors.surfaceVariant,
+                                contentColor = if (d.powerOn) colors.onPrimary else colors.onSurface,
+                                border = BorderStroke(1.dp, if (d.powerOn) colors.primary else colors.outline),
+                                modifier = Modifier
+                                    .size(68.dp)
+                                    .tactilePressScale(powerInteraction, !state.isSending)
+                                    .semantics { contentDescription = powerDesc },
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Outlined.PowerSettingsNew,
                                         contentDescription = null,
-                                        tint = if (d.powerOn) colors.primary else colors.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(28.dp),
                                     )
+                                }
+                            }
+
+                            val plusInteraction = remember { MutableInteractionSource() }
+                            Surface(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onStepTemp(+1)
                                 },
-                            )
-                            AcGridCell(
-                                label = stringResource(R.string.ac_mode),
-                                subtitle = d.mode.labelEn,
-                                active = d.powerOn,
-                                enabled = !state.isSending,
-                                onClick = onCycleMode,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-
-                        // Row 2: Speed | Direction | Swing (3 equal columns)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                        ) {
-                            AcGridCell(
-                                label = stringResource(R.string.ac_speed),
-                                subtitle = d.fanSpeed.labelEn,
-                                active = d.powerOn,
-                                enabled = !state.isSending,
-                                onClick = onCycleFan,
-                                modifier = Modifier.weight(1f),
-                            )
-                            AcGridCell(
-                                label = stringResource(R.string.ac_direction),
-                                subtitle = if (caps.supportsAirflowDirection) d.airflowDirection.labelEn else "N/A",
-                                active = caps.supportsAirflowDirection && d.powerOn,
-                                enabled = !state.isSending && caps.supportsAirflowDirection,
-                                onClick = onCycleDirection,
-                                modifier = Modifier.weight(1f),
-                            )
-                            AcGridCell(
-                                label = stringResource(R.string.ac_swing),
-                                subtitle = if (caps.supportsVerticalSwing) (if (d.swing) "ON" else "OFF") else "N/A",
-                                active = caps.supportsVerticalSwing && d.swing && d.powerOn,
-                                enabled = !state.isSending && caps.supportsVerticalSwing,
-                                onClick = onToggleSwing,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-
-                        // Row 3: [ - ]  Temp  [ + ] prominent tactile rocker
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            color = colors.surface,
-                            border = BorderStroke(1.dp, colors.outlineVariant),
-                        ) {
-                            Row(
+                                enabled = !state.isSending && d.temperatureC < d.protocol.maxTempC,
+                                interactionSource = plusInteraction,
+                                shape = CircleShape,
+                                color = colors.surface,
+                                contentColor = colors.onSurface,
+                                border = BorderStroke(1.dp, colors.outlineVariant),
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 56.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .size(width = 76.dp, height = 56.dp)
+                                    .tactilePressScale(plusInteraction, !state.isSending)
+                                    .semantics { contentDescription = plusDesc },
                             ) {
-                                val minusInteraction = remember { MutableInteractionSource() }
-                                TextButton(
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onStepTemp(-1)
-                                    },
-                                    enabled = !state.isSending && d.temperatureC > d.protocol.minTempC,
-                                    interactionSource = minusInteraction,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 56.dp)
-                                        .tactilePressScale(minusInteraction, !state.isSending),
-                                ) {
-                                    Text("−", fontSize = 24.sp, fontWeight = FontWeight.Medium)
-                                }
-                                Column(
-                                    modifier = Modifier.weight(1.2f),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.ac_temp),
-                                        style = typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text(
-                                        text = "${d.protocol.minTempC}–${d.protocol.maxTempC}°C",
-                                        style = typography.labelSmall.merge(TabularNumeralStyle),
-                                        color = colors.onSurfaceVariant,
-                                    )
-                                }
-                                val plusInteraction = remember { MutableInteractionSource() }
-                                TextButton(
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onStepTemp(+1)
-                                    },
-                                    enabled = !state.isSending && d.temperatureC < d.protocol.maxTempC,
-                                    interactionSource = plusInteraction,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 56.dp)
-                                        .tactilePressScale(plusInteraction, !state.isSending),
-                                ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Text("+", fontSize = 24.sp, fontWeight = FontWeight.Medium)
                                 }
                             }
                         }
 
-                        // Row 4: Timer | Sleep | ••• More (3 equal columns)
+                        // Row 2: Mode | Fan | Swing (clean 3-column bar)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(Layout.space8),
                         ) {
                             AcGridCell(
-                                label = stringResource(R.string.ac_timer),
-                                subtitle = when {
-                                    !caps.supportsTimer -> "N/A"
-                                    d.timerMinutes > 0 -> "${d.timerMinutes}m"
-                                    else -> "Off"
-                                },
-                                active = caps.supportsTimer && d.timerMinutes > 0,
-                                enabled = !state.isSending && caps.supportsTimer,
-                                onClick = { showTimerSheet = true },
+                                label = stringResource(R.string.ac_mode),
+                                subtitle = modeText,
+                                active = d.powerOn,
+                                enabled = !state.isSending,
+                                onClick = onCycleMode,
                                 modifier = Modifier.weight(1f),
                             )
                             AcGridCell(
-                                label = stringResource(R.string.ac_sleep),
-                                subtitle = if (caps.supportsSleep) (if (d.sleepMode) "ON" else "OFF") else "N/A",
-                                active = caps.supportsSleep && d.sleepMode,
-                                enabled = !state.isSending && caps.supportsSleep,
-                                onClick = onToggleSleep,
+                                label = stringResource(R.string.ac_speed),
+                                subtitle = fanText,
+                                active = d.powerOn,
+                                enabled = !state.isSending,
+                                onClick = onCycleFan,
                                 modifier = Modifier.weight(1f),
                             )
+                            if (caps.supportsVerticalSwing) {
+                                AcGridCell(
+                                    label = stringResource(R.string.ac_swing),
+                                    subtitle = if (d.swing) onText else offText,
+                                    active = d.swing && d.powerOn,
+                                    enabled = !state.isSending,
+                                    onClick = onToggleSwing,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+
+                        // Row 3: Eco | More controls (clean 2-column action bar, zero disabled N/A clutter)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                        ) {
+                            if (caps.supportsEco) {
+                                val ecoSubtitle = when {
+                                    !d.ecoMode -> offText
+                                    d.protocol == AcProtocol.LG_ESAVER_28BIT -> onText
+                                    else -> stringResource(R.string.ac_eco_active, d.ecoLevelPct)
+                                }
+                                AcGridCell(
+                                    label = stringResource(R.string.ac_eco),
+                                    subtitle = ecoSubtitle,
+                                    active = d.ecoMode && d.powerOn,
+                                    enabled = !state.isSending,
+                                    onClick = onToggleEco,
+                                    modifier = Modifier.weight(1f),
+                                    inlineLeadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Bolt,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    },
+                                )
+                            }
                             AcGridCell(
                                 label = stringResource(R.string.ac_more),
-                                subtitle = "Turbo / Spec",
+                                subtitle = stringResource(R.string.ac_more_subtitle),
                                 active = false,
                                 enabled = !state.isSending,
                                 onClick = { showMoreSheet = true },
@@ -609,8 +618,18 @@ fun AcRemoteScreen(
                             )
                         }
 
-                        state.errorBanner?.let { err ->
-                            ReceiptBanner(title = state.device.name, detail = err, isPositive = false)
+                        if (state.errorBanner != null) {
+                            ReceiptBanner(title = state.device.name, detail = state.errorBanner, isPositive = false)
+                        } else if (state.lastReceipt != null && state.lastReceipt.receipt.isTransmitted) {
+                            Text(
+                                text = stringResource(R.string.ac_signal_sent),
+                                style = typography.labelMedium,
+                                color = colors.primary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 2.dp),
+                            )
                         }
 
                         FilledTonalButton(
@@ -621,38 +640,7 @@ fun AcRemoteScreen(
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = Layout.minTouch),
                         ) {
-                            Text("Ask AI Assistant", fontWeight = FontWeight.SemiBold)
-                        }
-
-                        // Direct Mode & Speed selector strips for fast 1-tap switching below fold
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                            verticalArrangement = Arrangement.spacedBy(Layout.space4),
-                        ) {
-                            AcMode.entries.filter { it in caps.supportedModes }.forEach { mode ->
-                                FilterChip(
-                                    selected = d.mode == mode && d.powerOn,
-                                    enabled = !state.isSending,
-                                    onClick = { onSelectMode(mode) },
-                                    label = { Text(mode.labelEn) },
-                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                )
-                            }
-                        }
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                            verticalArrangement = Arrangement.spacedBy(Layout.space4),
-                        ) {
-                            AcFanSpeed.entries.filter { it in caps.supportedFans }.forEach { fan ->
-                                FilterChip(
-                                    selected = d.fanSpeed == fan && d.powerOn,
-                                    enabled = !state.isSending,
-                                    onClick = { onSelectFan(fan) },
-                                    label = { Text("Fan: ${fan.labelEn}") },
-                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                )
-                            }
+                            Text(stringResource(R.string.ac_ask_assistant), fontWeight = FontWeight.SemiBold)
                         }
 
                         // Sheets
@@ -698,7 +686,10 @@ fun AcRemoteScreen(
                         if (showMoreSheet) {
                             val moreSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
                             ModalBottomSheet(
-                                onDismissRequest = { showMoreSheet = false },
+                                onDismissRequest = {
+                                    showMoreSheet = false
+                                    showVariantPicker = false
+                                },
                                 sheetState = moreSheetState,
                             ) {
                                 Column(
@@ -706,7 +697,7 @@ fun AcRemoteScreen(
                                         .fillMaxWidth()
                                         .navigationBarsPadding()
                                         .verticalScroll(rememberScrollState())
-                                        .padding(Layout.space20),
+                                        .padding(horizontal = Layout.space20, vertical = Layout.space12),
                                     verticalArrangement = Arrangement.spacedBy(Layout.space12),
                                 ) {
                                     Text(
@@ -714,48 +705,136 @@ fun AcRemoteScreen(
                                         style = typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
                                     )
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                                        verticalArrangement = Arrangement.spacedBy(Layout.space8),
-                                    ) {
-                                        FilterChip(
-                                            selected = caps.supportsHorizontalSwing && d.horizontalSwing,
-                                            enabled = caps.supportsHorizontalSwing && !state.isSending,
-                                            onClick = onToggleHorizontalSwing,
-                                            label = { Text(stringResource(R.string.ac_horizontal_swing) + if (!caps.supportsHorizontalSwing) " (N/A)" else "") },
-                                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+
+                                    if (caps.supportsEco && d.protocol != AcProtocol.LG_ESAVER_28BIT) {
+                                        Text(
+                                            text = stringResource(R.string.ac_eco_levels_title),
+                                            style = typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.onSurfaceVariant,
                                         )
-                                        FilterChip(
-                                            selected = caps.supportsTurbo && d.turboMode,
-                                            enabled = caps.supportsTurbo && !state.isSending,
-                                            onClick = onToggleTurbo,
-                                            label = { Text(stringResource(R.string.ac_turbo) + if (!caps.supportsTurbo) " (N/A)" else "") },
-                                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                        )
-                                        FilterChip(
-                                            selected = caps.supportsEco && d.ecoMode,
-                                            enabled = caps.supportsEco && !state.isSending,
-                                            onClick = onToggleEco,
-                                            label = { Text(stringResource(R.string.ac_eco) + if (!caps.supportsEco) " (N/A)" else "") },
-                                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                        )
-                                        FilterChip(
-                                            selected = caps.supportsQuiet && d.quietMode,
-                                            enabled = caps.supportsQuiet && !state.isSending,
-                                            onClick = onToggleQuiet,
-                                            label = { Text(stringResource(R.string.ac_quiet) + if (!caps.supportsQuiet) " (N/A)" else "") },
-                                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                        )
-                                        FilterChip(
-                                            selected = caps.supportsDisplayLed && d.displayLedOn,
-                                            enabled = caps.supportsDisplayLed && !state.isSending,
-                                            onClick = onToggleDisplayLed,
-                                            label = { Text(stringResource(R.string.ac_display_led) + if (!caps.supportsDisplayLed) " (N/A)" else "") },
-                                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                        ) {
+                                            val levels = listOf(0 to offText, 80 to "80%", 60 to "60%", 40 to "40%")
+                                            levels.forEach { (lvl, label) ->
+                                                val selected = if (lvl == 0) !d.ecoMode else (d.ecoMode && d.ecoLevelPct == lvl)
+                                                Surface(
+                                                    onClick = { onSetEcoLevel(lvl) },
+                                                    enabled = !state.isSending,
+                                                    shape = MaterialTheme.shapes.medium,
+                                                    color = if (selected) colors.primaryContainer else colors.surfaceVariant,
+                                                    contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                                                    border = BorderStroke(1.dp, if (selected) colors.primary else colors.outlineVariant),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = Layout.minTouch),
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text(
+                                                            text = label,
+                                                            style = typography.labelLarge,
+                                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
 
-                                    Text(stringResource(R.string.ac_discrete_power), style = typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    // Supported extra features arranged cleanly in balanced 2-column rows (no N/A clutter)
+                                    val extraActions = buildList {
+                                        if (caps.supportsTurbo) {
+                                            add(Triple(stringResource(R.string.ac_turbo), if (d.turboMode) onText else offText, d.turboMode to onToggleTurbo))
+                                        }
+                                        if (caps.supportsSleep) {
+                                            add(Triple(stringResource(R.string.ac_sleep), if (d.sleepMode) onText else offText, d.sleepMode to onToggleSleep))
+                                        }
+                                        if (caps.supportsQuiet) {
+                                            add(Triple(stringResource(R.string.ac_quiet), if (d.quietMode) onText else offText, d.quietMode to onToggleQuiet))
+                                        }
+                                        if (caps.supportsHorizontalSwing) {
+                                            add(Triple(stringResource(R.string.ac_horizontal_swing), if (d.horizontalSwing) onText else offText, d.horizontalSwing to onToggleHorizontalSwing))
+                                        }
+                                        if (caps.supportsAirflowDirection) {
+                                            val dirTxt = if (isId) d.airflowDirection.labelId else d.airflowDirection.labelEn
+                                            add(Triple(stringResource(R.string.ac_direction), dirTxt, true to onCycleDirection))
+                                        }
+                                        if (caps.supportsDisplayLed) {
+                                            add(Triple(stringResource(R.string.ac_display_led), if (d.displayLedOn) onText else offText, d.displayLedOn to onToggleDisplayLed))
+                                        }
+                                        if (caps.supportsTimer) {
+                                            val timerSub = if (d.timerMinutes > 0) "${d.timerMinutes}m" else offText
+                                            add(Triple(stringResource(R.string.ac_timer), timerSub, (d.timerMinutes > 0) to { showMoreSheet = false; showTimerSheet = true }))
+                                        }
+                                    }
+
+                                    if (extraActions.isNotEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.ac_extra_features),
+                                            style = typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                        extraActions.chunked(2).forEach { pair ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                            ) {
+                                                pair.forEach { (title, sub, activeAndAction) ->
+                                                    AcGridCell(
+                                                        label = title,
+                                                        subtitle = sub,
+                                                        active = activeAndAction.first,
+                                                        enabled = !state.isSending,
+                                                        onClick = activeAndAction.second,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
+                                                if (pair.size == 1) {
+                                                    Spacer(modifier = Modifier.weight(1f))
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Compact quick-pick selectors inside More sheet (keeps main screen uncluttered)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                    ) {
+                                        AcMode.entries.filter { it in caps.supportedModes }.forEach { mode ->
+                                            FilterChip(
+                                                selected = d.mode == mode && d.powerOn,
+                                                enabled = !state.isSending,
+                                                onClick = { onSelectMode(mode) },
+                                                label = { Text(if (isId) mode.labelId else mode.labelEn) },
+                                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                            )
+                                        }
+                                    }
+
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                    ) {
+                                        AcFanSpeed.entries.filter { it in caps.supportedFans }.forEach { fan ->
+                                            FilterChip(
+                                                selected = d.fanSpeed == fan && d.powerOn,
+                                                enabled = !state.isSending,
+                                                onClick = { onSelectFan(fan) },
+                                                label = { Text(if (isId) fan.labelId else fan.labelEn) },
+                                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                            )
+                                        }
+                                    }
+
+                                    Text(
+                                        text = stringResource(R.string.ac_discrete_power),
+                                        style = typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(Layout.space8),
@@ -765,49 +844,58 @@ fun AcRemoteScreen(
                                             enabled = !state.isSending,
                                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = Layout.minTouch),
                                         ) {
-                                            Text("Power ON")
+                                            Text(stringResource(R.string.ac_turn_on))
                                         }
                                         OutlinedButton(
                                             onClick = { onPowerToggle(false) },
                                             enabled = !state.isSending,
                                             modifier = Modifier.weight(1f).defaultMinSize(minHeight = Layout.minTouch),
                                         ) {
-                                            Text("Power OFF")
+                                            Text(stringResource(R.string.ac_turn_off))
                                         }
                                     }
 
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = MaterialTheme.shapes.medium,
-                                        color = colors.surfaceVariant,
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(Layout.space12),
-                                            verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                    if (brandVariants.size > 1) {
+                                        Surface(
+                                            onClick = { showVariantPicker = !showVariantPicker },
+                                            shape = MaterialTheme.shapes.medium,
+                                            color = colors.surfaceVariant,
+                                            border = BorderStroke(1.dp, colors.outlineVariant),
+                                            modifier = Modifier.fillMaxWidth(),
                                         ) {
-                                            Text(stringResource(R.string.ac_protocol_info), style = typography.titleSmall, fontWeight = FontWeight.Bold)
-                                            Text(
-                                                text = "Protocol: ${d.protocol.label} · 38,000 Hz carrier",
-                                                style = typography.bodySmall,
-                                            )
-                                            Text(
-                                                text = "Checksum / word: ${state.lastPacketHex ?: "computed on dispatch"}",
-                                                style = typography.bodySmall,
-                                            )
-                                            val missingFeatures = buildList {
-                                                if (!caps.supportsTimer) add("Timer")
-                                                if (!caps.supportsSleep) add("Sleep")
-                                                if (!caps.supportsEco) add("Eco")
-                                                if (!caps.supportsQuiet) add("Quiet")
-                                                if (!caps.supportsAirflowDirection) add("Direction")
-                                                if (!caps.supportsDisplayLed) add("Display LED")
-                                            }
-                                            if (missingFeatures.isNotEmpty()) {
+                                            Column(
+                                                modifier = Modifier.padding(Layout.space12),
+                                                verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                            ) {
                                                 Text(
-                                                    text = stringResource(R.string.ac_not_supported_by_protocol, d.protocol.label) + ": ${missingFeatures.joinToString()}",
+                                                    text = stringResource(R.string.ac_try_other_profile),
+                                                    style = typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.primary,
+                                                )
+                                                Text(
+                                                    text = stringResource(R.string.ac_try_other_profile_hint),
                                                     style = typography.bodySmall,
                                                     color = colors.onSurfaceVariant,
                                                 )
+                                                if (showVariantPicker) {
+                                                    Spacer(modifier = Modifier.height(Layout.space4))
+                                                    brandVariants.forEach { entry ->
+                                                        val isCurrent = entry.id == state.device.profileId
+                                                        OutlinedButton(
+                                                            onClick = {
+                                                                onSwitchProfileVariant(entry.id, entry.model, entry.protocol.label)
+                                                                showVariantPicker = false
+                                                            },
+                                                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Layout.minTouch),
+                                                        ) {
+                                                            Text(
+                                                                text = if (isCurrent) "${entry.model} ✓" else entry.model,
+                                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }

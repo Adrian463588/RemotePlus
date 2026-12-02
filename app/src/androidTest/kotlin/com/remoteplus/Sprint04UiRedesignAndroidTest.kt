@@ -6,6 +6,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -109,25 +110,42 @@ class Sprint04UiRedesignAndroidTest {
         )
 
         listOf(
+            "Decrease temperature",
+            "Toggle AC power",
+            "Increase temperature",
+        ).forEach { desc ->
+            val node = compose.onNodeWithContentDescription(desc).assertIsDisplayed()
+            val b = node.getUnclippedBoundsInRoot()
+            assertTrue(
+                "Primary control '$desc' must meet 48dp touch target",
+                (b.right - b.left) >= 48.dp && (b.bottom - b.top) >= 48.dp,
+            )
+            assertTrue(
+                "Primary control '$desc' exceeded portrait viewport height ${rootBounds.bottom}",
+                b.bottom <= rootBounds.bottom,
+            )
+        }
+
+        listOf(
             "18°C",
-            "Power (ON)",
             "Mode",
-            "Speed",
-            "Direction",
+            "Fan",
             "Swing",
-            "Temp",
-            "Timer",
-            "Sleep",
+            "Eco",
             "More",
-            "Ask AI Assistant",
+            "Ask Assistant",
         ).forEach { label ->
-            val node = compose.onNodeWithText(label).assertIsDisplayed()
+            val node = compose.onAllNodesWithText(label).onLast().assertIsDisplayed()
             val nodeBounds = node.getUnclippedBoundsInRoot()
             assertTrue(
                 "Control '$label' bottom ${nodeBounds.bottom} exceeded portrait viewport height ${rootBounds.bottom}",
                 nodeBounds.bottom <= rootBounds.bottom,
             )
         }
+        assertTrue(
+            "Protocol technical jargon must stay out of AC Remote screen",
+            compose.onAllNodesWithText("28-bit", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
     }
 
     @Test
@@ -202,7 +220,7 @@ class Sprint04UiRedesignAndroidTest {
             }
         }
         val aiRoot = compose.onRoot().getUnclippedBoundsInRoot()
-        listOf("EN", "IN").forEach { chip ->
+        listOf("ID", "EN").forEach { chip ->
             val b = compose.onNodeWithText(chip).assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue("Composer chip '$chip' clipped bottom=${b.bottom} vs root=${aiRoot.bottom}", b.bottom <= aiRoot.bottom)
         }

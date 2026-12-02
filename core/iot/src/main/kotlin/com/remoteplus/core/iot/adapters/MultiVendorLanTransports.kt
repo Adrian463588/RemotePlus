@@ -2,6 +2,7 @@ package com.remoteplus.core.iot.adapters
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import com.remoteplus.core.iot.security.CredentialStore
 import com.remoteplus.core.iot.transport.DeviceTransport
 import com.remoteplus.core.model.DeviceCategory
@@ -631,10 +632,12 @@ class MatterLocalTransport(
 
     fun checkCapabilityMessage(): String {
         val gmsInstalled = runCatching {
-            context.packageManager.getPackageInfo("com.google.android.gms", PackageManager.PackageInfoFlags.of(0L))
-        }.isSuccess || runCatching {
-            @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo("com.google.android.gms", 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo("com.google.android.gms", PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo("com.google.android.gms", 0)
+            }
         }.isSuccess
         return if (gmsInstalled) {
             "Matter commissioning requires Android GPS Matter module enrollment and a Thread/Matter controller fabric on your LAN."

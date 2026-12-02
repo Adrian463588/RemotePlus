@@ -82,10 +82,21 @@ class AcRemoteViewModel(
 
     fun togglePower(powerOn: Boolean) {
         updateAndDispatch("Power ${if (powerOn) "ON" else "OFF"}") {
-            it.copy(
-                powerOn = powerOn,
-                trigger = if (powerOn) AcCommandTrigger.POWER_ON else AcCommandTrigger.POWER_OFF,
-            )
+            if (!powerOn) {
+                it.copy(
+                    powerOn = false,
+                    turboMode = false,
+                    ecoMode = false,
+                    quietMode = false,
+                    sleepMode = false,
+                    trigger = AcCommandTrigger.POWER_OFF,
+                )
+            } else {
+                it.copy(
+                    powerOn = true,
+                    trigger = AcCommandTrigger.POWER_ON,
+                )
+            }
         }
     }
 
@@ -107,7 +118,13 @@ class AcRemoteViewModel(
             return
         }
         updateAndDispatch("Mode ${mode.labelEn}") {
-            it.copy(powerOn = true, mode = mode, trigger = AcCommandTrigger.FULL_STATE)
+            val clearEco = mode != AcMode.COOL && it.ecoMode
+            it.copy(
+                powerOn = true,
+                mode = mode,
+                ecoMode = if (clearEco) false else it.ecoMode,
+                trigger = AcCommandTrigger.FULL_STATE,
+            )
         }
     }
 
@@ -210,7 +227,12 @@ class AcRemoteViewModel(
         }
         val next = !current.desired.turboMode
         updateAndDispatch("Turbo ${if (next) "ON" else "OFF"}") {
-            it.copy(powerOn = true, turboMode = next, trigger = AcCommandTrigger.TURBO)
+            it.copy(
+                powerOn = true,
+                turboMode = next,
+                ecoMode = if (next) false else it.ecoMode,
+                trigger = AcCommandTrigger.TURBO,
+            )
         }
     }
 
@@ -221,8 +243,35 @@ class AcRemoteViewModel(
             return
         }
         val next = !current.desired.ecoMode
-        updateAndDispatch("Eco ${if (next) "ON" else "OFF"}") {
-            it.copy(powerOn = true, ecoMode = next, trigger = AcCommandTrigger.ECO)
+        val activeLevel = current.desired.ecoLevelPct.takeIf { it in listOf(80, 60, 40) } ?: 80
+        setEcoLevel(if (next) activeLevel else 0)
+    }
+
+    fun setEcoLevel(levelPct: Int) {
+        val current = mutableUiState.value as? AcRemoteUiState.Ready ?: return
+        if (!current.desired.protocol.capabilities.supportsEco) {
+            setUnsupportedError("Eco Mode", current.desired.protocol.label)
+            return
+        }
+        val enable = levelPct > 0
+        val cleanLevel = if (levelPct in listOf(80, 60, 40)) levelPct else current.desired.ecoLevelPct
+        val label = if (enable) {
+            if (current.desired.protocol == AcProtocol.LG_ESAVER_28BIT) "Eco ON" else "Eco ${cleanLevel}%"
+        } else {
+            "Eco OFF"
+        }
+        updateAndDispatch(label) {
+            val lgEnergyMode = current.desired.protocol == AcProtocol.LG_28BIT ||
+                current.desired.protocol == AcProtocol.LG2_DUAL_28BIT ||
+                current.desired.protocol == AcProtocol.LG_ESAVER_28BIT
+            it.copy(
+                powerOn = true,
+                mode = if (enable && lgEnergyMode) AcMode.COOL else it.mode,
+                ecoMode = enable,
+                ecoLevelPct = cleanLevel,
+                turboMode = if (enable) false else it.turboMode,
+                trigger = AcCommandTrigger.ECO,
+            )
         }
     }
 
@@ -302,6 +351,36 @@ class AcRemoteViewModel(
         }
     }
 
+    fun switchProfileVariant(
+        profileId: String,
+        model: String,
+        protocolLabel: String,
+    ) {
+        val current = mutableUiState.value as? AcRemoteUiState.Ready ?: return
+        val nextProtocol = AcProtocol.fromProfileId(profileId)
+        viewModelScope.launch {
+            if (repository.updateDeviceProfile(current.device.id, profileId, model, protocolLabel)) {
+                val updatedDevice = current.device.copy(
+                    profileId = profileId,
+                    model = model,
+                    protocolLabel = protocolLabel,
+                )
+                val updatedDesired = current.desired.copy(
+                    protocol = nextProtocol,
+                    temperatureC = current.desired.temperatureC.coerceIn(nextProtocol.minTempC, nextProtocol.maxTempC),
+                )
+                repository.saveDesiredAcState(updatedDesired)
+                mutableUiState.update {
+                    (it as? AcRemoteUiState.Ready)?.copy(
+                        device = updatedDevice,
+                        desired = updatedDesired,
+                        errorBanner = null,
+                    ) ?: it
+                }
+            }
+        }
+    }
+
     private fun setUnsupportedError(feature: String, protocolLabel: String) {
         mutableUiState.update {
             (it as? AcRemoteUiState.Ready)?.copy(
@@ -350,7 +429,7 @@ class AcRemoteViewModel(
                             deviceName = current.device.name,
                             actionLabel = actionLabel,
                             statusLabel = receipt.name,
-                            detail = "Checksum ${packetHex ?: "verified"} · Desired ${candidate.temperatureC}°C ${candidate.mode.name}",
+                            detail = "${candidate.protocol.label} · ${encoded.frame.carrierHz} Hz · ${packetHex ?: "encoded"} · Desired ${candidate.temperatureC}°C ${candidate.mode.name}",
                             timestampEpochMs = clockMs(),
                         ),
                     )

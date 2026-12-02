@@ -43,7 +43,11 @@ class CoreRemoteExtendedTest {
             }
         }
         assertTrue(catalog.searchIrEntries("projector", DeviceCategory.PROJECTOR).isNotEmpty())
-        assertEquals(19, catalog.acEntries().size)
+        assertEquals(20, catalog.acEntries().size)
+        assertEquals(
+            com.remoteplus.core.model.AcProtocol.LG_ESAVER_28BIT,
+            catalog.findAcEntry("ac-lg-esaver-28")?.protocol,
+        )
         assertEquals(
             com.remoteplus.core.model.AcProtocol.LG2_DUAL_28BIT,
             catalog.findAcEntry("ac-lg-inverter-dual")?.protocol,

@@ -120,6 +120,17 @@ class AutomationScheduler(context: Context) {
         }
         val zone = runCatching { ZoneId.of(rule.timezoneId) }.getOrDefault(ZoneId.systemDefault())
         val base = nowZdt.withZoneSameInstant(zone)
+        if (rule.ruleType == AutomationRuleType.SCHEDULE && rule.triggerMetric?.startsWith("ONCE:") == true) {
+            val targetDate = runCatching { java.time.LocalDate.parse(rule.triggerMetric!!.removePrefix("ONCE:")) }.getOrNull()
+            if (targetDate != null) {
+                val oneShot = ZonedDateTime.of(
+                    targetDate,
+                    java.time.LocalTime.of(rule.hour.coerceIn(0, 23), rule.minute.coerceIn(0, 59)),
+                    zone,
+                )
+                return if (oneShot.isAfter(base)) oneShot.toInstant().toEpochMilli() else null
+            }
+        }
         for (dayOffset in 0..7) {
             val targetDate = base.toLocalDate().plusDays(dayOffset.toLong())
             val candidate = when (rule.ruleType) {

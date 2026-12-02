@@ -3,7 +3,7 @@ package com.remoteplus.feature.remote
 import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -199,7 +199,7 @@ fun UniversalIotControlScreen(
     val devState = state.state
 
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(insets),
@@ -220,14 +220,13 @@ fun UniversalIotControlScreen(
                         backContentDescription = "Back",
                     )
                     if (state.isLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    return@BoxWithConstraints
+                    return@Box
                 }
 
                 val subtitle = buildString {
                     append(device.room.ifBlank { "Home" })
                     append(" · ")
                     append(device.transportType.label)
-                    if (device.ipAddress.isNotBlank()) append(" · ${device.ipAddress}")
                     if (device.category.isHighRisk || device.requiresHighRiskConfirm || device.isHighRiskLoad) {
                         append(" · Safety Interlock")
                     }

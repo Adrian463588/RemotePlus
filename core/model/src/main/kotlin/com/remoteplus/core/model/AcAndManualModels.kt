@@ -73,8 +73,8 @@ enum class AcProtocol(
             supportsTimer = false,
             supportsSleep = true,
             supportsTurbo = true,
-            supportsEco = false,
-            supportsQuiet = false,
+            supportsEco = true,
+            supportsQuiet = true,
             supportsDisplayLed = true,
         ),
     ),
@@ -344,12 +344,32 @@ enum class AcProtocol(
             supportsDisplayLed = true,
         ),
     ),
+    LG_ESAVER_28BIT(
+        nativeId = 15,
+        label = "LG AC e-Saver (28-bit)",
+        minTempC = 16,
+        maxTempC = 30,
+        capabilities = AcProtocolCapabilities(
+            supportedModes = setOf(AcMode.COOL, AcMode.HEAT, AcMode.DRY, AcMode.AUTO, AcMode.FAN),
+            supportedFans = setOf(AcFanSpeed.AUTO, AcFanSpeed.LOW, AcFanSpeed.MEDIUM, AcFanSpeed.HIGH),
+            supportsVerticalSwing = true,
+            supportsHorizontalSwing = true,
+            supportsAirflowDirection = true,
+            supportsTimer = false,
+            supportsSleep = true,
+            supportsTurbo = true,
+            supportsEco = true,
+            supportsQuiet = true,
+            supportsDisplayLed = true,
+        ),
+    ),
     ;
 
     companion object {
         fun fromProfileId(profileId: String): AcProtocol {
             val id = profileId.lowercase()
             return when {
+                id.contains("esaver") || id.contains("e-saver") -> LG_ESAVER_28BIT
                 id.contains("lg2") || id.contains("dual") -> LG2_DUAL_28BIT
                 id.contains("coolix") || id.contains("beko") -> COOLIX_24BIT
                 id.contains("midea") || id.contains("comfee") || id.contains("kaysun") -> MIDEA_48
@@ -384,6 +404,7 @@ data class DesiredAcState(
     val sleepMode: Boolean = false,
     val turboMode: Boolean = false,
     val ecoMode: Boolean = false,
+    val ecoLevelPct: Int = 80,
     val quietMode: Boolean = false,
     val displayLedOn: Boolean = true,
     val lastCommandedSummary: String = "",

@@ -2,7 +2,7 @@ package com.remoteplus.feature.automation
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -177,7 +177,7 @@ fun AutomationEditorScreen(
     val conflicts = onCheckConflicts(draftRule)
 
     Scaffold(contentWindowInsets = WindowInsets.systemBars) { insets ->
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(insets)

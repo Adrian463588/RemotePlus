@@ -30,6 +30,9 @@ interface PairedDeviceDao {
     @Query("UPDATE paired_devices SET is_favorite = :isFavorite WHERE id = :id")
     suspend fun updateFavorite(id: Long, isFavorite: Boolean): Int
 
+    @Query("UPDATE paired_devices SET profile_id = :profileId, model = :model, protocol_label = :protocolLabel WHERE id = :id")
+    suspend fun updateProfileVariant(id: Long, profileId: String, model: String, protocolLabel: String): Int
+
     @Query("DELETE FROM paired_devices WHERE id = :id")
     suspend fun deleteById(id: Long): Int
 

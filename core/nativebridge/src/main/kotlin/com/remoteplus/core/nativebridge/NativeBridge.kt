@@ -308,13 +308,20 @@ internal fun encodeAcStateV2With(
     if (checkNativeBridge(loadLibrary, readAbiVersion) !is NativeBridgeStatus.Ready) {
         return NativeEncodeResult.BridgeUnavailable
     }
+    val ecoLevelBits = when {
+        !state.ecoMode -> 0
+        state.ecoLevelPct == 60 -> 2
+        state.ecoLevelPct == 40 -> 3
+        else -> 1
+    }
     val flags = (if (state.swing) 1 shl 0 else 0) or
         (if (state.horizontalSwing) 1 shl 1 else 0) or
         (if (state.sleepMode) 1 shl 2 else 0) or
         (if (state.turboMode) 1 shl 3 else 0) or
         (if (state.ecoMode) 1 shl 4 else 0) or
         (if (state.quietMode) 1 shl 5 else 0) or
-        (if (state.displayLedOn) 1 shl 6 else 0)
+        (if (state.displayLedOn) 1 shl 6 else 0) or
+        ((ecoLevelBits and 0x3) shl 8)
     val rawOutput = try {
         encodeNative(
             protocol.nativeId,

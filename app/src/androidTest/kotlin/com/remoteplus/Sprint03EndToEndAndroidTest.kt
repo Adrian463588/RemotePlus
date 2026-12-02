@@ -55,7 +55,7 @@ class Sprint03EndToEndAndroidTest {
 
         // 3. Navigate to AI tab & verify one-click download onboarding without bundled weights
         compose.onNodeWithText("AI").performClick()
-        compose.onNodeWithText("Local Assistant").assertIsDisplayed()
+        compose.onNodeWithText("Assistant").assertIsDisplayed()
         compose.onNodeWithText("AI model not ready").assertIsDisplayed()
         compose.onNodeWithText("Download AI Model").assertIsDisplayed()
 

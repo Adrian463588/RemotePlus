@@ -114,7 +114,7 @@ fun SmartBulbRemoteScreen(
     val devState = state.state
 
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { insets ->
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(insets),
@@ -144,7 +144,7 @@ fun SmartBulbRemoteScreen(
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                 }
-                return@BoxWithConstraints
+                return@Box
             }
 
             Column(

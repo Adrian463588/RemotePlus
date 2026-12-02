@@ -6,10 +6,10 @@ import android.content.res.Configuration
 import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -36,17 +36,21 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.remoteplus.core.ai.AutomationProposalDto
 import com.remoteplus.core.ai.EdgeGalleryIntegration
 import com.remoteplus.core.ai.LocalModelSpec
 import com.remoteplus.core.ai.ToolExecutionResult
@@ -93,7 +98,11 @@ import com.remoteplus.core.designsystem.rememberSafeLauncher
 import com.remoteplus.core.model.AppLanguage
 import com.remoteplus.core.model.LocalModelStatus
 import com.remoteplus.core.speech.SpeechState
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.TextStyle
 import java.util.Locale
+import kotlinx.serialization.json.Json
 
 @Composable
 fun AssistantRoute(
@@ -224,6 +233,9 @@ fun AssistantScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
     val modelReady = state.modelStatus is LocalModelStatus.Ready || state.edgeAiServerEnabled
+    val canSendPrompt = modelReady || state.hasDeterministicRouter
+    val isId = state.speechLanguage == AppLanguage.INDONESIAN
+    var showOverflowMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) {
@@ -232,7 +244,7 @@ fun AssistantScreen(
     }
 
     Scaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0)) { insets ->
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(insets)
@@ -256,7 +268,7 @@ fun AssistantScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f),
                     ) {
-                        RobotSketch(modifier = Modifier.size(34.dp))
+                        RobotSketch(modifier = Modifier.size(32.dp))
                         Column {
                             Text(
                                 text = stringResource(R.string.assistant_title),
@@ -266,146 +278,210 @@ fun AssistantScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.semantics { heading() },
                             )
-                            AssistantModelStatusBadge(modelStatus = state.modelStatus)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(Layout.space4)) {
-                        IconButton(
-                            onClick = onNewChat,
-                            enabled = !state.isGenerating,
-                            modifier = Modifier.size(Layout.minTouch),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AddComment,
-                                contentDescription = stringResource(R.string.assistant_new_chat),
+                            AssistantModelStatusBadge(
+                                modelStatus = state.modelStatus,
+                                hasDeterministicRouter = state.hasDeterministicRouter,
+                                edgeAiServerEnabled = state.edgeAiServerEnabled,
                             )
                         }
-                        if (state.messages.isNotEmpty()) {
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Layout.space4),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = colors.surfaceVariant,
+                            border = BorderStroke(1.dp, colors.outlineVariant),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                listOf(
+                                    AppLanguage.INDONESIAN to "ID",
+                                    AppLanguage.ENGLISH to "EN",
+                                ).forEach { (lang, code) ->
+                                    val selected = state.speechLanguage == lang
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = if (selected) colors.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+                                        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .defaultMinSize(minWidth = Layout.minTouch, minHeight = Layout.minTouch)
+                                            .clickable(enabled = !state.isGenerating) { onSelectLanguage(lang) },
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 10.dp),
+                                        ) {
+                                            Text(
+                                                text = code,
+                                                style = typography.labelLarge,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Box {
                             IconButton(
-                                onClick = onClearSession,
-                                enabled = !state.isGenerating,
+                                onClick = { showOverflowMenu = true },
                                 modifier = Modifier.size(Layout.minTouch),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.DeleteSweep,
-                                    contentDescription = stringResource(R.string.assistant_clear_session),
+                                    imageVector = Icons.Outlined.MoreVert,
+                                    contentDescription = stringResource(R.string.assistant_more_options),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showOverflowMenu,
+                                onDismissRequest = { showOverflowMenu = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.assistant_new_chat)) },
+                                    leadingIcon = { Icon(Icons.Outlined.AddComment, contentDescription = null) },
+                                    enabled = !state.isGenerating,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNewChat()
+                                    },
+                                )
+                                if (state.messages.isNotEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.assistant_clear_session)) },
+                                        leadingIcon = { Icon(Icons.Outlined.DeleteSweep, contentDescription = null) },
+                                        enabled = !state.isGenerating,
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onClearSession()
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.assistant_select_model)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Download, contentDescription = null) },
+                                    enabled = !state.isGenerating,
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onPickModel()
+                                    },
+                                )
+                                if (state.discoveredModels.size > 1) {
+                                    val activeName = (state.modelStatus as? LocalModelStatus.Ready)?.metadata?.fileName
+                                    state.discoveredModels.forEach { mdl ->
+                                        val isCurrent = mdl.fileName == activeName
+                                        DropdownMenuItem(
+                                            text = { Text(if (isCurrent) "${mdl.fileName} ✓" else mdl.fileName) },
+                                            enabled = !state.isGenerating,
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                onSelectLocalModel(mdl.fileName)
+                                            },
+                                        )
+                                    }
+                                }
+                                if (state.edgeGalleryInstalled) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.assistant_edge_gallery)) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onOpenEdgeGallery()
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.assistant_model_diagnostics)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onNavigateRoute("settings")
+                                    },
                                 )
                             }
                         }
                     }
                 }
 
-                if (state.edgeAiServerEnabled) {
-                    ReceiptBanner(
-                        title = "Local Edge AI Server Active",
-                        detail = "${state.edgeAiServerModelName} @ ${state.edgeAiServerUrl}",
-                        isPositive = true,
-                    )
-                }
-
-                if (state.discoveredModels.size > 1) {
-                    val activeName = (state.modelStatus as? LocalModelStatus.Ready)?.metadata?.fileName
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                    ) {
-                        state.discoveredModels.forEach { mdl ->
-                            FilterChip(
-                                selected = mdl.fileName == activeName,
-                                onClick = { onSelectLocalModel(mdl.fileName) },
-                                enabled = !state.isGenerating,
-                                label = { Text(mdl.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                            )
-                        }
-                    }
-                }
-
                 when (val status = state.modelStatus) {
                     LocalModelStatus.NotImported, is LocalModelStatus.Error -> {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.large,
-                            color = colors.surface,
-                            border = BorderStroke(1.25.dp, colors.outline),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(Layout.space16),
-                                verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                        if (state.messages.isEmpty() && !state.edgeAiServerEnabled) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.large,
+                                color = colors.surface,
+                                border = BorderStroke(1.dp, colors.outlineVariant),
                             ) {
-                                Text(
-                                    text = stringResource(R.string.assistant_model_absent_title),
-                                    style = typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    text = if (status is LocalModelStatus.Error) {
-                                        status.message
-                                    } else {
-                                        stringResource(R.string.assistant_hf_disclosure)
-                                    },
-                                    style = typography.bodyMedium,
-                                    color = if (status is LocalModelStatus.Error) colors.error else colors.onSurfaceVariant,
-                                )
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                                    verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                Column(
+                                    modifier = Modifier.padding(Layout.space12),
+                                    verticalArrangement = Arrangement.spacedBy(Layout.space8),
                                 ) {
-                                    Button(
-                                        onClick = {
-                                            if (status is LocalModelStatus.Error && status.canRetry) {
-                                                onRetryDownload()
-                                            } else {
-                                                onDownloadModel()
-                                            }
+                                    Text(
+                                        text = stringResource(R.string.assistant_model_absent_title),
+                                        style = typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = if (status is LocalModelStatus.Error) {
+                                            status.message
+                                        } else {
+                                            stringResource(R.string.assistant_hf_disclosure)
                                         },
-                                        modifier = Modifier.heightIn(min = Layout.minTouch),
+                                        style = typography.bodySmall,
+                                        color = if (status is LocalModelStatus.Error) colors.error else colors.onSurfaceVariant,
+                                    )
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
                                     ) {
-                                        Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.size(Layout.space8))
-                                        Text(
-                                            text = if (status is LocalModelStatus.Error && status.canRetry) {
-                                                stringResource(R.string.assistant_retry_download)
-                                            } else {
-                                                stringResource(R.string.assistant_download_model)
+                                        Button(
+                                            onClick = {
+                                                if (status is LocalModelStatus.Error && status.canRetry) {
+                                                    onRetryDownload()
+                                                } else {
+                                                    onDownloadModel()
+                                                }
                                             },
-                                            maxLines = 1,
-                                        )
-                                    }
-                                    OutlinedButton(
-                                        onClick = onPickModel,
-                                        modifier = Modifier.heightIn(min = Layout.minTouch),
-                                    ) {
-                                        Text("Select .litertlm", maxLines = 1)
-                                    }
-                                    OutlinedButton(
-                                        onClick = onPickExternalModelsFolder,
-                                        modifier = Modifier.heightIn(min = Layout.minTouch),
-                                    ) {
-                                        Text("SAF Models Folder", maxLines = 1)
-                                    }
-                                    if (state.edgeGalleryInstalled) {
-                                        TextButton(
-                                            onClick = onOpenEdgeGallery,
                                             modifier = Modifier.heightIn(min = Layout.minTouch),
                                         ) {
-                                            Text("Open Edge Gallery", maxLines = 1)
+                                            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.size(Layout.space8))
+                                            Text(
+                                                text = if (status is LocalModelStatus.Error && status.canRetry) {
+                                                    stringResource(R.string.assistant_retry_download)
+                                                } else {
+                                                    stringResource(R.string.assistant_download_model)
+                                                },
+                                                maxLines = 1,
+                                            )
                                         }
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            if (onOpenHuggingFace != null) {
-                                                onOpenHuggingFace()
-                                            } else {
-                                                runCatching { uriHandler.openUri(LocalModelSpec.GEMMA_4_E2B_IT.repoWebUrl) }
-                                            }
-                                        },
-                                        modifier = Modifier.heightIn(min = Layout.minTouch),
-                                    ) {
-                                        Text(stringResource(R.string.assistant_open_hf), maxLines = 1)
+                                        OutlinedButton(
+                                            onClick = onPickModel,
+                                            modifier = Modifier.heightIn(min = Layout.minTouch),
+                                        ) {
+                                            Text(stringResource(R.string.assistant_select_model), maxLines = 1)
+                                        }
+                                        OutlinedButton(
+                                            onClick = onPickExternalModelsFolder,
+                                            modifier = Modifier.heightIn(min = Layout.minTouch),
+                                        ) {
+                                            Text("SAF", maxLines = 1)
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                if (onOpenHuggingFace != null) {
+                                                    onOpenHuggingFace()
+                                                } else {
+                                                    runCatching { uriHandler.openUri(LocalModelSpec.GEMMA_4_E2B_IT.repoWebUrl) }
+                                                }
+                                            },
+                                            modifier = Modifier.heightIn(min = Layout.minTouch),
+                                        ) {
+                                            Text(stringResource(R.string.assistant_open_hf), maxLines = 1)
+                                        }
                                     }
                                 }
                             }
@@ -423,10 +499,10 @@ fun AssistantScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = MaterialTheme.shapes.large,
                             color = colors.surfaceVariant,
-                            border = BorderStroke(1.dp, colors.outline),
+                            border = BorderStroke(1.dp, colors.outlineVariant),
                         ) {
                             Column(
-                                modifier = Modifier.padding(Layout.space16),
+                                modifier = Modifier.padding(Layout.space12),
                                 verticalArrangement = Arrangement.spacedBy(Layout.space8),
                             ) {
                                 Row(
@@ -549,20 +625,12 @@ fun AssistantScreen(
                     )
                 }
 
-                val promptChips = state.suggestedPrompts.ifEmpty {
-                    listOf(
-                        stringResource(R.string.assistant_chip_1),
-                        stringResource(R.string.assistant_chip_2),
-                        stringResource(R.string.assistant_chip_3),
-                    )
-                }.take(3)
-
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Layout.space8),
+                    verticalArrangement = Arrangement.spacedBy(Layout.space10),
                     contentPadding = PaddingValues(vertical = Layout.space4),
                 ) {
                     if (state.messages.isEmpty()) {
@@ -575,30 +643,42 @@ fun AssistantScreen(
                             ) {
                                 Column(
                                     modifier = Modifier.padding(Layout.space16),
-                                    verticalArrangement = Arrangement.spacedBy(Layout.space12),
+                                    verticalArrangement = Arrangement.spacedBy(Layout.space10),
                                 ) {
                                     Text(
-                                        text = stringResource(R.string.assistant_empty_chat),
+                                        text = if (state.suggestedPrompts.isEmpty()) {
+                                            stringResource(R.string.assistant_empty_no_devices)
+                                        } else {
+                                            stringResource(R.string.assistant_empty_chat)
+                                        },
                                         style = typography.bodyMedium,
                                         color = colors.onSurfaceVariant,
                                     )
-                                    Text(
-                                        text = stringResource(R.string.assistant_suggested_actions),
-                                        style = typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                                        verticalArrangement = Arrangement.spacedBy(Layout.space4),
-                                    ) {
-                                        promptChips.forEach { promptText ->
-                                            AssistChip(
-                                                onClick = { onQuickChipClick(promptText) },
-                                                enabled = modelReady && !state.isGenerating,
-                                                label = { Text(promptText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                            )
+                                    if (state.suggestedPrompts.isNotEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.assistant_suggested_actions),
+                                            style = typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                            verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                        ) {
+                                            state.suggestedPrompts.take(3).forEach { promptText ->
+                                                AssistChip(
+                                                    onClick = { onQuickChipClick(promptText) },
+                                                    enabled = canSendPrompt && !state.isGenerating,
+                                                    label = { Text(promptText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                                )
+                                            }
                                         }
+                                    } else {
+                                        AssistChip(
+                                            onClick = { onNavigateRoute("add_device") },
+                                            label = { Text(stringResource(R.string.assistant_open_add_device)) },
+                                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                        )
                                     }
                                 }
                             }
@@ -610,56 +690,99 @@ fun AssistantScreen(
                                 horizontalAlignment = if (msg.fromUser) Alignment.End else Alignment.Start,
                                 verticalArrangement = Arrangement.spacedBy(Layout.space4),
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(
-                                        topStart = 18.dp,
-                                        topEnd = 18.dp,
-                                        bottomStart = if (msg.fromUser) 18.dp else 4.dp,
-                                        bottomEnd = if (msg.fromUser) 4.dp else 18.dp,
-                                    ),
-                                    color = if (msg.fromUser) colors.primaryContainer else colors.surface,
-                                    border = if (msg.fromUser) null else BorderStroke(1.dp, colors.outlineVariant),
-                                    modifier = Modifier.widthIn(max = 520.dp),
-                                ) {
-                                    Text(
-                                        text = if (msg.isStreaming && msg.text.isBlank()) "Thinking…" else if (msg.isStreaming) "${msg.text}▍" else msg.text,
-                                        style = typography.bodyMedium,
-                                        color = if (msg.fromUser) colors.onPrimaryContainer else colors.onSurface,
-                                        modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space12),
-                                    )
+                                val scheduleProposal = msg.toolResults.firstOrNull {
+                                    it.proposalJson != null && it.status == "CONFIRMATION_REQUIRED"
+                                }
+                                if (msg.fromUser || scheduleProposal == null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(
+                                            topStart = 18.dp,
+                                            topEnd = 18.dp,
+                                            bottomStart = if (msg.fromUser) 18.dp else 6.dp,
+                                            bottomEnd = if (msg.fromUser) 6.dp else 18.dp,
+                                        ),
+                                        color = if (msg.fromUser) colors.primaryContainer else colors.surface,
+                                        border = if (msg.fromUser) null else BorderStroke(1.dp, colors.outlineVariant),
+                                        modifier = Modifier.widthIn(max = 520.dp),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space10),
+                                            verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                                        ) {
+                                            Text(
+                                                text = if (msg.isStreaming && msg.text.isBlank()) "…" else if (msg.isStreaming) "${msg.text}▍" else msg.text,
+                                                style = typography.bodyMedium,
+                                                color = if (msg.fromUser) colors.onPrimaryContainer else colors.onSurface,
+                                            )
+                                            val primaryTool = msg.toolResults.firstOrNull()
+                                            if (!msg.fromUser && primaryTool != null &&
+                                                (primaryTool.status == "DISPATCHED" || primaryTool.status == "OK" || primaryTool.status == "LOCAL_DISPATCHED")
+                                            ) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = colors.primary,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Text(
+                                                        text = if (primaryTool.verifiedHardwareFeedback) {
+                                                            stringResource(R.string.assistant_state_confirmed)
+                                                        } else {
+                                                            stringResource(R.string.assistant_signal_sent)
+                                                        },
+                                                        style = typography.labelMedium,
+                                                        color = colors.primary,
+                                                    )
+                                                    primaryTool.navigationRoute?.let { route ->
+                                                        Spacer(Modifier.weight(1f))
+                                                        Text(
+                                                            text = routeButtonLabel(route),
+                                                            style = typography.labelMedium,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = colors.primary,
+                                                            modifier = Modifier
+                                                                .defaultMinSize(minHeight = Layout.minTouch)
+                                                                .clickable { onNavigateRoute(route) }
+                                                                .padding(horizontal = Layout.space4, vertical = Layout.space8),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (!msg.fromUser && (msg.text.contains("Pengaturan", ignoreCase = true) || msg.text.contains("Settings", ignoreCase = true)) && msg.toolResults.isEmpty()) {
+                                                TextButton(
+                                                    onClick = { onNavigateRoute("settings") },
+                                                    contentPadding = PaddingValues(0.dp),
+                                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                                ) {
+                                                    Text(stringResource(R.string.assistant_view_settings))
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
 
-                                if (msg.toolResults.isNotEmpty()) {
-                                    val hasInteractive = msg.toolResults.any {
-                                        it.disambiguationOptions.isNotEmpty() ||
-                                            (it.proposalJson != null && it.status == "CONFIRMATION_REQUIRED") ||
-                                            it.navigationRoute != null
-                                    }
-                                    var expanded by remember(msg.id, hasInteractive) { mutableStateOf(hasInteractive) }
-                                    TextButton(
-                                        onClick = { expanded = !expanded },
-                                        contentPadding = PaddingValues(horizontal = Layout.space8, vertical = 2.dp),
-                                    ) {
-                                        Text(
-                                            text = if (msg.toolResults.size == 1) {
-                                                msg.toolResults.first().deviceName?.takeIf { it.isNotBlank() }
-                                                    ?: msg.toolResults.first().proposalTitle?.takeIf { it.isNotBlank() }
-                                                    ?: "Device action"
-                                            } else {
-                                                "Executed ${msg.toolResults.size} device actions"
-                                            },
-                                            style = typography.labelMedium,
-                                        )
-                                        Icon(
-                                            imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                    if (expanded) {
-                                        msg.toolResults.forEachIndexed { idx, tool ->
-                                            val propKey = "${msg.id}-$idx"
-                                            val propJson = tool.proposalJson
+                                msg.toolResults.forEachIndexed { idx, tool ->
+                                    val propKey = "${msg.id}-$idx"
+                                    val propJson = tool.proposalJson
+                                    val showCard = (propJson != null && tool.status == "CONFIRMATION_REQUIRED") ||
+                                        tool.disambiguationOptions.isNotEmpty() ||
+                                        tool.status == "LOCKED" ||
+                                        tool.status == "INVALID_PARAMETERS" ||
+                                        tool.status == "DEVICE_NOT_FOUND" ||
+                                        tool.status == "HARDWARE_ERROR"
+                                    if (showCard) {
+                                        if (propJson != null && tool.status == "CONFIRMATION_REQUIRED") {
+                                            ScheduleProposalCard(
+                                                proposalJson = propJson,
+                                                isId = isId,
+                                                isApproved = propKey in state.approvedProposalKeys,
+                                                onApprove = { onApproveProposal(propKey, propJson) },
+                                            )
+                                        } else {
                                             ActionFeedbackCard(
                                                 tool = tool,
                                                 originPrompt = msg.originPrompt,
@@ -678,99 +801,55 @@ fun AssistantScreen(
                     }
                 }
 
-                val showFollowUpSuggestions = state.messages.isNotEmpty() && state.suggestedPrompts.isNotEmpty() && state.messages.size <= 2
-                val showRegenerate = !state.isGenerating && state.messages.any { !it.fromUser && !it.isStreaming } && modelReady
-                if (showFollowUpSuggestions) {
-                    Column(verticalArrangement = Arrangement.spacedBy(Layout.space4)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.assistant_suggested_actions),
-                                style = typography.labelMedium,
-                                color = colors.onSurfaceVariant,
-                            )
-                            if (showRegenerate) {
-                                TextButton(
-                                    onClick = onRegenerateLast,
-                                    contentPadding = PaddingValues(horizontal = Layout.space8, vertical = 2.dp),
-                                ) {
-                                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.size(Layout.space4))
-                                    Text(stringResource(R.string.assistant_regenerate))
-                                }
-                            }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                        ) {
-                            promptChips.forEach { promptText ->
-                                AssistChip(
-                                    onClick = { onQuickChipClick(promptText) },
-                                    enabled = modelReady && !state.isGenerating,
-                                    label = { Text(promptText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                                )
-                            }
-                        }
-                    }
-                } else if (showRegenerate) {
+                val showRegenerate = !state.isGenerating && state.messages.any { !it.fromUser && !it.isStreaming } && canSendPrompt
+                val showQuickStrip = state.messages.isNotEmpty() && state.suggestedPrompts.isNotEmpty() && state.messages.size <= 2
+                if (showQuickStrip || showRegenerate) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TextButton(
-                            onClick = onRegenerateLast,
-                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                        ) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.size(Layout.space4))
-                            Text(stringResource(R.string.assistant_regenerate))
+                        if (showQuickStrip) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                            ) {
+                                state.suggestedPrompts.take(3).forEach { promptText ->
+                                    AssistChip(
+                                        onClick = { onQuickChipClick(promptText) },
+                                        enabled = canSendPrompt && !state.isGenerating,
+                                        label = { Text(promptText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                    )
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                        if (showRegenerate) {
+                            TextButton(
+                                onClick = onRegenerateLast,
+                                modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                            ) {
+                                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.size(Layout.space4))
+                                Text(stringResource(R.string.assistant_regenerate))
+                            }
                         }
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Layout.space8),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FilterChip(
-                        selected = state.speechLanguage == AppLanguage.ENGLISH,
-                        onClick = { onSelectLanguage(AppLanguage.ENGLISH) },
-                        label = { Text("EN") },
-                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                if (state.speechState is SpeechState.Listening) {
+                    Text(
+                        text = state.speechState.partialTranscript.ifBlank { "Listening…" },
+                        style = typography.labelMedium,
+                        color = colors.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    FilterChip(
-                        selected = state.speechLanguage == AppLanguage.INDONESIAN,
-                        onClick = { onSelectLanguage(AppLanguage.INDONESIAN) },
-                        label = { Text("IN") },
-                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
-                    )
-                    if (state.speechState is SpeechState.Listening) {
-                        Text(
-                            text = state.speechState.partialTranscript.ifBlank { "Listening…" },
-                            style = typography.labelMedium,
-                            color = colors.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(R.string.assistant_unverified_footer),
-                            style = typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                            textAlign = TextAlign.End,
-                            maxLines = 2,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
                 }
 
                 Row(
@@ -781,6 +860,7 @@ fun AssistantScreen(
                     OutlinedButton(
                         onClick = onVoiceTap,
                         contentPadding = PaddingValues(0.dp),
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.size(Layout.minTouch),
                     ) {
                         Icon(
@@ -795,11 +875,12 @@ fun AssistantScreen(
                         onValueChange = onDraftChange,
                         placeholder = { Text(stringResource(R.string.assistant_prompt_hint)) },
                         singleLine = true,
-                        enabled = modelReady && !state.isGenerating,
+                        enabled = canSendPrompt && !state.isGenerating,
+                        shape = MaterialTheme.shapes.large,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(
                             onSend = {
-                                if (modelReady && !state.isGenerating && state.inputDraft.isNotBlank()) {
+                                if (canSendPrompt && !state.isGenerating && state.inputDraft.isNotBlank()) {
                                     keyboardController?.hide()
                                     focusManager.clearFocus()
                                     onSendPrompt()
@@ -824,8 +905,9 @@ fun AssistantScreen(
                                 focusManager.clearFocus()
                                 onSendPrompt()
                             },
-                            enabled = modelReady && state.inputDraft.isNotBlank(),
+                            enabled = canSendPrompt && state.inputDraft.isNotBlank(),
                             contentPadding = PaddingValues(0.dp),
+                            shape = MaterialTheme.shapes.medium,
                             modifier = Modifier.size(Layout.minTouch),
                         ) {
                             Icon(
@@ -841,17 +923,33 @@ fun AssistantScreen(
 }
 
 @Composable
-private fun AssistantModelStatusBadge(modelStatus: LocalModelStatus) {
+private fun routeButtonLabel(route: String): String = when {
+    route == "ir_lab" -> stringResource(R.string.assistant_open_ir_lab)
+    route == "add_device" -> stringResource(R.string.assistant_open_add_device)
+    route == "settings" -> stringResource(R.string.assistant_view_settings)
+    else -> stringResource(R.string.assistant_open_remote)
+}
+
+@Composable
+private fun AssistantModelStatusBadge(
+    modelStatus: LocalModelStatus,
+    hasDeterministicRouter: Boolean,
+    edgeAiServerEnabled: Boolean,
+) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val (label, tint) = when (modelStatus) {
-        is LocalModelStatus.Ready -> "● Ready · ${modelStatus.metadata.fileName}" to colors.primary
-        is LocalModelStatus.Downloading -> "Downloading ${(modelStatus.progress.fraction * 100).toInt()}%" to colors.primary
-        is LocalModelStatus.Paused -> "Paused ${(modelStatus.progress.fraction * 100).toInt()}%" to colors.onSurfaceVariant
-        is LocalModelStatus.Verifying -> "Verifying model…" to colors.primary
-        is LocalModelStatus.Importing -> "Importing model…" to colors.primary
-        is LocalModelStatus.Error -> "Model error" to colors.error
-        LocalModelStatus.NotImported -> "Model not ready" to colors.onSurfaceVariant
+    val (label, tint) = when {
+        edgeAiServerEnabled || modelStatus is LocalModelStatus.Ready ->
+            "● ${stringResource(R.string.assistant_ready_local)}" to colors.primary
+        modelStatus is LocalModelStatus.Downloading ->
+            "Downloading ${(modelStatus.progress.fraction * 100).toInt()}%" to colors.primary
+        modelStatus is LocalModelStatus.Paused ->
+            "Paused ${(modelStatus.progress.fraction * 100).toInt()}%" to colors.onSurfaceVariant
+        modelStatus is LocalModelStatus.Verifying -> "Verifying…" to colors.primary
+        modelStatus is LocalModelStatus.Importing -> "Importing…" to colors.primary
+        modelStatus is LocalModelStatus.Error && !hasDeterministicRouter -> "Model error" to colors.error
+        hasDeterministicRouter -> stringResource(R.string.assistant_ready_direct) to colors.onSurfaceVariant
+        else -> stringResource(R.string.assistant_model_absent_title) to colors.onSurfaceVariant
     }
     Text(
         text = label,
@@ -860,6 +958,120 @@ private fun AssistantModelStatusBadge(modelStatus: LocalModelStatus) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
+}
+
+@Composable
+private fun ScheduleProposalCard(
+    proposalJson: String,
+    isId: Boolean,
+    isApproved: Boolean,
+    onApprove: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val dto = remember(proposalJson) {
+        runCatching { Json { ignoreUnknownKeys = true }.decodeFromString<AutomationProposalDto>(proposalJson) }.getOrNull()
+    }
+    val actionLabel = when (dto?.action) {
+        "POWER_ON" -> stringResource(R.string.assistant_action_on)
+        "POWER_OFF" -> stringResource(R.string.assistant_action_off)
+        else -> dto?.action ?: ""
+    }
+    val timeText = if (dto != null) {
+        val zone = runCatching { ZoneId.of(dto.timezoneId) }.getOrDefault(ZoneId.systemDefault())
+        val zoneShort = zone.getDisplayName(TextStyle.SHORT, if (isId) Locale.forLanguageTag("id-ID") else Locale.US)
+        val sep = if (isId) "." else ":"
+        "${"%02d".format(dto.hour)}$sep${"%02d".format(dto.minute)} $zoneShort"
+    } else {
+        ""
+    }
+    val repeatText = if (dto != null) {
+        val today = LocalDate.now()
+        when {
+            dto.daysOfWeekMask == 127 && !dto.isOneTime -> stringResource(R.string.assistant_every_day)
+            dto.targetDateIso == today.plusDays(1).toString() -> stringResource(R.string.assistant_tomorrow_once)
+            dto.isOneTime -> stringResource(R.string.assistant_today_once)
+            else -> stringResource(R.string.assistant_every_day)
+        }
+    } else {
+        ""
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 520.dp),
+        shape = MaterialTheme.shapes.large,
+        color = colors.surfaceVariant,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(Layout.space16),
+            verticalArrangement = Arrangement.spacedBy(Layout.space8),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Layout.space8),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Schedule,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = if (dto?.ruleType == "OVERCHARGE_CUTOFF") {
+                        stringResource(R.string.assistant_smart_off_title)
+                    } else {
+                        stringResource(R.string.assistant_schedule_title)
+                    },
+                    style = typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            if (dto != null) {
+                Text(
+                    text = "${dto.targetDisplayName} · $actionLabel",
+                    style = typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                if (dto.ruleType == "OVERCHARGE_CUTOFF" && dto.thresholdWatts != null) {
+                    Text(
+                        text = "< ${dto.thresholdWatts} W · ${dto.belowWattsDurationMinutes} min",
+                        style = TabularNumeralStyle,
+                        fontWeight = FontWeight.Bold,
+                    )
+                } else {
+                    Text(
+                        text = timeText,
+                        style = typography.headlineSmall.merge(TabularNumeralStyle),
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = repeatText,
+                        style = typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            Button(
+                onClick = onApprove,
+                enabled = !isApproved,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = Layout.minTouch),
+            ) {
+                Text(
+                    text = if (isApproved) {
+                        stringResource(R.string.assistant_schedule_saved)
+                    } else {
+                        stringResource(R.string.assistant_save_schedule)
+                    },
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -875,17 +1087,6 @@ private fun ActionFeedbackCard(
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val isPositive = tool.status == "DISPATCHED" || tool.status == "OK"
-    val subtitleText = when {
-        tool.verifiedHardwareFeedback -> "State confirmed"
-        tool.receiptStatus == "SENT_UNVERIFIED" -> "Sent (unverified — IR one-way)"
-        tool.status == "LOCAL_DISPATCHED" -> "Local IoT dispatched"
-        tool.status == "LOCKED" -> "Blocked by Child Lock"
-        tool.status == "CONFIRMATION_REQUIRED" -> "Confirmation needed"
-        tool.status == "CLARIFICATION_REQUIRED" -> "Select matching device"
-        tool.status == "DUPLICATE_SUPPRESSED" -> "Duplicate suppressed"
-        isPositive -> "Completed locally"
-        else -> "Execution failed"
-    }
     val container = when {
         tool.status == "LOCKED" || tool.status == "CONFIRMATION_REQUIRED" || tool.status == "CLARIFICATION_REQUIRED" || tool.status == "DUPLICATE_SUPPRESSED" ->
             colors.tertiaryContainer
@@ -900,7 +1101,9 @@ private fun ActionFeedbackCard(
     }
 
     Surface(
-        modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 520.dp),
         shape = MaterialTheme.shapes.medium,
         color = container,
         contentColor = onContainer,
@@ -910,38 +1113,12 @@ private fun ActionFeedbackCard(
             modifier = Modifier.padding(Layout.space12),
             verticalArrangement = Arrangement.spacedBy(Layout.space8),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = tool.deviceName?.takeIf { it.isNotBlank() }
-                            ?: tool.proposalTitle?.takeIf { it.isNotBlank() }
-                            ?: "Assistant action",
-                        style = typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = subtitleText,
-                        style = typography.labelMedium,
-                    )
-                }
-                tool.statePill?.let { stateText ->
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = colors.surface.copy(alpha = 0.72f),
-                        contentColor = colors.onSurface,
-                    ) {
-                        Text(
-                            text = stateText,
-                            style = typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = Layout.space8, vertical = 4.dp),
-                        )
-                    }
-                }
+            tool.deviceName?.takeIf { it.isNotBlank() }?.let { devTitle ->
+                Text(
+                    text = devTitle,
+                    style = typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
             }
             Text(
                 text = tool.message,
@@ -970,17 +1147,27 @@ private fun ActionFeedbackCard(
                 Button(
                     onClick = onApproveProposal,
                     enabled = !isProposalApproved,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Layout.minTouch),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = Layout.minTouch),
                 ) {
-                    Text(if (isProposalApproved) "Rule Activated" else "Approve & Activate")
+                    Text(
+                        if (isProposalApproved) {
+                            stringResource(R.string.assistant_schedule_saved)
+                        } else {
+                            stringResource(R.string.assistant_save_schedule)
+                        },
+                    )
                 }
             }
             tool.navigationRoute?.let { route ->
                 OutlinedButton(
                     onClick = { onNavigateRoute(route) },
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = Layout.minTouch),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = Layout.minTouch),
                 ) {
-                    Text("Open IR Lab")
+                    Text(routeButtonLabel(route))
                 }
             }
         }

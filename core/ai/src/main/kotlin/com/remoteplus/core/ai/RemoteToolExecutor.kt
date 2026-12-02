@@ -82,10 +82,14 @@ data class AutomationProposalDto(
     val circulateOnMinutes: Int = 15,
     val circulateOffMinutes: Int = 15,
     val inchingSeconds: Int = 60,
+    val isOneTime: Boolean = false,
+    val targetDateIso: String? = null,
+    val timezoneId: String = java.time.ZoneId.systemDefault().id,
 ) {
     fun toRule(homeId: Long = 1L): AutomationRule {
         val parsedType = AutomationRuleType.entries.firstOrNull { it.name == ruleType } ?: AutomationRuleType.SCHEDULE
         val parsedAction = UniversalActionType.entries.firstOrNull { it.name == action } ?: UniversalActionType.POWER_OFF
+        val oneShotMarker = if (isOneTime && !targetDateIso.isNullOrBlank()) "ONCE:$targetDateIso" else null
         return AutomationRule(
             homeId = homeId,
             name = name,
@@ -97,7 +101,7 @@ data class AutomationProposalDto(
             durationMinutes = durationMinutes.coerceAtLeast(0),
             thresholdWatts = thresholdWatts,
             belowWattsDurationMinutes = belowWattsDurationMinutes.coerceAtLeast(1),
-            timezoneId = ZoneId.systemDefault().id,
+            timezoneId = timezoneId.ifBlank { ZoneId.systemDefault().id },
             executionOwner = ExecutionOwner.ANDROID_ALARM,
             actions = listOf(
                 AutomationAction(
@@ -113,6 +117,7 @@ data class AutomationProposalDto(
             circulateOnMinutes = circulateOnMinutes.coerceIn(1, 1440),
             circulateOffMinutes = circulateOffMinutes.coerceIn(1, 1440),
             inchingSeconds = inchingSeconds.coerceIn(2, 3600),
+            triggerMetric = oneShotMarker,
         )
     }
 }
@@ -220,18 +225,71 @@ class RemoteToolExecutor(
         ToolBinding(START_PAIRING_SCHEMA, notifyUi = true, ::executeStartPairing),
     )
 
-    fun openApiToolProviders(onToolExecuted: (ToolExecutionResult) -> Unit = {}): List<ToolProvider> =
-        toolBindings().map { binding ->
-            tool(object : OpenApiTool {
-                override fun getToolDescriptionJsonString(): String = binding.schema
-                override fun execute(paramsJsonString: String): String =
-                    runBlocking {
-                        binding.handler(paramsJsonString)
-                            .also { if (binding.notifyUi) onToolExecuted(it) }
-                            .let { json.encodeToString(it) }
-                    }
-            })
-        }
+    fun toolSchemasForBucket(bucket: AssistantIntentBucket?): List<String> = when (bucket) {
+        null -> toolBindings().map { it.schema }
+        AssistantIntentBucket.GENERAL_CHAT -> emptyList()
+        AssistantIntentBucket.DEVICE_QUERY -> listOf(
+            LIST_DEVICES_SCHEMA,
+            FIND_DEVICE_SCHEMA,
+            GET_DEVICE_STATE_SCHEMA,
+            GET_ROOM_DEVICES_SCHEMA,
+        )
+        AssistantIntentBucket.AC_CONTROL -> listOf(
+            FIND_DEVICE_SCHEMA,
+            SET_AC_TEMPERATURE_SCHEMA,
+            CONTROL_DEVICE_SCHEMA,
+        )
+        AssistantIntentBucket.DEVICE_CONTROL -> listOf(
+            FIND_DEVICE_SCHEMA,
+            SEND_IR_COMMAND_SCHEMA,
+            CONTROL_DEVICE_SCHEMA,
+        )
+        AssistantIntentBucket.SCHEDULE_AUTOMATION -> listOf(
+            FIND_DEVICE_SCHEMA,
+            CREATE_SCHEDULE_SCHEMA,
+            GET_SCHEDULES_SCHEMA,
+            RUN_SCENE_SCHEMA,
+        )
+        AssistantIntentBucket.ENERGY_MONITOR -> listOf(
+            FIND_DEVICE_SCHEMA,
+            GET_CURRENT_POWER_SCHEMA,
+            GET_ENERGY_CONSUMPTION_SCHEMA,
+            SET_SMART_OFF_SCHEMA,
+        )
+        AssistantIntentBucket.SAFETY_SETTINGS -> listOf(
+            FIND_DEVICE_SCHEMA,
+            SET_CHILD_LOCK_SCHEMA,
+            SET_RELAY_STATUS_SCHEMA,
+            SET_LIGHT_MODE_SCHEMA,
+            CLEAR_ENERGY_DATA_SCHEMA,
+        )
+        AssistantIntentBucket.PAIRING_CATALOG -> listOf(
+            FIND_REMOTE_PROFILES_SCHEMA,
+            SEARCH_IR_PROFILES_SCHEMA,
+            START_PAIRING_SCHEMA,
+            LIST_DEVICES_SCHEMA,
+        )
+    }
+
+    fun openApiToolProviders(
+        onToolExecuted: (ToolExecutionResult) -> Unit = {},
+        bucket: AssistantIntentBucket? = null,
+    ): List<ToolProvider> {
+        val allowedSchemas = toolSchemasForBucket(bucket).toSet()
+        return toolBindings()
+            .filter { bucket == null || it.schema in allowedSchemas }
+            .map { binding ->
+                tool(object : OpenApiTool {
+                    override fun getToolDescriptionJsonString(): String = binding.schema
+                    override fun execute(paramsJsonString: String): String =
+                        runBlocking {
+                            binding.handler(paramsJsonString)
+                                .also { if (binding.notifyUi) onToolExecuted(it) }
+                                .let { json.encodeToString(it) }
+                        }
+                })
+            }
+    }
 
     suspend fun executeListDevices(paramsJson: String): ToolExecutionResult {
         val args = parseObject(paramsJson)
@@ -475,7 +533,12 @@ class RemoteToolExecutor(
         ) {
             recordMutation(dedupKey)
         }
-        return mapUniversalResult(device.id, device.name, res)
+        val iotRoute = when (device.category) {
+            DeviceCategory.SMART_PLUG -> "iot_plug:${device.id}"
+            DeviceCategory.SMART_BULB -> "iot_bulb:${device.id}"
+            else -> "iot_universal:${device.id}"
+        }
+        return mapUniversalResult(device.id, device.name, res, iotRoute)
     }
 
     private suspend fun handleGroupControl(
@@ -503,10 +566,15 @@ class RemoteToolExecutor(
                 authenticatedUnlock = false,
             ),
         )
-        return mapUniversalResult(group.id, group.name, res)
+        return mapUniversalResult(group.id, group.name, res, "group:${group.id}")
     }
 
-    private fun mapUniversalResult(id: Long, name: String, res: com.remoteplus.core.model.UniversalDispatchResult): ToolExecutionResult {
+    private fun mapUniversalResult(
+        id: Long,
+        name: String,
+        res: com.remoteplus.core.model.UniversalDispatchResult,
+        navigationRoute: String? = null,
+    ): ToolExecutionResult {
         val isSuccess = res.status == UniversalDispatchStatus.CONFIRMED ||
             res.status == UniversalDispatchStatus.ACKNOWLEDGED ||
             res.status == UniversalDispatchStatus.SENT_UNVERIFIED
@@ -534,6 +602,8 @@ class RemoteToolExecutor(
             receiptStatus = res.status.name,
             verifiedHardwareFeedback = res.status == UniversalDispatchStatus.CONFIRMED,
             statePill = pill,
+            navigationRoute = navigationRoute,
+            navigationLabel = if (navigationRoute != null) "Open remote" else null,
         )
     }
 
@@ -671,6 +741,7 @@ class RemoteToolExecutor(
             action = actionStr,
             hour = hour,
             minute = minute,
+            daysOfWeekMask = (args["days_of_week_mask"]?.jsonPrimitive?.intOrNull ?: 127).coerceIn(1, 127),
             durationMinutes = durationMin,
             thresholdWatts = args["threshold_watts"]?.jsonPrimitive?.doubleOrNull,
             belowWattsDurationMinutes = args["below_minutes"]?.jsonPrimitive?.intOrNull ?: 40,
@@ -681,6 +752,10 @@ class RemoteToolExecutor(
             circulateOnMinutes = (args["circulate_on_minutes"]?.jsonPrimitive?.intOrNull ?: 15).coerceIn(1, 1440),
             circulateOffMinutes = (args["circulate_off_minutes"]?.jsonPrimitive?.intOrNull ?: 15).coerceIn(1, 1440),
             inchingSeconds = (args["inching_seconds"]?.jsonPrimitive?.intOrNull ?: 60).coerceIn(2, 3600),
+            isOneTime = args["is_one_time"]?.jsonPrimitive?.booleanOrNull ?: false,
+            targetDateIso = args["target_date_iso"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
+            timezoneId = args["timezone_id"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                ?: ZoneId.systemDefault().id,
         )
         return ToolExecutionResult(
             status = "CONFIRMATION_REQUIRED",
@@ -924,7 +999,8 @@ class RemoteToolExecutor(
             return ToolExecutionResult("UNSUPPORTED_COMMAND", "Turbo mode is not supported by ${protocol.label}.", device.id, device.name)
         }
         val ecoArg = args["eco"]?.jsonPrimitive?.booleanOrNull
-        if (ecoArg != null && !caps.supportsEco) {
+        val ecoLevelArg = args["eco_level_pct"]?.jsonPrimitive?.intOrNull
+        if ((ecoArg != null || ecoLevelArg != null) && !caps.supportsEco) {
             return ToolExecutionResult("UNSUPPORTED_COMMAND", "Eco mode is not supported by ${protocol.label}.", device.id, device.name)
         }
         val quietArg = args["quiet"]?.jsonPrimitive?.booleanOrNull
@@ -938,7 +1014,7 @@ class RemoteToolExecutor(
 
         val hasFeatureMutation = args["temp_c"] != null || modeArg != null || fanArg != null ||
             swingVArg != null || swingHArg != null || dirArg != null || timerArg != null ||
-            sleepArg != null || turboArg != null || ecoArg != null || quietArg != null || ledArg != null
+            sleepArg != null || turboArg != null || ecoArg != null || ecoLevelArg != null || quietArg != null || ledArg != null
         val requestedPower = powerArg ?: when {
             actionRaw.equals("power_off", true) || actionRaw.equals("off", true) -> false
             actionRaw.equals("power_on", true) || actionRaw.equals("on", true) -> true
@@ -954,7 +1030,7 @@ class RemoteToolExecutor(
             timerArg != null -> AcCommandTrigger.TIMER
             sleepArg != null -> AcCommandTrigger.SLEEP
             turboArg != null -> AcCommandTrigger.TURBO
-            ecoArg != null -> AcCommandTrigger.ECO
+            ecoArg != null || ecoLevelArg != null -> AcCommandTrigger.ECO
             quietArg != null -> AcCommandTrigger.QUIET
             ledArg != null -> AcCommandTrigger.DISPLAY_LED
             powerArg == true || actionRaw.equals("power_on", true) || actionRaw.equals("on", true) ->
@@ -962,19 +1038,36 @@ class RemoteToolExecutor(
             else -> AcCommandTrigger.FULL_STATE
         }
 
+        val resolvedEcoLevel = when {
+            ecoLevelArg == 0 || ecoArg == false -> 0
+            ecoLevelArg != null -> when (ecoLevelArg) {
+                80, 60, 40 -> ecoLevelArg
+                else -> return ToolExecutionResult("INVALID_PARAMETERS", "Eco level must be 80, 60, 40, or 0.", device.id, device.name)
+            }
+            ecoArg == true -> existing.ecoLevelPct.takeIf { it in listOf(80, 60, 40) } ?: 80
+            else -> existing.ecoLevelPct
+        }
+        val nextEcoOn = ecoArg ?: if (ecoLevelArg != null) resolvedEcoLevel > 0 else existing.ecoMode
+        val isLgEnergyProtocol = protocol == AcProtocol.LG_28BIT ||
+            protocol == AcProtocol.LG2_DUAL_28BIT ||
+            protocol == AcProtocol.LG_ESAVER_28BIT
+        val coherentMode = if (nextEcoOn && isLgEnergyProtocol && modeArg == null) AcMode.COOL else requestedMode
+        val coherentTurbo = if (nextEcoOn && isLgEnergyProtocol) false else (turboArg ?: existing.turboMode)
+
         val desired = existing.copy(
             protocol = protocol,
             powerOn = requestedPower,
             temperatureC = requestedTemp,
-            mode = requestedMode,
+            mode = coherentMode,
             fanSpeed = requestedFan,
             swing = swingVArg ?: existing.swing,
             horizontalSwing = swingHArg ?: existing.horizontalSwing,
             airflowDirection = requestedDir,
             timerMinutes = timerArg ?: existing.timerMinutes,
             sleepMode = sleepArg ?: existing.sleepMode,
-            turboMode = turboArg ?: existing.turboMode,
-            ecoMode = ecoArg ?: existing.ecoMode,
+            turboMode = coherentTurbo,
+            ecoMode = nextEcoOn,
+            ecoLevelPct = if (nextEcoOn) resolvedEcoLevel.takeIf { it > 0 } ?: 80 else resolvedEcoLevel,
             quietMode = quietArg ?: existing.quietMode,
             displayLedOn = ledArg ?: existing.displayLedOn,
             trigger = trigger,
@@ -988,9 +1081,23 @@ class RemoteToolExecutor(
             NativeEncodeResult.Rejected ->
                 return ToolExecutionResult("INVALID_PARAMETERS", "AC state failed protocol validation.", device.id, device.name)
         }
+        val featureTag = listOfNotNull(
+            if (desired.ecoMode) "Eco${desired.ecoLevelPct}" else null,
+            if (desired.quietMode) "Quiet" else null,
+            if (desired.turboMode) "Turbo" else null,
+            if (desired.swing) "Swing" else null,
+        ).joinToString("+")
+        val actionLabel = if (desired.powerOn) {
+            listOfNotNull(
+                "ON ${desired.temperatureC}°C ${desired.mode.name}",
+                featureTag.takeIf { it.isNotEmpty() },
+            ).joinToString(" · ")
+        } else {
+            "OFF"
+        }
         return dispatchAndRecordIr(
             device = device,
-            actionLabel = if (desired.powerOn) "ON ${desired.temperatureC}°C ${desired.mode.name}" else "OFF",
+            actionLabel = actionLabel,
             frame = frame,
             statePill = if (desired.powerOn) "${desired.temperatureC}°C" else "OFF",
             onSent = { repository.saveDesiredAcState(desired) },
@@ -1113,6 +1220,8 @@ class RemoteToolExecutor(
             receiptStatus = receipt.name,
             verifiedHardwareFeedback = false,
             statePill = if (receipt == IrSendReceipt.SENT_UNVERIFIED) statePill else "ERROR",
+            navigationRoute = "ir_remote:${device.id}",
+            navigationLabel = "Open remote",
         )
     }
 
@@ -1565,15 +1674,25 @@ class RemoteToolExecutor(
         }
 
         val matchedIot = iotAll.filter { d ->
-            val nOk = nameQ.isEmpty() || d.name.lowercase().contains(nameQ) || d.brand.lowercase().contains(nameQ)
+            val nOk = nameQ.isEmpty() || d.name.lowercase().contains(nameQ) || d.brand.lowercase().contains(nameQ) ||
+                ((nameQ == "lampu" || nameQ == "lamp") && d.category == DeviceCategory.SMART_BULB)
             val rOk = roomQ.isEmpty() || d.room.lowercase().contains(roomQ)
-            val cOk = catQ.isEmpty() || d.category.name.lowercase() == catQ || d.category.labelEn.lowercase().contains(catQ) || d.category.labelId.lowercase().contains(catQ)
+            val cOk = catQ.isEmpty() || d.category.name.lowercase() == catQ || d.category.labelEn.lowercase().contains(catQ) ||
+                d.category.labelId.lowercase().contains(catQ) ||
+                ((catQ == "lampu" || catQ == "lamp" || catQ == "bulb") && d.category == DeviceCategory.SMART_BULB) ||
+                ((catQ == "plug" || catQ == "colokan") && d.category == DeviceCategory.SMART_PLUG)
             nOk && rOk && cOk
         }
         val matchedIr = irAll.filter { d ->
-            val nOk = nameQ.isEmpty() || d.name.lowercase().contains(nameQ) || d.brand.lowercase().contains(nameQ)
+            val nOk = nameQ.isEmpty() || d.name.lowercase().contains(nameQ) || d.brand.lowercase().contains(nameQ) ||
+                ((nameQ == "lampu" || nameQ == "lamp") && d.category == DeviceCategory.LIGHTING) ||
+                ((nameQ == "kipas" || nameQ == "fan") && d.category == DeviceCategory.FAN)
             val rOk = roomQ.isEmpty() || d.room.lowercase().contains(roomQ)
-            val cOk = catQ.isEmpty() || d.category.name.lowercase() == catQ || d.category.labelEn.lowercase().contains(catQ) || d.category.labelId.lowercase().contains(catQ) || (catQ == "ac" && d.category == DeviceCategory.AC)
+            val cOk = catQ.isEmpty() || d.category.name.lowercase() == catQ || d.category.labelEn.lowercase().contains(catQ) ||
+                d.category.labelId.lowercase().contains(catQ) ||
+                (catQ == "ac" && d.category == DeviceCategory.AC) ||
+                ((catQ == "lampu" || catQ == "lamp") && d.category == DeviceCategory.LIGHTING) ||
+                ((catQ == "kipas" || catQ == "fan") && d.category == DeviceCategory.FAN)
             nOk && rOk && cOk
         }
 
@@ -1625,7 +1744,7 @@ class RemoteToolExecutor(
             """{"name":"get_device_status","description":"Get latest online/power/watt readback for IoT devices or IR unverified notice.","parameters":{"type":"object","properties":{"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"}}}}"""
 
         const val CONTROL_DEVICE_SCHEMA =
-            """{"name":"control_device","description":"Dispatch validated command to an IR device, Smart Plug/Bulb, or Room Group.","parameters":{"type":"object","properties":{"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"},"category":{"type":"string"},"action":{"type":"string"},"power_on":{"type":"boolean"},"brightness_pct":{"type":"integer"},"confirm_toggle_power":{"type":"boolean"},"temp_c":{"type":"integer"},"mode":{"type":"string"},"fan_speed":{"type":"string"},"swing":{"type":"boolean"},"swing_v":{"type":"boolean"},"swing_h":{"type":"boolean"},"airflow_direction":{"type":"string"},"timer_minutes":{"type":"integer"},"sleep":{"type":"boolean"},"turbo":{"type":"boolean"},"eco":{"type":"boolean"},"quiet":{"type":"boolean"},"display_led":{"type":"boolean"},"scope":{"type":"string"},"confirm_risk":{"type":"boolean"}}}}"""
+            """{"name":"control_device","description":"Control an IR device, Smart Plug/Bulb, or Room Group.","parameters":{"type":"object","properties":{"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"},"category":{"type":"string"},"action":{"type":"string"},"power_on":{"type":"boolean"},"brightness_pct":{"type":"integer"},"confirm_toggle_power":{"type":"boolean"},"temp_c":{"type":"integer"},"mode":{"type":"string"},"fan_speed":{"type":"string"},"swing":{"type":"boolean"},"swing_v":{"type":"boolean"},"swing_h":{"type":"boolean"},"sleep":{"type":"boolean"},"turbo":{"type":"boolean"},"eco":{"type":"boolean"},"eco_level_pct":{"type":"integer"},"quiet":{"type":"boolean"},"display_led":{"type":"boolean"},"scope":{"type":"string"},"confirm_risk":{"type":"boolean"}}}}"""
 
         const val GET_CURRENT_POWER_SCHEMA =
             """{"name":"get_current_power","description":"Read real-time W, V, and mA from a smart plug or meter.","parameters":{"type":"object","properties":{"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"}}}}"""

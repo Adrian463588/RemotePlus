@@ -155,7 +155,14 @@ class AutomationEngine(
                 timestampEpochMs = nowEpochMs,
             ),
         )
-        smartRepo.saveAutomationRule(rule.copy(lastRunEpochMs = nowEpochMs, lastOutcome = outcomeSummary))
+        val isOneTime = rule.ruleType == AutomationRuleType.SCHEDULE && rule.triggerMetric?.startsWith("ONCE:") == true
+        smartRepo.saveAutomationRule(
+            rule.copy(
+                enabled = rule.enabled && !isOneTime,
+                lastRunEpochMs = nowEpochMs,
+                lastOutcome = outcomeSummary,
+            ),
+        )
         return outcomeSummary
     }
 
