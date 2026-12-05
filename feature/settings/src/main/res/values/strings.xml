@@ -21,4 +21,14 @@
     <string name="settings_about_body">RemotePlus v%1$s · Copyright (c) 2026 Adrian Syah Abidin · GNU General Public License v3.0 or later (GPL-3.0-or-later).</string>
     <string name="settings_notices_btn">Open-source licenses &amp; notices</string>
     <string name="settings_open_app_settings">App Permissions in System Settings</string>
+    <string name="settings_diag_title">Hardware &amp; Native Engine Diagnostics</string>
+    <string name="settings_diag_ir_blaster">Infrared Blaster</string>
+    <string name="settings_diag_rust_bridge">Rust IR &amp; AC Codec Bridge</string>
+    <string name="settings_diag_latest_signal">Latest Signal Encoded</string>
+    <string name="settings_diag_ai_runtime">Local AI Runtime &amp; Token Budget</string>
+    <string name="settings_diag_no_signals">No IR commands dispatched yet</string>
+    <string name="settings_diag_no_ai">No local AI runtime telemetry recorded yet</string>
+    <string name="settings_diag_refresh">Refresh Hardware Diagnostics</string>
+    <string name="settings_diag_copy">Copy Diagnostics Summary</string>
+    <string name="settings_diag_copied">Diagnostics copied (no secrets included).</string>
 </resources>

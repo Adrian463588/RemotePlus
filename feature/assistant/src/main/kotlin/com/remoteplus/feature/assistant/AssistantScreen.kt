@@ -781,6 +781,7 @@ fun AssistantScreen(
                                                 isId = isId,
                                                 isApproved = propKey in state.approvedProposalKeys,
                                                 onApprove = { onApproveProposal(propKey, propJson) },
+                                                onOpenSmart = { onNavigateRoute("smart") },
                                             )
                                         } else {
                                             ActionFeedbackCard(
@@ -926,6 +927,7 @@ fun AssistantScreen(
 private fun routeButtonLabel(route: String): String = when {
     route == "ir_lab" -> stringResource(R.string.assistant_open_ir_lab)
     route == "add_device" -> stringResource(R.string.assistant_open_add_device)
+    route == "smart" -> stringResource(R.string.assistant_view_smart)
     route == "settings" -> stringResource(R.string.assistant_view_settings)
     else -> stringResource(R.string.assistant_open_remote)
 }
@@ -966,6 +968,7 @@ private fun ScheduleProposalCard(
     isId: Boolean,
     isApproved: Boolean,
     onApprove: () -> Unit,
+    onOpenSmart: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -1069,6 +1072,14 @@ private fun ScheduleProposalCard(
                         stringResource(R.string.assistant_save_schedule)
                     },
                 )
+            }
+            if (isApproved) {
+                TextButton(
+                    onClick = onOpenSmart,
+                    modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                ) {
+                    Text(stringResource(R.string.assistant_view_smart))
+                }
             }
         }
     }

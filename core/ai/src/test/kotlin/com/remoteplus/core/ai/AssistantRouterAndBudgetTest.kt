@@ -8,6 +8,7 @@ import com.remoteplus.core.iot.transport.DeviceTransport
 import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
 import com.remoteplus.core.model.AcProtocol
 import com.remoteplus.core.model.AutomationRule
+import com.remoteplus.core.model.AutomationRuleType
 import com.remoteplus.core.model.CarrierRange
 import com.remoteplus.core.model.CommandReceipt
 import com.remoteplus.core.model.DesiredAcState
@@ -428,5 +429,47 @@ class AssistantRouterAndBudgetTest {
         val invalidTemp = router.tryHandle("atur ac lg 5 derajat", listOf(ac1, ac2), listOf(lockedPlug), emptyList())
         assertEquals("INVALID_PARAMETERS", invalidTemp?.toolResult?.status)
         assertEquals(0, irTransport.frames.size)
+    }
+
+    @Test
+    fun `router handles schedule list inspection and relative AC temperature stepping deterministically`() = runTest {
+        val lgAc = PairedDevice(1L, "p1", "ac-lg-standard-28", "LG", "Dual", "AC LG", "Kamar", 1L, category = DeviceCategory.AC)
+        val repo = FakeDeviceRepo(listOf(lgAc))
+        val smartRepo = FakeSmartRepo(emptyList())
+        smartRepo.saveAutomationRule(
+            AutomationRule(
+                id = 9L,
+                homeId = 1L,
+                name = "Lampu Kamar · Nyalakan",
+                ruleType = AutomationRuleType.SCHEDULE,
+                hour = 19,
+                minute = 0,
+            ),
+        )
+        val irTransport = RecordingIrTransport()
+        var clock = 1_000_000L
+        val executor = RemoteToolExecutor(
+            repository = repo,
+            catalog = UniversalDeviceCatalog(readAssetBytes = { null }),
+            dispatcher = IrDispatcher(irTransport, clockMs = { clock }),
+            smartRepo = smartRepo,
+            encodeAcState = ::testEncoder,
+            clockMs = { clock },
+        )
+        val router = AssistantIntentRouter(executor = executor)
+
+        val schedList = router.tryHandle("daftar jadwal", listOf(lgAc), emptyList(), emptyList())
+        assertEquals("OK", schedList?.toolResult?.status)
+        assertEquals("smart", schedList?.toolResult?.navigationRoute)
+        assertTrue(schedList?.replyText?.contains("Lampu Kamar") == true)
+
+        val lower = router.tryHandle("turunkan suhu ac lg", listOf(lgAc), emptyList(), emptyList())
+        assertEquals("DISPATCHED", lower?.toolResult?.status)
+        assertEquals(23, repo.getDesiredAcState(1L)?.temperatureC)
+
+        clock += 2_000L
+        val raise = router.tryHandle("raise ac lg temperature", listOf(lgAc), emptyList(), emptyList())
+        assertEquals("DISPATCHED", raise?.toolResult?.status)
+        assertEquals(24, repo.getDesiredAcState(1L)?.temperatureC)
     }
 }

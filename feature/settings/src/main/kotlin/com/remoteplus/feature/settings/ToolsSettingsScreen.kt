@@ -1,6 +1,8 @@
 package com.remoteplus.feature.settings
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
@@ -713,40 +715,6 @@ fun ToolsSettingsScreen(
                     }
                 }
 
-                // 5B. Hardware & Native IR Engine Diagnostics (Relocated from Home & Remote)
-                SettingsSectionCard(title = "Hardware & Native Engine Diagnostics") {
-                    val irDesc = when (val ir = state.irCapabilities) {
-                        null -> "Checking ConsumerIrManager…"
-                        is IrCapabilities.Ready -> "Ready · ${ir.carrierRanges.joinToString { "${it.minHz}-${it.maxHz} Hz" }}"
-                        IrCapabilities.NoEmitter -> "No internal IR emitter detected on this device"
-                        is IrCapabilities.Unavailable -> "Unavailable (${ir.reason.name})"
-                    }
-                    val bridgeDesc = when (val br = state.nativeBridgeStatus) {
-                        null -> "Checking libremoteplus_ir_jni.so…"
-                        is NativeBridgeStatus.Ready -> "Rust Native IR Engine Ready · JNI ABI v${br.abiVersion}"
-                        else -> "Bridge issue: ${br::class.simpleName}"
-                    }
-                    val latestReceipt = state.recentReceipts.firstOrNull()
-                    val signalDesc = if (latestReceipt != null) {
-                        "${latestReceipt.deviceName} · ${latestReceipt.actionLabel}\n${latestReceipt.detail}"
-                    } else {
-                        "No IR commands dispatched yet"
-                    }
-                    val aiDiagDesc = remember(state.preferences.lastAssistantDiagnosticJson) {
-                        AssistantContextBudget.parseDiagnosticSummary(state.preferences.lastAssistantDiagnosticJson)
-                    } ?: "No local AI runtime telemetry recorded yet"
-                    SettingsRow(title = "Infrared Blaster", subtitle = irDesc)
-                    SettingsRow(title = "Rust IR & AC Codec Bridge", subtitle = bridgeDesc)
-                    SettingsRow(title = "Latest Signal Encoded", subtitle = signalDesc)
-                    SettingsRow(title = "Local AI Runtime & Token Budget", subtitle = aiDiagDesc)
-                    SettingsRow(
-                        title = "Refresh Hardware Diagnostics",
-                        showDivider = false,
-                        onClick = onRefreshDiagnostics,
-                    )
-                }
-
-                // 6. About & Permissions
                 val aboutContext = LocalContext.current
                 val appVersionName = remember(aboutContext) {
                     runCatching {
@@ -762,6 +730,66 @@ fun ToolsSettingsScreen(
                         pkgInfo.versionName ?: "0.8.0"
                     }.getOrDefault("0.8.0")
                 }
+
+                // 5B. Hardware & Native IR Engine Diagnostics (Relocated from Home & Remote)
+                var copiedDiagnostics by remember { mutableStateOf(false) }
+                val diagTitle = stringResource(R.string.settings_diag_title)
+                val diagIrLabel = stringResource(R.string.settings_diag_ir_blaster)
+                val diagBridgeLabel = stringResource(R.string.settings_diag_rust_bridge)
+                val diagSignalLabel = stringResource(R.string.settings_diag_latest_signal)
+                val diagAiLabel = stringResource(R.string.settings_diag_ai_runtime)
+                SettingsSectionCard(title = diagTitle) {
+                    val irDesc = when (val ir = state.irCapabilities) {
+                        null -> "Checking ConsumerIrManager…"
+                        is IrCapabilities.Ready -> "Ready · ${ir.carrierRanges.joinToString { "${it.minHz}-${it.maxHz} Hz" }}"
+                        IrCapabilities.NoEmitter -> "No internal IR emitter detected on this device"
+                        is IrCapabilities.Unavailable -> "Unavailable (${ir.reason.name})"
+                    }
+                    val bridgeDesc = when (val br = state.nativeBridgeStatus) {
+                        null -> "Checking libremoteplus_ir_jni.so…"
+                        is NativeBridgeStatus.Ready -> "Rust Native IR Engine Ready · JNI ABI v${br.abiVersion}"
+                        else -> "Bridge issue: ${br::class.simpleName}"
+                    }
+                    val latestReceipt = state.recentReceipts.firstOrNull()
+                    val signalDesc = if (latestReceipt != null) {
+                        "${latestReceipt.deviceName} · ${latestReceipt.actionLabel}\n${latestReceipt.detail}"
+                    } else {
+                        stringResource(R.string.settings_diag_no_signals)
+                    }
+                    val aiDiagDesc = remember(state.preferences.lastAssistantDiagnosticJson) {
+                        AssistantContextBudget.parseDiagnosticSummary(state.preferences.lastAssistantDiagnosticJson)
+                    } ?: stringResource(R.string.settings_diag_no_ai)
+                    SettingsRow(title = diagIrLabel, subtitle = irDesc)
+                    SettingsRow(title = diagBridgeLabel, subtitle = bridgeDesc)
+                    SettingsRow(title = diagSignalLabel, subtitle = signalDesc)
+                    SettingsRow(title = diagAiLabel, subtitle = aiDiagDesc)
+                    SettingsRow(
+                        title = stringResource(R.string.settings_diag_refresh),
+                        onClick = {
+                            copiedDiagnostics = false
+                            onRefreshDiagnostics()
+                        },
+                    )
+                    SettingsRow(
+                        title = stringResource(R.string.settings_diag_copy),
+                        subtitle = if (copiedDiagnostics) stringResource(R.string.settings_diag_copied) else null,
+                        showDivider = false,
+                        onClick = {
+                            val summary = buildString {
+                                appendLine("RemotePlus v$appVersionName Diagnostics (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})")
+                                appendLine("IR: $irDesc")
+                                appendLine("Bridge: $bridgeDesc")
+                                appendLine("Signal: $signalDesc")
+                                appendLine("AI Runtime: $aiDiagDesc")
+                            }.trim()
+                            aboutContext.getSystemService(ClipboardManager::class.java)
+                                ?.setPrimaryClip(ClipData.newPlainText("RemotePlus Diagnostics", summary))
+                            copiedDiagnostics = true
+                        },
+                    )
+                }
+
+                // 6. About & Permissions
                 SettingsSectionCard(title = stringResource(R.string.settings_about_title)) {
                     SettingsRow(
                         title = stringResource(R.string.settings_about_title),

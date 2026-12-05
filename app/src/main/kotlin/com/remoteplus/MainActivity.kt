@@ -424,6 +424,11 @@ internal fun RemotePlusNavHost(
                             when {
                                 routeKey == "ir_lab" -> navController.navigate(RemoteRoutes.IR_LAB)
                                 routeKey == "add_device" -> navController.navigate(RemoteRoutes.add())
+                                routeKey == "smart" -> navController.navigate(RemoteRoutes.SMART) {
+                                    popUpTo(RemoteRoutes.DEVICES) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
                                 routeKey == "settings" -> navController.navigate(RemoteRoutes.SETTINGS) { launchSingleTop = true }
                                 routeKey.startsWith("ir_remote:") -> routeKey.removePrefix("ir_remote:").toLongOrNull()?.let { id ->
                                     navController.navigate(RemoteRoutes.remote(id))

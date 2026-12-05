@@ -808,12 +808,23 @@ class RemoteToolExecutor(
                 r.actions.any { it.targetDisplayName.lowercase().contains(filterName) }
         }
         if (rules.isEmpty()) {
-            return ToolExecutionResult("EMPTY", "No saved timers or automation rules match.")
+            return ToolExecutionResult(
+                "EMPTY",
+                "No saved timers or automation rules match.",
+                navigationRoute = "smart",
+                navigationLabel = "Open Smart",
+            )
         }
         val list = rules.map { r ->
             "${r.name} [${r.ruleType.labelEn}, ${if (r.enabled) "ON" else "PAUSED"}, ${"%02d:%02d".format(r.hour, r.minute)}]"
         }
-        return ToolExecutionResult("OK", list.joinToString("; "), candidateNames = list)
+        return ToolExecutionResult(
+            "OK",
+            list.joinToString("; "),
+            candidateNames = list,
+            navigationRoute = "smart",
+            navigationLabel = "Open Smart",
+        )
     }
 
     suspend fun executeSetRelayStatus(paramsJson: String): ToolExecutionResult {
@@ -931,7 +942,9 @@ class RemoteToolExecutor(
                 deviceName = device.name,
             )
         }
-        val requestedTemp = args["temp_c"]?.jsonPrimitive?.intOrNull ?: existing.temperatureC.coerceIn(protocol.minTempC, protocol.maxTempC)
+        val baseTemp = existing.temperatureC.coerceIn(protocol.minTempC, protocol.maxTempC)
+        val tempDelta = args["temp_delta"]?.jsonPrimitive?.intOrNull ?: 0
+        val requestedTemp = args["temp_c"]?.jsonPrimitive?.intOrNull ?: (baseTemp + tempDelta)
         if (requestedTemp !in protocol.minTempC..protocol.maxTempC) {
             return ToolExecutionResult(
                 status = "INVALID_PARAMETERS",
@@ -1744,7 +1757,7 @@ class RemoteToolExecutor(
             """{"name":"get_device_status","description":"Get latest online/power/watt readback for IoT devices or IR unverified notice.","parameters":{"type":"object","properties":{"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"}}}}"""
 
         const val CONTROL_DEVICE_SCHEMA =
-            """{"name":"control_device","description":"Control an IR device, Smart Plug/Bulb, or Room Group.","parameters":{"type":"object","properties":{"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"},"category":{"type":"string"},"action":{"type":"string"},"power_on":{"type":"boolean"},"brightness_pct":{"type":"integer"},"confirm_toggle_power":{"type":"boolean"},"temp_c":{"type":"integer"},"mode":{"type":"string"},"fan_speed":{"type":"string"},"swing":{"type":"boolean"},"swing_v":{"type":"boolean"},"swing_h":{"type":"boolean"},"sleep":{"type":"boolean"},"turbo":{"type":"boolean"},"eco":{"type":"boolean"},"eco_level_pct":{"type":"integer"},"quiet":{"type":"boolean"},"display_led":{"type":"boolean"},"scope":{"type":"string"},"confirm_risk":{"type":"boolean"}}}}"""
+            """{"name":"control_device","description":"Control an IR device, Smart Plug/Bulb, or Room Group.","parameters":{"type":"object","properties":{"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"},"category":{"type":"string"},"action":{"type":"string"},"power_on":{"type":"boolean"},"brightness_pct":{"type":"integer"},"confirm_toggle_power":{"type":"boolean"},"temp_c":{"type":"integer"},"temp_delta":{"type":"integer"},"mode":{"type":"string"},"fan_speed":{"type":"string"},"swing":{"type":"boolean"},"swing_v":{"type":"boolean"},"swing_h":{"type":"boolean"},"sleep":{"type":"boolean"},"turbo":{"type":"boolean"},"eco":{"type":"boolean"},"eco_level_pct":{"type":"integer"},"quiet":{"type":"boolean"},"display_led":{"type":"boolean"},"scope":{"type":"string"},"confirm_risk":{"type":"boolean"}}}}"""
 
         const val GET_CURRENT_POWER_SCHEMA =
             """{"name":"get_current_power","description":"Read real-time W, V, and mA from a smart plug or meter.","parameters":{"type":"object","properties":{"device_id":{"type":"string"},"device_name":{"type":"string"},"room":{"type":"string"}}}}"""

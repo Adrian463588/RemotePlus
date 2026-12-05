@@ -38,6 +38,7 @@
     <string name="assistant_smart_off_title">Atur Smart Off</string>
     <string name="assistant_save_schedule">Simpan jadwal</string>
     <string name="assistant_schedule_saved">Jadwal tersimpan</string>
+    <string name="assistant_view_smart">Buka Smart</string>
     <string name="assistant_open_remote">Buka remote</string>
     <string name="assistant_open_add_device">Tambah perangkat</string>
     <string name="assistant_open_ir_lab">Buka IR Lab</string>

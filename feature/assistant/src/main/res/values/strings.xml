@@ -38,6 +38,7 @@
     <string name="assistant_smart_off_title">Create Smart Off rule</string>
     <string name="assistant_save_schedule">Save schedule</string>
     <string name="assistant_schedule_saved">Schedule saved</string>
+    <string name="assistant_view_smart">Open Smart</string>
     <string name="assistant_open_remote">Open remote</string>
     <string name="assistant_open_add_device">Add device</string>
     <string name="assistant_open_ir_lab">Open IR Lab</string>

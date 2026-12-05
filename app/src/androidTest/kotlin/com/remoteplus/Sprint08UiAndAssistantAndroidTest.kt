@@ -148,6 +148,7 @@ class Sprint08UiAndAssistantAndroidTest {
             proposalJson = proposalJson,
         )
         var approved = false
+        var navigatedRoute = ""
 
         compose.activityRule.scenario.onActivity { activity ->
             val idConfig = Configuration(activity.resources.configuration).apply {
@@ -161,6 +162,7 @@ class Sprint08UiAndAssistantAndroidTest {
                         override fun getResources(): Resources = localizedResources
                     }
                 }
+                val isApprovedState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                 CompositionLocalProvider(
                     LocalContext provides localizedContext,
                     LocalConfiguration provides idConfig,
@@ -177,10 +179,15 @@ class Sprint08UiAndAssistantAndroidTest {
                                     AssistantChatMessage(1L, fromUser = true, text = "Nyalakan lampu jam 7 malam"),
                                     AssistantChatMessage(2L, fromUser = false, text = "Pratinjau jadwal", toolResults = listOf(tool)),
                                 ),
+                                approvedProposalKeys = if (isApprovedState.value) setOf("2-0") else emptySet(),
                             ),
                             onDraftChange = {},
                             onSendPrompt = {},
-                            onApproveProposal = { _, _ -> approved = true },
+                            onApproveProposal = { _, _ ->
+                                approved = true
+                                isApprovedState.value = true
+                            },
+                            onNavigateRoute = { navigatedRoute = it },
                             onQuickChipClick = {},
                             onSelectLanguage = {},
                             onVoiceTap = {},
@@ -204,6 +211,9 @@ class Sprint08UiAndAssistantAndroidTest {
         assertTrue((saveBounds.bottom - saveBounds.top) >= 48.dp)
         saveBtn.performClick()
         assertTrue(approved)
+        compose.waitForIdle()
+        compose.onNodeWithText("Buka Smart").assertIsDisplayed().performClick()
+        assertTrue(navigatedRoute == "smart")
         compose.onNodeWithContentDescription("Kirim").assertIsDisplayed()
     }
 }

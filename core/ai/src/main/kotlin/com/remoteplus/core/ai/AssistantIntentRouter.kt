@@ -77,6 +77,27 @@ class AssistantIntentRouter(
             return DeterministicRouteOutcome(replyText = res.message, toolResult = res)
         }
 
+        // Saved schedule & automation list queries (before schedule creation).
+        if (Regex("""\b(daftar jadwal|cek jadwal|lihat jadwal|jadwal saya|list schedules?|show schedules?|my schedules?|saved schedules?|active automations?)\b""")
+                .containsMatchIn(lower)
+        ) {
+            val res = executor.executeGetSchedules("{}")
+            val msg = when {
+                res.status == "EMPTY" && isIdPreferred -> "Belum ada jadwal atau otomasi tersimpan."
+                res.status == "EMPTY" -> "No saved schedules or automations yet."
+                isIdPreferred -> "Jadwal tersimpan: ${res.message}"
+                else -> "Saved schedules: ${res.message}"
+            }
+            return DeterministicRouteOutcome(
+                replyText = msg,
+                toolResult = res.copy(
+                    message = msg,
+                    navigationRoute = "smart",
+                    navigationLabel = if (isIdPreferred) "Buka Smart" else "Open Smart",
+                ),
+            )
+        }
+
         // Schedule creation / timed actions ("nyalakan lampu jam 7 malam").
         if (hasScheduleCue(lower)) {
             return handleScheduleIntent(lower, irDevices, iotDevices, groups, isIdPreferred)
@@ -185,6 +206,7 @@ class AssistantIntentRouter(
     ): DeterministicRouteOutcome? {
         val powerVerb = parsePowerVerb(lower)
         val tempVal = parseTemperature(lower)
+        val tempDeltaVal = if (tempVal == null) parseTempDelta(lower) else null
         val modeVal = parseAcMode(lower)
         val fanVal = parseAcFan(lower)
         val ecoIntent = parseAcEco(lower)
@@ -197,7 +219,7 @@ class AssistantIntentRouter(
         val volUp = Regex("""\b(volume up|vol up|naikkan volume|besarkan suara)\b""").containsMatchIn(lower)
         val volDown = Regex("""\b(volume down|vol down|turunkan volume|kecilkan suara)\b""").containsMatchIn(lower)
 
-        val hasAnyControlIntent = powerVerb != null || tempVal != null || modeVal != null ||
+        val hasAnyControlIntent = powerVerb != null || tempVal != null || tempDeltaVal != null || modeVal != null ||
             fanVal != null || ecoIntent != null || swingIntent != null ||
             quietIntent != null || turboIntent != null || sleepIntent != null ||
             brightnessVal != null || muteIntent || volUp || volDown
@@ -260,6 +282,7 @@ class AssistantIntentRouter(
                 }
             }
             tempVal?.let { put("temp_c", it) }
+            tempDeltaVal?.let { put("temp_delta", it) }
             modeVal?.let { put("mode", it) }
             fanVal?.let { put("fan_speed", it) }
             swingIntent?.let { put("swing_v", it) }
@@ -450,6 +473,14 @@ class AssistantIntentRouter(
             return it.groupValues[1].toIntOrNull()
         }
         return null
+    }
+
+    private fun parseTempDelta(lower: String): Int? = when {
+        Regex("""\b(naikkan suhu|naikin suhu|tingkatkan suhu|hangatkan|panaskan|raise.*temperature|increase.*temperature|temp up|warmer|hotter)\b""")
+            .containsMatchIn(lower) -> 1
+        Regex("""\b(turunkan suhu|turunin suhu|dinginkan|sejukkan|rendahkan suhu|lower.*temperature|decrease.*temperature|reduce.*temperature|temp down|cooler|colder)\b""")
+            .containsMatchIn(lower) -> -1
+        else -> null
     }
 
     private fun parseAcMode(lower: String): String? = when {

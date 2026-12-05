@@ -1,6 +1,6 @@
 # Sprint 08 Verification & Test Results
 
-- **Verification Date:** 2026-12-01 – 2026-12-02
+- **Verification Date:** 2026-12-01 – 2026-12-05
 - **Version:** `0.8.0` (`versionCode = 8`)
 - **Target Device (ADB):** Physical POCO X7 Pro (`2412DPC0AG`, `rodin_global`, Android `16` SDK `36`, `arm64-v8a`, `192.168.0.2:45403`)
 
@@ -11,8 +11,8 @@
 | `cargo fmt --manifest-path native/Cargo.toml -- --check` | Rust workspace formatting | **PASS** | `0` |
 | `cargo clippy --manifest-path native/Cargo.toml --workspace --all-targets --locked -- -D warnings` | Zero-warning strict Clippy | **PASS** | `0` |
 | `cargo test --manifest-path native/Cargo.toml --workspace --locked` | `ir-core` (`22`) + `ir-jni` (`3`) incl. LG Eco/Quiet/`LG_ESAVER_28BIT` vectors | **PASS** (`25 passed, 0 failed`) | `0` |
-| `.\gradlew.bat :core:model:test testDebugUnitTest testReleaseUnitTest lintDebug :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest --console=plain` | All 15 modules: JVM Debug (`44` suites / `137` tests), Release (`43` / `134`), `lintDebug`, `lintVitalRelease`, Debug APK (`113,986,373` B), R8 Release APK (`87,180,669` B) | **PASS** (`1290` tasks) | `0` |
-| `zipalign -c -P 16 4` & `llvm-objdump -p libremoteplus_ir.so` | `16 KB` APK zip alignment + `arm64-v8a` `PT_LOAD` `align 2**14` | **PASS** | `0` |
+| `.\gradlew.bat --no-daemon --max-workers=2 :core:model:test ... :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:compileDebugAndroidTestKotlin` | Post-polish verification across all 15 modules: `44` Debug/Core XML suites (`138` tests, `0` failed, `0` skipped), `:app:lintDebug`, `lintVitalRelease`, R8 Release APK (`87,185,961` B), and AndroidTest compile | **PASS** (`1111` tasks) | `0` |
+| `zipalign -c -P 16 4` & `llvm-objdump -p libremoteplus_ir.so` | `16 KB` APK zip alignment on Release APK (`87,185,961` B) + `arm64-v8a` `PT_LOAD` `align 2**14` | **PASS** | `0` |
 | `adb -s 192.168.0.2:45403 install -r app\build\outputs\apk\debug\app-debug.apk` | Install `v0.8.0` (`versionCode=8`) onto POCO X7 Pro | **PASS** (`Success`) | `0` |
 | `.\gradlew.bat :core:database:connectedDebugAndroidTest :core:iot:connectedDebugAndroidTest` | Room `v1..v7` migration (`10/10`) + Android Keystore AES-256-GCM (`1/1`) on `2412DPC0AG - 16` | **PASS** (`11 passed, 0 failed`) | `0` |
 | `.\gradlew.bat :app:connectedDebugAndroidTest` (`task-8835`, prior to UI test updates) | `27` cases (`28` finished incl. expected skip) | **FAIL** (`22` passed, `1` skip, `5` UI test assertions failed — updated below) | `1` |

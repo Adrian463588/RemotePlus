@@ -21,4 +21,14 @@
     <string name="settings_about_body">RemotePlus v%1$s · Hak Cipta (c) 2026 Adrian Syah Abidin · GNU General Public License v3.0 atau lebih baru (GPL-3.0-or-later).</string>
     <string name="settings_notices_btn">Lisensi &amp; pemberitahuan sumber terbuka</string>
     <string name="settings_open_app_settings">Izin Aplikasi di Pengaturan Sistem</string>
+    <string name="settings_diag_title">Diagnostik Perangkat Keras &amp; Mesin Lokal</string>
+    <string name="settings_diag_ir_blaster">Pemancar Inframerah (IR)</string>
+    <string name="settings_diag_rust_bridge">Bridge IR &amp; Codec AC Rust</string>
+    <string name="settings_diag_latest_signal">Sinyal Terakhir Dikodekan</string>
+    <string name="settings_diag_ai_runtime">Runtime AI Lokal &amp; Anggaran Token</string>
+    <string name="settings_diag_no_signals">Belum ada perintah IR yang dikirim</string>
+    <string name="settings_diag_no_ai">Belum ada telemetri runtime AI lokal</string>
+    <string name="settings_diag_refresh">Segarkan Diagnostik Perangkat Keras</string>
+    <string name="settings_diag_copy">Salin Ringkasan Diagnostik</string>
+    <string name="settings_diag_copied">Ringkasan diagnostik disalin (tanpa rahasia).</string>
 </resources>
