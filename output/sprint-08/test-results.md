@@ -26,3 +26,19 @@
   3. `Sprint08UiAndAssistantAndroidTest`: Added `ContextWrapper(activity)` + `createConfigurationContext(idConfig)` so Compose `stringResource()` resolves `values-in` cleanly in both `id-ID` dark/200% tests.
 - The 4 updated test files compiled and packaged cleanly into `app-debug-androidTest.apk` in `task-8891`, but execution hit `isKeyguardShowing=true` (`No compose hierarchies found`).
 - Baseline screenshots from pre-Sprint 08 state are preserved under [evidence/baseline/](evidence/baseline/).
+
+---
+
+## 3. Patch `v0.8.1` (`versionCode = 9`) Verification (`2026-12-07`)
+
+- **Target Device (ADB):** Physical POCO X7 Pro (`QSWSEMRKNFZ9LJRC`, `2412DPC0AG`, Android `16` SDK `36`, USB)
+
+| Command / Check | Scope | Result | Exit Code |
+| :--- | :--- | :--- | :---: |
+| `cargo fmt --all -- --check && cargo test --workspace --locked && cargo clippy --workspace --all-targets --locked -- -D warnings` (in `native/`) | Rust formatting, `22 ir-core + 3 ir-jni` unit tests, zero-warning clippy | **PASS** (`25 passed, 0 failed`) | `0` |
+| `.\gradlew.bat --no-daemon --max-workers=2 :core:model:test ... :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease :app:compileDebugAndroidTestKotlin` | All 14 Gradle modules, new TDD cases in `AssistantRouterAndBudgetTest` & `AssistantSprint08Test`, `:app:lintDebug`, Debug APK (`113,501,940` B), Release APK (`87,203,237` B) | **PASS** (`1156` tasks) | `0` |
+| `zipalign -P 16 -f 4` & `zipalign -c -P 16 4` | `16 KB` page alignment on Release APK (`87,203,237` B) | **PASS** (`ZIPALIGN_EXIT=0`) | `0` |
+| `adb -s QSWSEMRKNFZ9LJRC install -r app\build\outputs\apk\debug\app-debug.apk` | Install `v0.8.1` (`versionCode=9`) onto unlocked POCO X7 Pro | **PASS** (`Success`) | `0` |
+| `$env:ANDROID_SERIAL='QSWSEMRKNFZ9LJRC'; .\gradlew.bat --no-daemon --max-workers=2 :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=com.remoteplus.Sprint04UiRedesignAndroidTest"` | Live Compose viewport bounds & touch-target verification incl. refined `AcRemoteScreen` (`Ask Assistant` footer) on `2412DPC0AG - 16` | **PASS** (`3` tests on `2412DPC0AG - 16`, app re-installed afterward) | `0` |
+| Live POCO X7 Pro E2E capture (`evidence/after/01-ac-remote-refined.png`, `02-ai-direct-command.png`) | Verified `"matikan ac lg"` -> `"Turning off LG AC in Bedroom — infrared signal sent."`, `"Direct mode · Offline"`, zero Regenerate/missing-model spam, and Clean Crayon AC footer | **PASS** (visually inspected) | `0` |
+| `gh auth status` (repo description edit) | Updating GitHub repo description via `gh` CLI | **BLOCKED** (`The token in keyring is invalid` for `Adrian463588`) | `1` |

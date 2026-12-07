@@ -61,12 +61,12 @@ class AssistantSprint08Test {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private class ReadyModelController : LocalModelController {
-        override val status: StateFlow<LocalModelStatus> = MutableStateFlow(
-            LocalModelStatus.Ready(
-                ModelMetadata("gemma4", "gemma.litertlm", "/tmp/gemma.litertlm", 4096L, "sha", 1L),
-            ),
-        )
+    private class ReadyModelController(
+        initialStatus: LocalModelStatus = LocalModelStatus.Ready(
+            ModelMetadata("gemma4", "gemma.litertlm", "/tmp/gemma.litertlm", 4096L, "sha", 1L),
+        ),
+    ) : LocalModelController {
+        override val status: StateFlow<LocalModelStatus> = MutableStateFlow(initialStatus)
         override suspend fun refreshFromStorage() {}
         override suspend fun importModelFromUri(uri: Uri) = status.value
         override suspend fun removeImportedModel() {}
@@ -242,6 +242,79 @@ class AssistantSprint08Test {
         assertEquals(1, savedRules.value.size)
         assertEquals(19, savedRules.value.single().hour)
         assertTrue(savedRules.value.single().triggerMetric?.startsWith("ONCE:") == true)
+        job.cancel()
+    }
+
+    @Test
+    fun `missing model runs direct IR offline prevents regenerate spam and deduplicates fallback guidance`() = runTest(testDispatcher) {
+        val ac = PairedDevice(1L, "p1", "ac-lg-standard-28", "LG", "Dual", "LG AC", "bed room", 1L, category = DeviceCategory.AC)
+        val devFlow = MutableStateFlow(listOf(ac))
+        val acStates = MutableStateFlow<Map<Long, DesiredAcState>>(emptyMap())
+        val devRepo = object : DeviceRepository {
+            override fun observeDevices(): Flow<List<PairedDevice>> = devFlow
+            override fun observeDevice(id: Long): Flow<PairedDevice?> = devFlow.map { it.firstOrNull { d -> d.id == id } }
+            override suspend fun getDevice(id: Long): PairedDevice? = devFlow.value.firstOrNull { d -> d.id == id }
+            override suspend fun savePairedDevice(device: PairedDevice) = SaveDeviceResult.Saved(1L)
+            override suspend fun deleteDevice(id: Long) = true
+            override suspend fun getDesiredAcState(deviceId: Long) = acStates.value[deviceId]
+            override suspend fun saveDesiredAcState(state: DesiredAcState) {
+                acStates.value = acStates.value + (state.deviceId to state)
+            }
+        }
+        val transport = RecordingIrTransport()
+        val executor = RemoteToolExecutor(
+            repository = devRepo,
+            catalog = UniversalDeviceCatalog(readAssetBytes = { null }),
+            dispatcher = IrDispatcher(transport, workerDispatcher = testDispatcher),
+            encodeAcState = { _, _ -> NativeEncodeResult.Ready(IrFrame(38_000, intArrayOf(3200, 9800)), 0x880834F) },
+            clockMs = { 10_000L },
+        )
+        val aiEngine = LiteRtAiEngine(
+            cacheDir = "cache",
+            toolExecutor = executor,
+            sessionFactory = {
+                object : LocalInferenceSession {
+                    override fun initialize(modelPath: String, cacheDir: String, toolExecutor: RemoteToolExecutor, onTool: (ToolExecutionResult) -> Unit) {}
+                    override fun sendPrompt(prompt: String): String = ""
+                    override fun cancelActive() {}
+                    override fun close() {}
+                }
+            },
+            ioDispatcher = testDispatcher,
+        )
+        val vm = AssistantViewModel(
+            modelManager = ReadyModelController(LocalModelStatus.NotImported),
+            aiEngine = aiEngine,
+            speechController = IdleSpeechController(),
+            deviceRepository = devRepo,
+            toolExecutor = executor,
+        )
+        val job = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        // 1. Direct command without local model executes IR and uses natural room-aware copy.
+        vm.sendPrompt("matikan ac lg")
+        advanceUntilIdle()
+        assertEquals(1, transport.frames.size)
+        val directReply = vm.uiState.value.messages.last()
+        assertFalse(directReply.text.contains("Local AI model is not imported yet"))
+        assertEquals("DISPATCHED", directReply.toolResults.firstOrNull()?.status)
+
+        // 2. regenerateLast() without a loaded LLM must NOT emit a missing-model error bubble.
+        val countBeforeRegen = vm.uiState.value.messages.size
+        vm.regenerateLast()
+        advanceUntilIdle()
+        assertEquals(countBeforeRegen, vm.uiState.value.messages.size)
+        assertEquals(1, transport.frames.size)
+
+        // 3. Consecutive open-ended questions without LLM must not stack duplicate missing-model bubbles.
+        vm.sendPrompt("jelaskan cuaca hari ini")
+        advanceUntilIdle()
+        val botMessagesAfterFirstOpen = vm.uiState.value.messages.count { !it.fromUser }
+        vm.sendPrompt("rekomendasi suhu tidur")
+        advanceUntilIdle()
+        val botMessagesAfterSecondOpen = vm.uiState.value.messages.count { !it.fromUser }
+        assertEquals(botMessagesAfterFirstOpen, botMessagesAfterSecondOpen)
         job.cancel()
     }
 }

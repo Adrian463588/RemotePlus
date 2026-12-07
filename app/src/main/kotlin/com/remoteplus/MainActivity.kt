@@ -594,7 +594,9 @@ internal fun RemotePlusNavHost(
                             AcRemoteRoute(
                                 viewModel = acVm,
                                 onBack = { navController.popBackStack() },
-                                onOpenAssistant = { navController.navigate(RemoteRoutes.ASSISTANT) },
+                                onOpenAssistant = {
+                                    navController.navigate(RemoteRoutes.ASSISTANT) { launchSingleTop = true }
+                                },
                                 onDeleted = { navController.popBackStack() },
                             )
                         }

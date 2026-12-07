@@ -204,24 +204,31 @@ class AssistantIntentRouter(
         groups: List<DeviceGroup>,
         isId: Boolean,
     ): DeterministicRouteOutcome? {
-        val powerVerb = parsePowerVerb(lower)
-        val tempVal = parseTemperature(lower)
-        val tempDeltaVal = if (tempVal == null) parseTempDelta(lower) else null
-        val modeVal = parseAcMode(lower)
-        val fanVal = parseAcFan(lower)
         val ecoIntent = parseAcEco(lower)
         val swingIntent = parseAcSwing(lower)
         val quietIntent = parseOnOffFeature(lower, listOf("quiet", "hening"))
         val turboIntent = parseOnOffFeature(lower, listOf("turbo", "jet"))
         val sleepIntent = parseOnOffFeature(lower, listOf("sleep", "mode tidur"))
+        val hasFeatureSubToggle = ecoIntent != null || swingIntent != null ||
+            quietIntent != null || turboIntent != null || sleepIntent != null
+        val catHint = extractCategoryHint(lower)
+        val hasDeviceHint = catHint != null ||
+            irDevices.any { matchesDeviceNameOrBrand(lower, it, catHint) } ||
+            iotDevices.any { matchesDeviceNameTokens(lower, it.name) } ||
+            groups.any { matchesDeviceNameTokens(lower, it.name) }
+        val powerVerb = parsePowerVerb(lower, allowBareOnOff = hasDeviceHint && !hasFeatureSubToggle)
+        val hasAcHint = catHint == "AC" || irDevices.any { it.category == DeviceCategory.AC && matchesDeviceNameOrBrand(lower, it, catHint) }
+        val tempVal = parseTemperature(lower, allowBareAcNumber = hasAcHint && !hasScheduleCue(lower))
+        val tempDeltaVal = if (tempVal == null) parseTempDelta(lower) else null
+        val modeVal = parseAcMode(lower)
+        val fanVal = parseAcFan(lower)
         val brightnessVal = parseBrightness(lower)
         val muteIntent = Regex("""\b(mute|bisukan|senyap)\b""").containsMatchIn(lower)
         val volUp = Regex("""\b(volume up|vol up|naikkan volume|besarkan suara)\b""").containsMatchIn(lower)
         val volDown = Regex("""\b(volume down|vol down|turunkan volume|kecilkan suara)\b""").containsMatchIn(lower)
 
         val hasAnyControlIntent = powerVerb != null || tempVal != null || tempDeltaVal != null || modeVal != null ||
-            fanVal != null || ecoIntent != null || swingIntent != null ||
-            quietIntent != null || turboIntent != null || sleepIntent != null ||
+            fanVal != null || hasFeatureSubToggle ||
             brightnessVal != null || muteIntent || volUp || volDown
         if (!hasAnyControlIntent) return null
 
@@ -232,8 +239,7 @@ class AssistantIntentRouter(
 
         if (resolved is ResolvedTarget.None) {
             // Explicit command mentioning an unknown target should not silently fall back into hallucinated LLM action.
-            val explicitCategoryMentioned = extractCategoryHint(lower) != null
-            if (explicitCategoryMentioned) {
+            if (catHint != null) {
                 val msg = if (isId) {
                     "Perangkat yang dimaksud belum tersimpan. Tambahkan lewat Tambah Perangkat terlebih dahulu."
                 } else {
@@ -247,10 +253,10 @@ class AssistantIntentRouter(
             return null
         }
 
-        val targetId = when (resolved) {
-            is ResolvedTarget.SingleIr -> "ir:${resolved.device.id}"
-            is ResolvedTarget.SingleIot -> "iot:${resolved.device.id}"
-            is ResolvedTarget.SingleGroup -> "group:${resolved.group.id}"
+        val (targetId, targetName, targetRoom) = when (resolved) {
+            is ResolvedTarget.SingleIr -> Triple("ir:${resolved.device.id}", resolved.device.name, resolved.device.room)
+            is ResolvedTarget.SingleIot -> Triple("iot:${resolved.device.id}", resolved.device.name, resolved.device.room)
+            is ResolvedTarget.SingleGroup -> Triple("group:${resolved.group.id}", resolved.group.name, resolved.group.roomName)
         }
 
         if (resolved is ResolvedTarget.SingleIr && resolved.device.category != DeviceCategory.AC && (muteIntent || volUp || volDown)) {
@@ -266,7 +272,15 @@ class AssistantIntentRouter(
                 }
             }.toString()
             val res = executor.executeSetTvVolume(tvJson)
-            return DeterministicRouteOutcome(replyText = formatLocalizedDispatchReply(res, isId), toolResult = res)
+            val (enSummary, idSummary) = when {
+                muteIntent -> "Muting $targetName" to "Membisukan $targetName"
+                volUp -> "Increasing $targetName volume" to "Menaikkan volume $targetName"
+                else -> "Decreasing $targetName volume" to "Menurunkan volume $targetName"
+            }
+            return DeterministicRouteOutcome(
+                replyText = formatLocalizedDispatchReply(res, targetName, targetRoom, enSummary, idSummary, isId),
+                toolResult = res,
+            )
         }
 
         val controlJson = buildJsonObject {
@@ -297,8 +311,21 @@ class AssistantIntentRouter(
         }.toString()
 
         val result = executor.executeControlDevice(controlJson)
+        val (enSummary, idSummary) = summarizeControlAction(
+            targetName = targetName,
+            powerVerb = powerVerb,
+            tempVal = tempVal,
+            tempDeltaVal = tempDeltaVal,
+            modeVal = modeVal,
+            fanVal = fanVal,
+            ecoIntent = ecoIntent,
+            swingIntent = swingIntent,
+            quietIntent = quietIntent,
+            turboIntent = turboIntent,
+            sleepIntent = sleepIntent,
+        )
         return DeterministicRouteOutcome(
-            replyText = formatLocalizedDispatchReply(result, isId),
+            replyText = formatLocalizedDispatchReply(result, targetName, targetRoom, enSummary, idSummary, isId),
             toolResult = result,
             requiresClarification = result.status == "CLARIFICATION_REQUIRED",
         )
@@ -311,6 +338,7 @@ class AssistantIntentRouter(
         groups: List<DeviceGroup>,
     ): ResolvedTarget {
         val catHint = extractCategoryHint(lower)
+        val compactLower = normalizeSpace(lower)
 
         // Collect all rooms dynamically present in user's saved home.
         val knownRooms = (irDevices.map { it.room } + iotDevices.map { it.room } + groups.map { it.roomName })
@@ -324,46 +352,48 @@ class AssistantIntentRouter(
             groups.map { it.name.lowercase() })
             .filter { it.isNotBlank() }
         val hasUnknownRoom = explicitQualifiers.any { q ->
+            val compactQ = normalizeSpace(q)
             knownLocations.none { loc ->
-                loc == q || loc.contains(q) || (loc.length >= 4 && q == "ruang $loc")
+                val compactLoc = normalizeSpace(loc)
+                loc == q || loc.contains(q) || compactLoc == compactQ || compactLoc.contains(compactQ) ||
+                    (loc.length >= 4 && q == "ruang $loc")
             }
         }
         val roomMentioned = if (hasUnknownRoom) {
             null
         } else {
-            knownRooms.filter { lower.contains(it) }.maxByOrNull { it.length }
+            knownRooms.filter { r ->
+                val compactRoom = normalizeSpace(r)
+                lower.contains(r) || (compactRoom.length >= 4 && compactLower.contains(compactRoom))
+            }.maxByOrNull { it.length }
         }
 
-        // Direct exact or full-substring device/group name match wins first.
-        val exactGroups = groups.filter { g -> lower.contains(g.name.lowercase()) }
-        if (exactGroups.size == 1 && !hasUnknownRoom && irDevices.none { lower.contains(it.name.lowercase()) } && iotDevices.none { lower.contains(it.name.lowercase()) }) {
+        // Direct exact or token-bag device/group name match wins first.
+        val exactGroups = groups.filter { g -> matchesDeviceNameTokens(lower, g.name) }
+        if (exactGroups.size == 1 && !hasUnknownRoom &&
+            irDevices.none { matchesDeviceNameOrBrand(lower, it, catHint) } &&
+            iotDevices.none { matchesDeviceNameTokens(lower, it.name) }
+        ) {
             return ResolvedTarget.SingleGroup(exactGroups.single())
         }
 
         val nameMatchedIr = if (hasUnknownRoom) {
             emptyList()
         } else {
-            irDevices.filter { d ->
-                val n = d.name.lowercase()
-                val b = d.brand.lowercase()
-                lower.contains(n) || (b.isNotBlank() && lower.contains(b) && (catHint == null || matchesCategory(d.category, catHint)))
-            }
+            irDevices.filter { d -> matchesDeviceNameOrBrand(lower, d, catHint) }
         }
         val nameMatchedIot = if (hasUnknownRoom) {
             emptyList()
         } else {
-            iotDevices.filter { d ->
-                val n = d.name.lowercase()
-                lower.contains(n)
-            }
+            iotDevices.filter { d -> matchesDeviceNameTokens(lower, d.name) }
         }
         val combinedNameCount = nameMatchedIr.size + nameMatchedIot.size
         if (combinedNameCount == 1) {
             return if (nameMatchedIr.size == 1) ResolvedTarget.SingleIr(nameMatchedIr.single()) else ResolvedTarget.SingleIot(nameMatchedIot.single())
         }
         if (combinedNameCount > 1) {
-            val roomFilteredIr = if (roomMentioned != null) nameMatchedIr.filter { it.room.lowercase() == roomMentioned } else nameMatchedIr
-            val roomFilteredIot = if (roomMentioned != null) nameMatchedIot.filter { it.room.lowercase() == roomMentioned } else nameMatchedIot
+            val roomFilteredIr = if (roomMentioned != null) nameMatchedIr.filter { it.room.trim().lowercase() == roomMentioned } else nameMatchedIr
+            val roomFilteredIot = if (roomMentioned != null) nameMatchedIot.filter { it.room.trim().lowercase() == roomMentioned } else nameMatchedIot
             if (roomFilteredIr.size + roomFilteredIot.size == 1) {
                 return if (roomFilteredIr.size == 1) ResolvedTarget.SingleIr(roomFilteredIr.single()) else ResolvedTarget.SingleIot(roomFilteredIot.single())
             }
@@ -377,8 +407,8 @@ class AssistantIntentRouter(
             return ResolvedTarget.None
         }
         if (catHint != null) {
-            val catIr = irDevices.filter { matchesCategory(it.category, catHint) && (roomMentioned == null || it.room.lowercase() == roomMentioned) }
-            val catIot = iotDevices.filter { matchesCategory(it.category, catHint) && (roomMentioned == null || it.room.lowercase() == roomMentioned) }
+            val catIr = irDevices.filter { matchesCategory(it.category, catHint) && (roomMentioned == null || it.room.trim().lowercase() == roomMentioned) }
+            val catIot = iotDevices.filter { matchesCategory(it.category, catHint) && (roomMentioned == null || it.room.trim().lowercase() == roomMentioned) }
             val catTotal = catIr.size + catIot.size
             if (catTotal == 1) {
                 return if (catIr.size == 1) ResolvedTarget.SingleIr(catIr.single()) else ResolvedTarget.SingleIot(catIot.single())
@@ -390,6 +420,26 @@ class AssistantIntentRouter(
             }
         }
         return ResolvedTarget.None
+    }
+
+    private fun normalizeSpace(text: String): String =
+        text.trim().lowercase().replace(Regex("\\s+"), "")
+
+    private fun matchesDeviceNameTokens(lower: String, name: String): Boolean {
+        val cleanName = name.trim().lowercase()
+        if (cleanName.isBlank()) return false
+        if (lower.contains(cleanName)) return true
+        val tokens = cleanName.split(Regex("\\s+")).filter { it.length >= 2 }
+        if (tokens.size < 2) return false
+        val promptWords = Regex("[a-z0-9]+").findAll(lower).map { it.value }.toSet()
+        return tokens.all { it in promptWords }
+    }
+
+    private fun matchesDeviceNameOrBrand(lower: String, device: PairedDevice, catHint: String?): Boolean {
+        if (matchesDeviceNameTokens(lower, device.name)) return true
+        val b = device.brand.trim().lowercase()
+        return b.isNotBlank() && Regex("""\b${Regex.escape(b)}\b""").containsMatchIn(lower) &&
+            (catHint == null || matchesCategory(device.category, catHint))
     }
 
     private fun extractCategoryHint(lower: String): String? = when {
@@ -428,19 +478,87 @@ class AssistantIntentRouter(
         )
     }
 
-    private fun formatLocalizedDispatchReply(res: ToolExecutionResult, isId: Boolean): String {
+    private fun summarizeControlAction(
+        targetName: String,
+        powerVerb: String?,
+        tempVal: Int?,
+        tempDeltaVal: Int?,
+        modeVal: String?,
+        fanVal: String?,
+        ecoIntent: Pair<Boolean, Int?>?,
+        swingIntent: Boolean?,
+        quietIntent: Boolean?,
+        turboIntent: Boolean?,
+        sleepIntent: Boolean?,
+    ): Pair<String, String> = when {
+        powerVerb == "OFF" -> "Turning off $targetName" to "Mematikan $targetName"
+        powerVerb == "ON" && tempVal == null && modeVal == null -> "Turning on $targetName" to "Menyalakan $targetName"
+        tempVal != null -> "Setting $targetName to ${tempVal}°C" to "Mengatur $targetName ke ${tempVal}°C"
+        tempDeltaVal != null -> (
+            if (tempDeltaVal > 0) "Raising $targetName temperature" else "Lowering $targetName temperature"
+            ) to (
+            if (tempDeltaVal > 0) "Menaikkan suhu $targetName" else "Menurunkan suhu $targetName"
+            )
+        ecoIntent != null -> when {
+            !ecoIntent.first -> "Turning off Eco mode on $targetName" to "Menonaktifkan hemat energi $targetName"
+            ecoIntent.second != null && ecoIntent.second!! > 0 ->
+                "Setting $targetName to Eco ${ecoIntent.second}%" to "Mengatur $targetName ke hemat energi ${ecoIntent.second}%"
+            else -> "Turning on Eco mode on $targetName" to "Mengaktifkan hemat energi $targetName"
+        }
+        modeVal != null -> {
+            val lbl = modeVal.lowercase().replaceFirstChar { it.uppercase() }
+            "Setting $targetName mode to $lbl" to "Mengatur mode $targetName ke $lbl"
+        }
+        fanVal != null -> {
+            val lbl = fanVal.lowercase().replaceFirstChar { it.uppercase() }
+            "Setting $targetName fan to $lbl" to "Mengatur kipas $targetName ke $lbl"
+        }
+        swingIntent != null -> (
+            if (swingIntent) "Turning on swing on $targetName" else "Turning off swing on $targetName"
+            ) to (
+            if (swingIntent) "Mengaktifkan ayun $targetName" else "Menonaktifkan ayun $targetName"
+            )
+        quietIntent != null -> (
+            if (quietIntent) "Turning on quiet mode on $targetName" else "Turning off quiet mode on $targetName"
+            ) to (
+            if (quietIntent) "Mengaktifkan mode hening $targetName" else "Menonaktifkan mode hening $targetName"
+            )
+        turboIntent != null -> (
+            if (turboIntent) "Turning on turbo mode on $targetName" else "Turning off turbo mode on $targetName"
+            ) to (
+            if (turboIntent) "Mengaktifkan mode turbo $targetName" else "Menonaktifkan mode turbo $targetName"
+            )
+        sleepIntent != null -> (
+            if (sleepIntent) "Turning on sleep mode on $targetName" else "Turning off sleep mode on $targetName"
+            ) to (
+            if (sleepIntent) "Mengaktifkan mode tidur $targetName" else "Menonaktifkan mode tidur $targetName"
+            )
+        else -> "Updating $targetName" to "Mengatur $targetName"
+    }
+
+    private fun formatLocalizedDispatchReply(
+        res: ToolExecutionResult,
+        targetName: String,
+        targetRoom: String,
+        actionSummaryEn: String,
+        actionSummaryId: String,
+        isId: Boolean,
+    ): String {
+        val roomClean = targetRoom.trim()
         return when (res.status) {
             "DISPATCHED" -> if (res.receiptStatus == "SENT_UNVERIFIED") {
                 if (isId) {
-                    "Baik, sinyal untuk ${res.deviceName ?: "perangkat"} sudah dikirim."
+                    val where = if (roomClean.isNotBlank()) " di $roomClean" else ""
+                    "$actionSummaryId$where — sinyal inframerah terkirim."
                 } else {
-                    "Signal sent to ${res.deviceName ?: "device"}."
+                    val where = if (roomClean.isNotBlank()) " in $roomClean" else ""
+                    "$actionSummaryEn$where — infrared signal sent."
                 }
             } else {
                 res.message
             }
             "LOCKED" -> if (isId) {
-                "${res.deviceName ?: "Perangkat"} sedang dikunci Child Lock. Buka kunci dulu di pengaturan perangkat."
+                "${res.deviceName ?: targetName} sedang dikunci Child Lock. Buka kunci dulu di pengaturan perangkat."
             } else {
                 res.message
             }
@@ -459,18 +577,25 @@ class AssistantIntentRouter(
             Regex("""\b\d{1,2}[:.]\d{2}\b""").containsMatchIn(lower) ||
             Regex("""\bat\s+\d{1,2}\b""").containsMatchIn(lower)
 
-    private fun parsePowerVerb(lower: String): String? = when {
-        Regex("""\b(matikan|padamkan|nonaktifkan|turn off|switch off|power off|shut down)\b""").containsMatchIn(lower) -> "OFF"
-        Regex("""\b(nyalakan|hidupkan|aktifkan|turn on|switch on|power on)\b""").containsMatchIn(lower) -> "ON"
+    private fun parsePowerVerb(lower: String, allowBareOnOff: Boolean = false): String? = when {
+        Regex("""\b(matikan|matiin|padamkan|padamin|nonaktifkan|turn off|switch off|power off|shut down)\b""").containsMatchIn(lower) -> "OFF"
+        Regex("""\b(nyalakan|nyalain|hidupkan|idupin|aktifkan|turn on|switch on|power on)\b""").containsMatchIn(lower) -> "ON"
+        allowBareOnOff && Regex("""\boff\b""").containsMatchIn(lower) -> "OFF"
+        allowBareOnOff && Regex("""\bon\b""").containsMatchIn(lower) -> "ON"
         else -> null
     }
 
-    private fun parseTemperature(lower: String): Int? {
-        Regex("""(?:suhu|temp|ke|to)?\s*(\d{1,2})\s*(?:°c|°|derajat|deg(?:ree)?s?)\b""").find(lower)?.let {
+    private fun parseTemperature(lower: String, allowBareAcNumber: Boolean = false): Int? {
+        Regex("""(?:suhu|temp|ke|to)?\s*(\d{1,2})\s*(?:°c|°|c\b|derajat|deg(?:ree)?s?)\b""").find(lower)?.let {
             return it.groupValues[1].toIntOrNull()
         }
         Regex("""\b(?:suhu|temp|atur|set)\s+(?:ke\s+|to\s+)?(\d{1,2})\b""").find(lower)?.let {
             return it.groupValues[1].toIntOrNull()
+        }
+        if (allowBareAcNumber) {
+            Regex("""\b(1[6-9]|2[0-9]|30)\b(?!\s*%)""").find(lower)?.let {
+                return it.groupValues[1].toIntOrNull()
+            }
         }
         return null
     }
@@ -576,7 +701,7 @@ class AssistantIntentRouter(
 
     private fun detectIndonesian(prompt: String): Boolean {
         val lower = prompt.lowercase()
-        return Regex("""\b(nyalakan|matikan|hidupkan|atur|suhu|lampu|kamar|jam|pagi|malam|sore|siang|hemat|daya|daftar|perangkat|cek|tolong|dingin|kipas)\b""")
+        return Regex("""\b(nyalakan|nyalain|matikan|matiin|hidupkan|idupin|atur|suhu|lampu|kamar|jam|pagi|malam|sore|siang|hemat|daya|daftar|perangkat|cek|tolong|dingin|kipas)\b""")
             .containsMatchIn(lower)
     }
 

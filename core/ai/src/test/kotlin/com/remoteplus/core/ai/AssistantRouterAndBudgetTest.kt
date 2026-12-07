@@ -472,4 +472,73 @@ class AssistantRouterAndBudgetTest {
         assertEquals("DISPATCHED", raise?.toolResult?.status)
         assertEquals(24, repo.getDesiredAcState(1L)?.temperatureC)
     }
+
+    @Test
+    fun `router handles reversed device name order colloquial verbs bare temp space-normalized room and action-aware replies`() = runTest {
+        val lgAc = PairedDevice(1L, "p1", "ac-lg-standard-28", "LG", "Dual", "LG AC", "bed room", 1L, category = DeviceCategory.AC)
+        val irTransport = RecordingIrTransport()
+        val repo = FakeDeviceRepo(listOf(lgAc))
+        var clock = 10_000L
+        val executor = RemoteToolExecutor(
+            repository = repo,
+            catalog = UniversalDeviceCatalog(readAssetBytes = { null }),
+            dispatcher = IrDispatcher(irTransport, clockMs = { clock }),
+            encodeAcState = ::testEncoder,
+            clockMs = { clock },
+        )
+        val router = AssistantIntentRouter(executor = executor)
+
+        // Exact screenshot case: user device named "LG AC" in "bed room", typed "matikan ac lg" with EN header toggle (isIdPreferred = false).
+        val offReversedEn = router.tryHandle(
+            prompt = "matikan ac lg",
+            irDevices = listOf(lgAc),
+            iotDevices = emptyList(),
+            groups = emptyList(),
+            isIdPreferred = false,
+        )
+        assertNotNull(offReversedEn)
+        assertEquals("DISPATCHED", offReversedEn!!.toolResult.status)
+        assertEquals(false, repo.getDesiredAcState(1L)?.powerOn)
+        assertTrue(offReversedEn.replyText.contains("Turning off LG AC"))
+        assertTrue(offReversedEn.replyText.contains("bed room"))
+
+        // Same command in Indonesian mode.
+        clock += 2_000L
+        val offId = router.tryHandle(
+            prompt = "matiin ac",
+            irDevices = listOf(lgAc),
+            iotDevices = emptyList(),
+            groups = emptyList(),
+            isIdPreferred = true,
+        )
+        assertNotNull(offId)
+        assertEquals(false, repo.getDesiredAcState(1L)?.powerOn)
+        assertTrue(offId!!.replyText.contains("Mematikan LG AC"))
+        assertTrue(offId.replyText.contains("bed room"))
+
+        // Casual "nyalain ac lg" / "idupin ac" / "lg ac on" / "ac lg off".
+        clock += 2_000L
+        val casualOn = router.tryHandle("nyalain ac lg", listOf(lgAc), emptyList(), emptyList(), isIdPreferred = true)
+        assertEquals(true, repo.getDesiredAcState(1L)?.powerOn)
+        assertTrue(casualOn!!.replyText.contains("Menyalakan LG AC"))
+
+        clock += 2_000L
+        val shorthandOff = router.tryHandle("ac lg off", listOf(lgAc), emptyList(), emptyList(), isIdPreferred = false)
+        assertEquals(false, repo.getDesiredAcState(1L)?.powerOn)
+        assertTrue(shorthandOff!!.replyText.contains("Turning off LG AC"))
+
+        clock += 2_000L
+        val bareTemp = router.tryHandle("ac lg 22", listOf(lgAc), emptyList(), emptyList(), isIdPreferred = false)
+        assertNotNull(bareTemp)
+        assertEquals(22, repo.getDesiredAcState(1L)?.temperatureC)
+        assertTrue(bareTemp!!.replyText.contains("22°C"))
+
+        // Space-normalized room ("bedroom" matching "bed room").
+        val otherRoomAc = PairedDevice(2L, "p2", "ac-daikin-arc433", "Daikin", "ARC", "AC Guest", "living room", 1L, category = DeviceCategory.AC)
+        clock += 2_000L
+        val roomMatched = router.tryHandle("turn off bedroom ac", listOf(lgAc, otherRoomAc), emptyList(), emptyList(), isIdPreferred = false)
+        assertNotNull(roomMatched)
+        assertEquals("ir_remote:1", roomMatched!!.toolResult.navigationRoute)
+        assertTrue(roomMatched.replyText.contains("LG AC"))
+    }
 }

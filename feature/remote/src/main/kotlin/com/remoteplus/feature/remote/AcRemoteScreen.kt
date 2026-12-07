@@ -34,7 +34,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.EnergySavingsLeaf
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PowerSettingsNew
@@ -45,7 +47,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -410,7 +411,11 @@ fun AcRemoteScreen(
                                 }
 
                                 val fanPrefix = stringResource(R.string.ac_speed)
-                                val summaryText = if (d.powerOn) "$modeText · $fanPrefix $fanText" else offText
+                                val summaryText = if (d.powerOn) {
+                                    "$modeText · $fanPrefix $fanText"
+                                } else {
+                                    stringResource(R.string.ac_last_summary, d.temperatureC, modeText)
+                                }
                                 Text(
                                     text = summaryText,
                                     style = typography.bodyMedium,
@@ -594,7 +599,7 @@ fun AcRemoteScreen(
                                     modifier = Modifier.weight(1f),
                                     inlineLeadingIcon = {
                                         Icon(
-                                            imageVector = Icons.Outlined.Bolt,
+                                            imageVector = Icons.Outlined.EnergySavingsLeaf,
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp),
                                         )
@@ -630,17 +635,6 @@ fun AcRemoteScreen(
                                     .fillMaxWidth()
                                     .padding(vertical = 2.dp),
                             )
-                        }
-
-                        FilledTonalButton(
-                            onClick = onOpenAssistant,
-                            shape = MaterialTheme.shapes.medium,
-                            contentPadding = PaddingValues(horizontal = Layout.space16, vertical = Layout.space10),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = Layout.minTouch),
-                        ) {
-                            Text(stringResource(R.string.ac_ask_assistant), fontWeight = FontWeight.SemiBold)
                         }
 
                         // Sheets
@@ -958,6 +952,62 @@ fun AcRemoteScreen(
                                         Text(stringResource(R.string.remote_cancel))
                                     }
                                 },
+                            )
+                        }
+                    }
+
+                    // Docked Clean Crayon Assistant action bar (anchored cleanly at bottom, eliminating empty void)
+                    Surface(
+                        onClick = onOpenAssistant,
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.surface,
+                        border = BorderStroke(1.dp, colors.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Layout.screenPadding, vertical = Layout.space12)
+                            .defaultMinSize(minHeight = 56.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = Layout.space16, vertical = Layout.space12),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Layout.space12),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = colors.primaryContainer,
+                                contentColor = colors.onPrimaryContainer,
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AutoAwesome,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.ac_ask_assistant),
+                                    style = typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(R.string.ac_ask_assistant_hint, state.device.name),
+                                    style = typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
                             )
                         }
                     }

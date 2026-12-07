@@ -237,9 +237,15 @@ fun AssistantScreen(
     val isId = state.speechLanguage == AppLanguage.INDONESIAN
     var showOverflowMenu by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.messages.size) {
+    val lastMsg = state.messages.lastOrNull()
+    LaunchedEffect(
+        state.messages.size,
+        lastMsg?.text?.length,
+        lastMsg?.toolResults?.size,
+        lastMsg?.isStreaming,
+    ) {
         if (state.messages.isNotEmpty()) {
-            listState.animateScrollToItem(state.messages.lastIndex)
+            listState.animateScrollToItem(state.messages.lastIndex, scrollOffset = 10_000)
         }
     }
 
@@ -631,7 +637,7 @@ fun AssistantScreen(
                         .weight(1f)
                         .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(Layout.space10),
-                    contentPadding = PaddingValues(vertical = Layout.space4),
+                    contentPadding = PaddingValues(top = Layout.space4, bottom = Layout.space12),
                 ) {
                     if (state.messages.isEmpty()) {
                         item {
@@ -802,7 +808,7 @@ fun AssistantScreen(
                     }
                 }
 
-                val showRegenerate = !state.isGenerating && state.messages.any { !it.fromUser && !it.isStreaming } && canSendPrompt
+                val showRegenerate = !state.isGenerating && state.messages.any { !it.fromUser && !it.isStreaming } && modelReady
                 val showQuickStrip = state.messages.isNotEmpty() && state.suggestedPrompts.isNotEmpty() && state.messages.size <= 2
                 if (showQuickStrip || showRegenerate) {
                     Row(

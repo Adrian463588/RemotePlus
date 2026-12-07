@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to **RemotePlus** are documented in this file.
+
+## [0.8.1] — 2026-12-07
+
+### Fixed
+- **Assistant direct IR execution offline:** Colloquial and reversed device phrasing (`"matikan ac lg"` matching saved `LG AC`, `"matiin ac"`, `"nyalain ac lg"`, `"ac lg off"`, `"lg ac on"`, `"ac lg 22"`, and space-normalized room matching like `"bedroom"` for `"bed room"`) now routes deterministically to IR/IoT hardware without requiring an imported `.litertlm` model.
+- **Natural dispatch confirmations:** Assistant replies now state the executed action and saved room clearly (`"Turning off LG AC in bed room — infrared signal sent."` / `"Mematikan LG AC di bed room — sinyal inframerah terkirim."`).
+- **Missing-model spam & Regenerate guard:** Removed the `Regenerate` button and execution path when no local or loopback LLM is active, collapsed duplicate consecutive missing-model guidance bubbles, and fixed `LazyColumn` scroll clipping on finalized replies.
+- **Assistant header subtitle:** Shortened offline direct-mode label (`Direct mode · Offline` / `Mode langsung · Offline`) so it no longer truncates beside the `ID | EN` language switcher.
+
+### Changed
+- **AC Remote UI/UX (`AcRemoteScreen`):** Removed duplicate `"Off"` status text in the hero display (now shows `Last: 24°C · Cool` when off), updated the Eco tile icon to `EnergySavingsLeaf`, and redesigned **Ask Assistant** into a Clean Crayon bottom action bar anchored cleanly above system insets.
+- **Documentation & Release Metadata:** Overhauled `README.md` with clear 8-section structure, User Flow and Entity Relationship (ERD) Mermaid diagrams, and updated version metadata to `v0.8.1` (`versionCode = 9`).
+
+## [0.8.0] — 2026-12-06
+
+### Added
+- Clean Crayon redesign of `AcRemoteScreen` and `AssistantScreen` with bilingual `ID | EN` toggle.
+- Native LG AC Energy Control (`80% / 60% / 40% / OFF`), Outdoor Quiet, and `LG_ESAVER_28BIT` support across Rust `ir-core` + JNI.
+- Scoped LiteRT-LM tool budgets, `Status Code: 3` overflow recovery, and schedule proposal cards (`"daftar jadwal"` / `"nyalakan lampu jam 7 malam"`).
+- Pastel project banner (`design/exports/remoteplus-banner-pastel.jpg`).
+
+## [0.7.0] — 2026-11-30
+
+### Added
+- Unified offline IoT catalog (`unified_iot_catalog.db.gz`, `9,097` schemas / `38,454` entities) and unified IR catalog (`unified_ir_catalog.db.gz`, `12,124` profiles / `458,118` signals).
+- Room database `v7` (`MIGRATION_6_7` without destructive fallback) and local Smart Bulb color wheel / Curtain controls.
+
+## [0.4.0] — 2026-11-28
+
+### Added
+- Initial tagged public release pipeline (`release.yml`), 16 KB ELF page alignment, Rust IR engine (`ABI v1`), and Android Keystore AES-256-GCM vault.

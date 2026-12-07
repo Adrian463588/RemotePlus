@@ -13,7 +13,7 @@
     <string name="assistant_regenerate">Regenerate</string>
     <string name="assistant_status_ready">Ready</string>
     <string name="assistant_ready_local">Ready · Local</string>
-    <string name="assistant_ready_direct">Direct commands ready · Model not loaded</string>
+    <string name="assistant_ready_direct">Direct mode · Offline</string>
     <string name="assistant_model_ready">Ready · %1$s</string>
     <string name="assistant_prompt_hint">Type a command…</string>
     <string name="assistant_send">Send</string>
