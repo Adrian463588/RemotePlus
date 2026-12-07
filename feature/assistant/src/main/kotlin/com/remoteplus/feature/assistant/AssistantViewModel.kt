@@ -355,6 +355,10 @@ class AssistantViewModel(
 
     fun regenerateLast() {
         if (activeTurnJob?.isActive == true) return
+        val curUi = uiState.value
+        val modelReady = (curUi.edgeAiServerEnabled && localOpenAiClient != null) ||
+            curUi.modelStatus is LocalModelStatus.Ready
+        if (!modelReady) return
         val lastUserPrompt = draftAndChat.value.messages.lastOrNull { it.fromUser }?.text ?: return
         sendPromptInternal(
             rawPrompt = lastUserPrompt,
@@ -461,9 +465,9 @@ class AssistantViewModel(
             }
 
             try {
+                val irDevices = runCatching { deviceRepository?.observeDevices()?.first() }.getOrNull().orEmpty()
+                val iotDevices = runCatching { smartRepo?.observeIotDevices()?.first() }.getOrNull().orEmpty()
                 if (!bypassDeterministic && !forceTextOnlyRegenerate && intentRouter != null) {
-                    val irDevices = runCatching { deviceRepository?.observeDevices()?.first() }.getOrNull().orEmpty()
-                    val iotDevices = runCatching { smartRepo?.observeIotDevices()?.first() }.getOrNull().orEmpty()
                     val groups = runCatching { smartRepo?.observeDeviceGroups(1L)?.first() }.getOrNull().orEmpty()
                     val routed = intentRouter.tryHandle(
                         prompt = text,
@@ -499,12 +503,13 @@ class AssistantViewModel(
                 }
 
                 if (!useLocalServer && ready == null) {
+                    val sampleDevice = irDevices.firstOrNull()?.name ?: iotDevices.firstOrNull()?.name ?: "LG AC"
                     val needModelMsg = if (isId) {
-                        "Model AI lokal belum siap untuk percakapan bebas. Pilih file .litertlm terlebih dahulu atau pakai perintah langsung seperti \"nyalakan ac lg\"."
+                        "Perintah perangkat langsung tetap berjalan offline (coba \"matikan $sampleDevice\" atau \"atur $sampleDevice 24°C\"). Impor file .litertlm di Opsi lainnya untuk obrolan bebas."
                     } else {
-                        "Local AI model is not imported yet for open-ended chat. Select a .litertlm model or use direct commands like \"turn on AC LG\"."
+                        "Direct device commands work offline (try \"turn off $sampleDevice\" or \"set $sampleDevice to 24°C\"). Import a .litertlm model in More options for open-ended chat."
                     }
-                    finalizeStreamingBotMessage(botId, sessionId, needModelMsg, emptyList(), text)
+                    finalizeMissingModelGuidance(botId, sessionId, needModelMsg, text)
                     return@launch
                 }
 
@@ -615,6 +620,46 @@ class AssistantViewModel(
         val encoded = json.encodeToString(snapshot)
         draftAndChat.update { it.copy(lastDiagnosticJson = encoded) }
         preferencesRepository?.setLastAssistantDiagnostic(encoded)
+    }
+
+    private suspend fun finalizeMissingModelGuidance(
+        botId: Long,
+        sessionId: Long,
+        guidanceText: String,
+        originPrompt: String,
+    ) {
+        var alreadyShownEarlier = false
+        draftAndChat.update { state ->
+            val priorDuplicate = state.messages.any {
+                !it.fromUser && it.id != botId && it.toolResults.isEmpty() && it.text == guidanceText
+            }
+            alreadyShownEarlier = priorDuplicate
+            val updated = state.messages.mapNotNull { msg ->
+                when {
+                    msg.id == botId -> msg.copy(
+                        text = guidanceText,
+                        toolResults = emptyList(),
+                        originPrompt = originPrompt,
+                        isStreaming = false,
+                    )
+                    priorDuplicate && !msg.fromUser && msg.toolResults.isEmpty() && msg.text == guidanceText -> null
+                    else -> msg
+                }
+            }
+            state.copy(isGenerating = false, messages = updated)
+        }
+        if (!alreadyShownEarlier) {
+            aiChatRepository?.appendMessage(
+                AiStoredMessage(
+                    sessionId = sessionId,
+                    fromUser = false,
+                    text = guidanceText,
+                    toolResultsJson = "[]",
+                    originPrompt = originPrompt,
+                    timestampEpochMs = System.currentTimeMillis(),
+                ),
+            )
+        }
     }
 
     private suspend fun finalizeStreamingBotMessage(

@@ -117,7 +117,9 @@
     <string name="ac_turn_off">Turn off</string>
     <string name="ac_on">On</string>
     <string name="ac_off">Off</string>
+    <string name="ac_last_summary">Last: %1$d°C · %2$s</string>
     <string name="ac_ask_assistant">Ask Assistant</string>
+    <string name="ac_ask_assistant_hint">Voice or text for %1$s</string>
     <string name="ac_decrease_temp">Decrease temperature</string>
     <string name="ac_increase_temp">Increase temperature</string>
     <string name="ac_power_toggle">Toggle AC power</string>

@@ -13,7 +13,7 @@
     <string name="assistant_regenerate">Buat ulang</string>
     <string name="assistant_status_ready">Siap</string>
     <string name="assistant_ready_local">Siap · Lokal</string>
-    <string name="assistant_ready_direct">Perintah langsung siap · Model belum aktif</string>
+    <string name="assistant_ready_direct">Mode langsung · Offline</string>
     <string name="assistant_model_ready">Siap · %1$s</string>
     <string name="assistant_prompt_hint">Ketik perintah…</string>
     <string name="assistant_send">Kirim</string>

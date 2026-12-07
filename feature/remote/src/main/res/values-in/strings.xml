@@ -117,7 +117,9 @@
     <string name="ac_turn_off">Matikan</string>
     <string name="ac_on">Aktif</string>
     <string name="ac_off">Nonaktif</string>
+    <string name="ac_last_summary">Terakhir: %1$d°C · %2$s</string>
     <string name="ac_ask_assistant">Tanya Asisten</string>
+    <string name="ac_ask_assistant_hint">Suara atau teks untuk %1$s</string>
     <string name="ac_decrease_temp">Turunkan suhu</string>
     <string name="ac_increase_temp">Naikkan suhu</string>
     <string name="ac_power_toggle">Nyalakan atau matikan AC</string>
