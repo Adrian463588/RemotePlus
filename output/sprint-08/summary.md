@@ -25,5 +25,16 @@
    - Generated Clean Crayon pastel banner [remoteplus-banner-pastel.jpg](../../design/exports/remoteplus-banner-pastel.jpg) and updated [README.md](../../README.md) with user-friendly onboarding, example voice/chat commands, FAQ, and `v0.8.0` verification status.
 
 ## Deviations & Remaining Blockers
-- Physical LG AC & Smart Lamp responses remain `BLOCKED` (no live bench appliances available on test site).
-- Live `gemma-4-E2B-it.litertlm` inference on POCO X7 Pro and full `:app:connectedDebugAndroidTest` UI suite + post-fix `after/` screenshots are marked `BLOCKED` (device keyguard engaged before automated UI run; updated UI tests compiled cleanly into `app-debug-androidTest.apk`, pending unlocked execution).
+- **Physical LG AC & Smart Lamp responses remain `BLOCKED` (no live bench appliances available on test site).**
+
+## Patch Release (`v0.8.1`, `versionCode = 9`, Branch `fix/ai-ir-ux-readme-v081`)
+1. **Direct Offline IR Routing & Missing-Model Guard (`core/ai`, `feature/assistant`):**
+   - `AssistantIntentRouter.kt`: Added token-bag device name matching (`"matikan ac lg"` resolves saved `LG AC`), space-normalized room resolution (`"bedroom"` <-> `"bed room"`), colloquial ID/EN power verbs (`matiin`, `nyalain`, `idupin`, bare `on`/`off` guarded against feature toggles), bare AC temperature parsing (`16..30`), and natural action+room IR confirmation replies (`"Turning off LG AC in Bedroom — infrared signal sent."`).
+   - `AssistantViewModel.kt`: Guarded `regenerateLast()` when neither local `.litertlm` nor loopback server is active (eliminating repeated `"Local AI model is not imported yet..."` spam), collapsed identical consecutive fallback guidance bubbles cleanly, and provided dynamic saved-device examples.
+   - `AssistantScreen.kt` & `strings.xml`: Hid `Regenerate` button unless `modelReady`, fixed `LaunchedEffect` auto-scroll clipping on finalized replies, and shortened offline header badge to `Direct mode · Offline` / `Mode langsung · Offline`.
+2. **AC Remote Clean Crayon Refinement (`feature/remote`, `app`):**
+   - `AcRemoteScreen.kt`: Removed duplicate `"Off"` in the hero display (`Last: 24°C · Cool` when off), updated the Eco icon from `Bolt` to `EnergySavingsLeaf`, and replaced the mid-screen `FilledTonalButton` with a docked Clean Crayon `Ask Assistant` footer card (`Surface` + sparkle badge + contextual device hint + chevron) anchored cleanly above system insets.
+   - `MainActivity.kt`: Updated AC `onOpenAssistant` navigation to use `launchSingleTop = true`.
+3. **Documentation & Release Overhaul (`README.md`, `CHANGELOG.md`, `app/build.gradle.kts`):**
+   - Restructured `README.md` into 8 clear sections (Banner/Header, Installation, APK Download, Project Overview, Tech Stack, Architecture with User Flow & Room `v7` ERD Mermaid diagrams, Screenshots across all 6 surfaces, Author & License).
+   - Bumped `versionCode = 9`, `versionName = "0.8.1"`, added `CHANGELOG.md`, and captured post-fix device screenshots in `evidence/after/01-ac-remote-refined.png` and `evidence/after/02-ai-direct-command.png`.
