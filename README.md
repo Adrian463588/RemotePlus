@@ -2,14 +2,14 @@
   <img src="design/exports/remoteplus-banner-pastel.jpg" alt="RemotePlus Pastel Banner" width="100%" />
 </p>
 
-<h1 align="center">RemotePlus (v0.8.1)</h1>
+<h1 align="center">RemotePlus (v0.8.2)</h1>
 
 <p align="center">
   <strong>Offline-first Android universal infrared remote, local Wi-Fi smart home controller, and on-device bilingual AI assistant.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Adrian463588/RemotePlus/releases"><img src="https://img.shields.io/badge/Release-v0.8.1%20(code%209)-285C46.svg" alt="Release v0.8.1" /></a>
+  <a href="https://github.com/Adrian463588/RemotePlus/releases"><img src="https://img.shields.io/badge/Release-v0.8.2%20(code%2010)-285C46.svg" alt="Release v0.8.2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3%2B-blue.svg" alt="GPL-3.0-or-later" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36%20%C2%B7%2016KB%20Page)-green.svg" alt="Android 8.0+ (16KB)" />
   <img src="https://img.shields.io/badge/Core-Kotlin%20Compose%20%2B%20Rust%20JNI-orange.svg" alt="Kotlin Compose + Rust JNI" />
@@ -57,10 +57,10 @@ For a minified release build (`R8`), run `./gradlew :app:assembleRelease`.
 Prebuilt APK packages and SHA-256 checksums are published on GitHub Releases:
 
 - **Latest Releases:** [github.com/Adrian463588/RemotePlus/releases](https://github.com/Adrian463588/RemotePlus/releases)
-- **Current Release Tag:** [`v0.8.1`](https://github.com/Adrian463588/RemotePlus/releases/tag/v0.8.1)
+- **Current Release Tag:** [`v0.8.2`](https://github.com/Adrian463588/RemotePlus/releases/tag/v0.8.2)
 
 ### Sideloading Steps
-1. Open the [Releases page](https://github.com/Adrian463588/RemotePlus/releases) and download `RemotePlus-v0.8.1-release-signed.apk` (or the unsigned verification APK if signing keys are not configured for a build) along with `SHA256SUMS.txt`.
+1. Open the [Releases page](https://github.com/Adrian463588/RemotePlus/releases) and download `RemotePlus-v0.8.2-release-signed.apk` (or the unsigned verification APK if signing keys are not configured for a build) along with `SHA256SUMS.txt`.
 2. Optional checksum check on Linux/macOS/PowerShell:
    ```bash
    sha256sum -c SHA256SUMS.txt
@@ -91,7 +91,7 @@ RemotePlus combines an offline infrared remote library, a local Wi-Fi smart home
 | **Native IR Engine** | Rust (`native/ir-core`, `native/ir-jni`), `cargo-ndk`, NDK `28.0.13004108` | Deterministic timing generation and AC packet encoding (`ABI v1`) |
 | **Persistence & Catalogs** | Room (`v7`), SAF Workspace (`RemotePlus/`), Gzipped SQLite (`unified_ir_catalog.db.gz`, `unified_iot_catalog.db.gz`) | Offline user state separated cleanly from `12,124` IR & `9,097` IoT schemas |
 | **Local Smart Home** | Kotlin Sockets / UDP / LAN Transport, ZXing / CameraX QR scan | Discovery and local control of Tuya LAN, Matter/Wi-Fi schemas, and scenes |
-| **On-Device AI & Speech** | Deterministic `AssistantIntentRouter`, LiteRT-LM (`com.google.ai.edge.litertlm`), Android SpeechRecognizer | Instant offline IR/IoT/schedule execution + optional local Gemma 4 E2B IT chat |
+| **On-Device AI & Speech** | Deterministic `AssistantIntentRouter`, LiteRT-LM (`com.google.ai.edge.litertlm`), `AndroidSpeechRecognizerAdapter` (`id-ID` / `en-US` with `RecognitionService` & `ACTION_RECOGNIZE_SPEECH` fallback) | Instant offline IR/IoT/schedule execution + reliable voice dictation + optional local Gemma 4 E2B IT chat |
 | **Security & Hardening** | Android Keystore AES-256-GCM, `LanAddressValidator`, R8 minification | Encrypted device keys, RFC1918/loopback confinement, child locks & pump confirmations |
 | **Quality & CI/CD** | JUnit4, Compose UI Tests, `cargo fmt/test/clippy`, OpenSpec CLI, GitHub Actions | Automated Rust + Android verification and tag-triggered release packaging |
 

@@ -2,6 +2,15 @@
 
 All notable changes to **RemotePlus** are documented in this file.
 
+## [0.8.2] — 2026-12-08
+
+### Fixed
+- **Assistant voice-to-text (`core/speech`, `feature/assistant`):**
+  - Added automatic fallback from on-device `SodaSpeechRecognizer` (`ERROR_LANGUAGE_UNAVAILABLE` / missing offline pack) to the system default `RecognitionService` (`GoogleTTSRecognitionService` via `SpeechRecognizer.createSpeechRecognizer`), instead of aborting recording in 0 ms.
+  - Tuned silence endpointing (`2,000 ms` complete silence, `1,500 ms` minimum speech) and preserved partial transcripts when `NO_MATCH`, `TIMEOUT`, or empty `onResults` occur.
+  - Marshaled all `SpeechRecognizer` operations onto `Looper.getMainLooper()`, added `android.speech.action.RECOGNIZE_SPEECH` `<queries>`, and guarded against creation/start exceptions.
+  - Synced `onStartVoiceCapture()` with active `uiState.speechLanguage` (`ID | EN`), allowed identical voice phrases across repeated captures, and surfaced active listening state plus localized `SpeechState.Error` feedback with a **System Voice** (`ACTION_RECOGNIZE_SPEECH`) fallback launcher.
+
 ## [0.8.1] — 2026-12-07
 
 ### Fixed
