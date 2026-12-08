@@ -19,6 +19,16 @@
     <string name="assistant_send">Kirim</string>
     <string name="assistant_speak">Bicara</string>
     <string name="assistant_stop">Berhenti</string>
+    <string name="assistant_listening_lang">Mendengarkan (%1$s)…</string>
+    <string name="assistant_voice_error_no_match">Suara belum terdengar jelas. Ketuk mikrofon dan bicara lagi.</string>
+    <string name="assistant_voice_error_timeout">Batas waktu rekam suara berakhir.</string>
+    <string name="assistant_voice_error_lang">Paket bahasa suara offline belum tersedia.</string>
+    <string name="assistant_voice_error_network">Layanan suara membutuhkan koneksi atau paket offline.</string>
+    <string name="assistant_voice_error_audio">Input audio mikrofon gagal.</string>
+    <string name="assistant_voice_error_unavailable">Layanan pengenal suara tidak tersedia.</string>
+    <string name="assistant_voice_error_generic">Pengenalan suara gagal. Coba lagi atau gunakan Suara Sistem.</string>
+    <string name="assistant_voice_system_fallback">Suara Sistem</string>
+    <string name="assistant_dismiss">Tutup</string>
     <string name="assistant_mic_rationale">Izin mikrofon hanya diminta untuk perintah suara. Anda tetap dapat mengetik perintah kapan saja.</string>
     <string name="assistant_open_settings">Buka Pengaturan Aplikasi</string>
     <string name="assistant_unverified_footer">Pengiriman IR tidak memverifikasi status fisik perangkat.</string>

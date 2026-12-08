@@ -19,6 +19,16 @@
     <string name="assistant_send">Send</string>
     <string name="assistant_speak">Speak</string>
     <string name="assistant_stop">Stop</string>
+    <string name="assistant_listening_lang">Listening (%1$s)…</string>
+    <string name="assistant_voice_error_no_match">Didn\'t catch any speech. Tap the mic and speak clearly.</string>
+    <string name="assistant_voice_error_timeout">Voice input timed out before finishing.</string>
+    <string name="assistant_voice_error_lang">Voice language pack is unavailable offline.</string>
+    <string name="assistant_voice_error_network">Speech service needs a network connection or offline pack.</string>
+    <string name="assistant_voice_error_audio">Microphone audio input failed.</string>
+    <string name="assistant_voice_error_unavailable">On-device speech service is unavailable.</string>
+    <string name="assistant_voice_error_generic">Voice recognition failed. Try again or use System Voice.</string>
+    <string name="assistant_voice_system_fallback">System Voice</string>
+    <string name="assistant_dismiss">Dismiss</string>
     <string name="assistant_mic_rationale">Microphone permission is requested only for voice commands. You can still type commands anytime.</string>
     <string name="assistant_open_settings">Open App Settings</string>
     <string name="assistant_unverified_footer">IR dispatch never confirms actual appliance state.</string>

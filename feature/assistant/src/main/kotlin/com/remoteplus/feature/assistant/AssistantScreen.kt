@@ -1,9 +1,11 @@
 package com.remoteplus.feature.assistant
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
+import android.speech.RecognizerIntent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -97,6 +99,8 @@ import com.remoteplus.core.designsystem.rememberPermissionController
 import com.remoteplus.core.designsystem.rememberSafeLauncher
 import com.remoteplus.core.model.AppLanguage
 import com.remoteplus.core.model.LocalModelStatus
+import com.remoteplus.core.speech.AndroidSpeechRecognizerAdapter
+import com.remoteplus.core.speech.SpeechErrorReason
 import com.remoteplus.core.speech.SpeechState
 import java.time.LocalDate
 import java.time.ZoneId
@@ -140,6 +144,32 @@ fun AssistantRoute(
         },
     )
 
+    val systemVoiceLauncher = rememberSafeLauncher(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull { !it.isNullOrBlank() }
+                ?.trim()
+                .orEmpty()
+            if (spoken.isNotEmpty()) {
+                viewModel.onVoiceTranscriptReceived(spoken)
+            }
+        }
+    }
+    val systemVoiceIntent = remember(state.speechLanguage) {
+        val tag = AndroidSpeechRecognizerAdapter.localeTag(state.speechLanguage)
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, tag)
+        }
+    }
+    val canLaunchSystemVoice = remember(context, systemVoiceIntent) {
+        systemVoiceIntent.resolveActivity(context.packageManager) != null
+    }
+
     val notificationController = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         rememberPermissionController(
             permission = Manifest.permission.POST_NOTIFICATIONS,
@@ -176,6 +206,12 @@ fun AssistantRoute(
                 micController.request()
             }
         },
+        onLaunchSystemVoice = if (canLaunchSystemVoice) {
+            { systemVoiceLauncher(systemVoiceIntent) }
+        } else {
+            null
+        },
+        onDismissSpeechError = viewModel::onDismissSpeechError,
         onOpenAppSettings = micController.openSettings,
         onClearSession = viewModel::clearSession,
         onCancelGeneration = viewModel::cancelGeneration,
@@ -213,6 +249,8 @@ fun AssistantScreen(
     onOpenHuggingFace: (() -> Unit)? = null,
     onRemoveModel: () -> Unit = {},
     onVoiceTap: () -> Unit,
+    onLaunchSystemVoice: (() -> Unit)? = null,
+    onDismissSpeechError: () -> Unit = {},
     onOpenAppSettings: () -> Unit,
     onClearSession: () -> Unit = {},
     onCancelGeneration: () -> Unit = {},
@@ -848,15 +886,78 @@ fun AssistantScreen(
                     }
                 }
 
-                if (state.speechState is SpeechState.Listening) {
-                    Text(
-                        text = state.speechState.partialTranscript.ifBlank { "Listening…" },
-                        style = typography.labelMedium,
-                        color = colors.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                when (val speech = state.speechState) {
+                    is SpeechState.Listening -> {
+                        val langCode = if (speech.language == AppLanguage.INDONESIAN) "ID" else "EN"
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = colors.primaryContainer.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = speech.partialTranscript.ifBlank {
+                                    stringResource(R.string.assistant_listening_lang, langCode)
+                                },
+                                style = typography.labelMedium,
+                                color = colors.onPrimaryContainer,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space8),
+                            )
+                        }
+                    }
+                    is SpeechState.Error -> {
+                        val errorText = when (speech.reason) {
+                            SpeechErrorReason.NO_MATCH -> stringResource(R.string.assistant_voice_error_no_match)
+                            SpeechErrorReason.TIMEOUT -> stringResource(R.string.assistant_voice_error_timeout)
+                            SpeechErrorReason.PERMISSION_DENIED -> stringResource(R.string.assistant_mic_rationale)
+                            SpeechErrorReason.LANGUAGE_UNAVAILABLE -> stringResource(R.string.assistant_voice_error_lang)
+                            SpeechErrorReason.NETWORK -> stringResource(R.string.assistant_voice_error_network)
+                            SpeechErrorReason.AUDIO -> stringResource(R.string.assistant_voice_error_audio)
+                            SpeechErrorReason.UNAVAILABLE -> stringResource(R.string.assistant_voice_error_unavailable)
+                            SpeechErrorReason.RECOGNIZER_ERROR -> stringResource(R.string.assistant_voice_error_generic)
+                        }
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = colors.errorContainer.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, colors.error.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = Layout.space12, vertical = Layout.space8),
+                                verticalArrangement = Arrangement.spacedBy(Layout.space4),
+                            ) {
+                                Text(
+                                    text = errorText,
+                                    style = typography.bodySmall,
+                                    color = colors.onErrorContainer,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Layout.space8, Alignment.End),
+                                ) {
+                                    if (onLaunchSystemVoice != null &&
+                                        speech.reason != SpeechErrorReason.PERMISSION_DENIED
+                                    ) {
+                                        TextButton(
+                                            onClick = onLaunchSystemVoice,
+                                            modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                        ) {
+                                            Text(stringResource(R.string.assistant_voice_system_fallback))
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = onDismissSpeechError,
+                                        modifier = Modifier.defaultMinSize(minHeight = Layout.minTouch),
+                                    ) {
+                                        Text(stringResource(R.string.assistant_dismiss))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else -> Unit
                 }
 
                 Row(
@@ -864,18 +965,23 @@ fun AssistantScreen(
                     horizontalArrangement = Arrangement.spacedBy(Layout.space8),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(
+                    val isListening = state.speechState is SpeechState.Listening
+                    Surface(
                         onClick = onVoiceTap,
-                        contentPadding = PaddingValues(0.dp),
                         shape = MaterialTheme.shapes.medium,
+                        color = if (isListening) colors.primaryContainer else colors.surface,
+                        contentColor = if (isListening) colors.onPrimaryContainer else colors.onSurface,
+                        border = BorderStroke(1.dp, if (isListening) colors.primary else colors.outline),
                         modifier = Modifier.size(Layout.minTouch),
                     ) {
-                        Icon(
-                            imageVector = if (state.speechState is SpeechState.Listening) Icons.Outlined.Stop else Icons.Outlined.Mic,
-                            contentDescription = stringResource(
-                                if (state.speechState is SpeechState.Listening) R.string.assistant_stop else R.string.assistant_speak,
-                            ),
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isListening) Icons.Outlined.Stop else Icons.Outlined.Mic,
+                                contentDescription = stringResource(
+                                    if (isListening) R.string.assistant_stop else R.string.assistant_speak,
+                                ),
+                            )
+                        }
                     }
                     OutlinedTextField(
                         value = state.inputDraft,

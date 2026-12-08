@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -23,6 +25,9 @@ enum class SpeechErrorReason {
     PERMISSION_DENIED,
     TIMEOUT,
     NO_MATCH,
+    LANGUAGE_UNAVAILABLE,
+    NETWORK,
+    AUDIO,
     RECOGNIZER_ERROR,
 }
 
@@ -59,6 +64,8 @@ class AndroidSpeechRecognizerAdapter(
     private val sessionCounter = AtomicLong(0L)
     private var activeToken: Long = 0L
     private var timeoutJob: Job? = null
+    private var lastPartialText: String = ""
+    private var fallbackAttempted: Boolean = false
 
     private val _state = MutableStateFlow<SpeechState>(SpeechState.Idle)
     override val state: StateFlow<SpeechState> = _state.asStateFlow()
@@ -77,45 +84,81 @@ class AndroidSpeechRecognizerAdapter(
         cancelInternal()
         val token = sessionCounter.incrementAndGet()
         activeToken = token
+        lastPartialText = ""
+        fallbackAttempted = false
         _state.value = SpeechState.Listening(language)
 
         timeoutJob = scope.launch {
             delay(RemoteTimeouts.STT_SESSION_MAX_MS)
             if (activeToken == token && _state.value is SpeechState.Listening) {
+                val rescued = lastPartialText.trim()
                 cancelInternal()
-                _state.value = SpeechState.Error(
-                    SpeechErrorReason.TIMEOUT,
-                    "Voice session reached the ${RemoteTimeouts.STT_SESSION_MAX_MS / 1000}s limit.",
-                )
+                _state.value = if (rescued.isNotEmpty()) {
+                    SpeechState.FinalTranscript(rescued, language)
+                } else {
+                    SpeechState.Error(
+                        SpeechErrorReason.TIMEOUT,
+                        "Voice session reached the ${RemoteTimeouts.STT_SESSION_MAX_MS / 1000}s limit.",
+                    )
+                }
+            }
+        }
+
+        val listener = object : SpeechCallbackSink {
+            override fun onPartial(text: String) {
+                if (activeToken != token || _state.value !is SpeechState.Listening) return
+                val clean = text.trim()
+                if (clean.isNotEmpty()) {
+                    lastPartialText = clean
+                }
+                _state.value = SpeechState.Listening(language, text)
+            }
+
+            override fun onFinal(text: String) {
+                if (activeToken != token) return
+                val clean = text.trim().ifEmpty { lastPartialText.trim() }
+                cancelInternal()
+                _state.value = if (clean.isEmpty()) {
+                    SpeechState.Error(SpeechErrorReason.NO_MATCH, "No speech detected.")
+                } else {
+                    SpeechState.FinalTranscript(clean, language)
+                }
+            }
+
+            override fun onError(reason: SpeechErrorReason, detail: String) {
+                if (activeToken != token) return
+                val canRetryOnline = preferOffline &&
+                    !fallbackAttempted &&
+                    lastPartialText.isEmpty() &&
+                    (
+                        reason == SpeechErrorReason.LANGUAGE_UNAVAILABLE ||
+                            reason == SpeechErrorReason.RECOGNIZER_ERROR ||
+                            reason == SpeechErrorReason.NETWORK
+                        )
+                if (canRetryOnline) {
+                    fallbackAttempted = true
+                    _state.value = SpeechState.Listening(language)
+                    driver.start(localeTag(language), preferOffline = false, listener = this)
+                    return
+                }
+
+                val rescued = lastPartialText.trim()
+                cancelInternal()
+                _state.value = if (
+                    rescued.isNotEmpty() &&
+                    (reason == SpeechErrorReason.NO_MATCH || reason == SpeechErrorReason.TIMEOUT)
+                ) {
+                    SpeechState.FinalTranscript(rescued, language)
+                } else {
+                    SpeechState.Error(reason, detail)
+                }
             }
         }
 
         driver.start(
             languageTag = localeTag(language),
             preferOffline = preferOffline,
-            listener = object : SpeechCallbackSink {
-                override fun onPartial(text: String) {
-                    if (activeToken != token || _state.value !is SpeechState.Listening) return
-                    _state.value = SpeechState.Listening(language, text)
-                }
-
-                override fun onFinal(text: String) {
-                    if (activeToken != token) return
-                    val clean = text.trim()
-                    cancelInternal()
-                    _state.value = if (clean.isEmpty()) {
-                        SpeechState.Error(SpeechErrorReason.NO_MATCH, "No speech detected.")
-                    } else {
-                        SpeechState.FinalTranscript(clean, language)
-                    }
-                }
-
-                override fun onError(reason: SpeechErrorReason, detail: String) {
-                    if (activeToken != token) return
-                    cancelInternal()
-                    _state.value = SpeechState.Error(reason, detail)
-                }
-            },
+            listener = listener,
         )
     }
 
@@ -169,7 +212,16 @@ interface SpeechPlatformDriver {
 }
 
 private class DefaultAndroidSpeechDriver(private val context: Context) : SpeechPlatformDriver {
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var speechRecognizer: SpeechRecognizer? = null
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
 
     override fun isAvailable(): Boolean =
         SpeechRecognizer.isRecognitionAvailable(context) ||
@@ -177,71 +229,97 @@ private class DefaultAndroidSpeechDriver(private val context: Context) : SpeechP
                 SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
 
     override fun start(languageTag: String, preferOffline: Boolean, listener: SpeechCallbackSink) {
-        release()
-        val instance = if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            preferOffline &&
-            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-        ) {
-            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        } else {
-            SpeechRecognizer.createSpeechRecognizer(context)
-        }
-        speechRecognizer = instance
-        instance.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-
-            override fun onPartialResults(partialResults: Bundle?) {
-                val top = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull().orEmpty()
-                if (top.isNotBlank()) listener.onPartial(top)
-            }
-
-            override fun onResults(results: Bundle?) {
-                val top = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull().orEmpty()
-                listener.onFinal(top)
-            }
-
-            override fun onError(error: Int) {
-                val reason = when (error) {
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> SpeechErrorReason.PERMISSION_DENIED
-                    SpeechRecognizer.ERROR_NO_MATCH -> SpeechErrorReason.NO_MATCH
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> SpeechErrorReason.TIMEOUT
-                    else -> SpeechErrorReason.RECOGNIZER_ERROR
+        runOnMain {
+            destroyInternal()
+            val instance = try {
+                if (
+                    preferOffline &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+                ) {
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                } else {
+                    SpeechRecognizer.createSpeechRecognizer(context)
                 }
-                listener.onError(reason, "Speech recognizer code $error")
+            } catch (e: Exception) {
+                listener.onError(SpeechErrorReason.UNAVAILABLE, e.message ?: "Speech recognizer init failed")
+                return@runOnMain
             }
-        })
+            speechRecognizer = instance
+            instance.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
 
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
-            putExtra(
-                RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
-                RemoteTimeouts.STT_FIRST_SPEECH_MS,
-            )
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val top = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull { !it.isNullOrBlank() }
+                        .orEmpty()
+                    if (top.isNotBlank()) listener.onPartial(top)
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val top = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull { !it.isNullOrBlank() }
+                        .orEmpty()
+                    listener.onFinal(top)
+                }
+
+                override fun onError(error: Int) {
+                    val reason = when (error) {
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> SpeechErrorReason.PERMISSION_DENIED
+                        SpeechRecognizer.ERROR_NO_MATCH -> SpeechErrorReason.NO_MATCH
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> SpeechErrorReason.TIMEOUT
+                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+                        -> SpeechErrorReason.LANGUAGE_UNAVAILABLE
+                        SpeechRecognizer.ERROR_NETWORK,
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                        -> SpeechErrorReason.NETWORK
+                        SpeechRecognizer.ERROR_AUDIO -> SpeechErrorReason.AUDIO
+                        else -> SpeechErrorReason.RECOGNIZER_ERROR
+                    }
+                    listener.onError(reason, "Speech recognizer code $error")
+                }
+            })
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1_500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1_500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2_000L)
+            }
+            try {
+                instance.startListening(intent)
+            } catch (e: Exception) {
+                destroyInternal()
+                listener.onError(SpeechErrorReason.RECOGNIZER_ERROR, e.message ?: "Failed to start voice capture")
+            }
         }
-        instance.startListening(intent)
     }
 
     override fun stop() {
-        speechRecognizer?.stopListening()
+        runOnMain { speechRecognizer?.stopListening() }
     }
 
     override fun cancel() {
-        speechRecognizer?.cancel()
+        runOnMain { speechRecognizer?.cancel() }
     }
 
     override fun release() {
+        runOnMain { destroyInternal() }
+    }
+
+    private fun destroyInternal() {
         speechRecognizer?.destroy()
         speechRecognizer = null
     }

@@ -159,12 +159,24 @@ class AssistantViewModel(
         viewModelScope.launch { hydratePersistedSession() }
         viewModelScope.launch {
             speechController.state.collect { speech ->
-                if (speech is SpeechState.FinalTranscript) {
-                    draftAndChat.update {
-                        if (it.lastAppliedTranscript == speech.text) it
-                        else it.copy(inputDraft = speech.text, lastAppliedTranscript = speech.text)
+                when (speech) {
+                    is SpeechState.FinalTranscript -> {
+                        draftAndChat.update {
+                            if (it.lastAppliedTranscript == speech.text) it
+                            else it.copy(
+                                inputDraft = speech.text,
+                                lastAppliedTranscript = speech.text,
+                                bannerError = null,
+                            )
+                        }
+                        speechController.clearErrorOrTranscript()
                     }
-                    speechController.clearErrorOrTranscript()
+                    is SpeechState.Listening, SpeechState.Idle -> {
+                        draftAndChat.update {
+                            if (it.lastAppliedTranscript == null) it else it.copy(lastAppliedTranscript = null)
+                        }
+                    }
+                    else -> Unit
                 }
             }
         }
@@ -261,12 +273,38 @@ class AssistantViewModel(
     }
 
     fun onStartVoiceCapture() {
-        draftAndChat.update { it.copy(showMicRationale = false, micPermanentlyDenied = false, bannerError = null) }
-        speechController.startListening(draftAndChat.value.speechLanguage, preferOffline = true)
+        val activeLanguage = uiState.value.speechLanguage
+        draftAndChat.update {
+            it.copy(
+                speechLanguage = activeLanguage,
+                showMicRationale = false,
+                micPermanentlyDenied = false,
+                bannerError = null,
+                lastAppliedTranscript = null,
+            )
+        }
+        speechController.startListening(activeLanguage, preferOffline = true)
     }
 
     fun onStopVoiceCapture() {
         speechController.stopListening()
+    }
+
+    fun onVoiceTranscriptReceived(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        draftAndChat.update {
+            it.copy(
+                inputDraft = clean,
+                bannerError = null,
+                lastAppliedTranscript = null,
+            )
+        }
+        speechController.clearErrorOrTranscript()
+    }
+
+    fun onDismissSpeechError() {
+        speechController.clearErrorOrTranscript()
     }
 
     fun onMicPermissionDenied(permanentlyBlocked: Boolean) {

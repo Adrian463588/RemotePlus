@@ -317,4 +317,88 @@ class AssistantSprint08Test {
         assertEquals(botMessagesAfterFirstOpen, botMessagesAfterSecondOpen)
         job.cancel()
     }
+
+    @Test
+    fun `voice capture uses persisted active language allows repeated phrases and accepts system voice transcript`() = runTest(testDispatcher) {
+        val startedLanguages = mutableListOf<AppLanguage>()
+        val speechState = MutableStateFlow<SpeechState>(SpeechState.Idle)
+        val fakeSpeech = object : SpeechSessionController {
+            override val state: StateFlow<SpeechState> = speechState
+            override fun isRecognizerAvailable(): Boolean = true
+            override fun startListening(language: AppLanguage, preferOffline: Boolean) {
+                startedLanguages += language
+                speechState.value = SpeechState.Listening(language)
+            }
+            override fun stopListening() {}
+            override fun cancel() {
+                speechState.value = SpeechState.Idle
+            }
+            override fun clearErrorOrTranscript() {
+                speechState.value = SpeechState.Idle
+            }
+            override fun release() {}
+        }
+        val prefs = com.remoteplus.core.database.AppPreferencesRepository.TestFactory.create()
+        prefs.setLanguage(AppLanguage.ENGLISH)
+        val devRepo = object : DeviceRepository {
+            override fun observeDevices() = kotlinx.coroutines.flow.flowOf(emptyList<PairedDevice>())
+            override fun observeDevice(id: Long) = kotlinx.coroutines.flow.flowOf(null)
+            override suspend fun getDevice(id: Long): PairedDevice? = null
+            override suspend fun savePairedDevice(device: PairedDevice) = SaveDeviceResult.Saved(1L)
+            override suspend fun deleteDevice(id: Long) = true
+        }
+        val executor = RemoteToolExecutor(
+            repository = devRepo,
+            catalog = UniversalDeviceCatalog(readAssetBytes = { null }),
+            dispatcher = IrDispatcher(RecordingIrTransport(), workerDispatcher = testDispatcher),
+        )
+        val aiEngine = LiteRtAiEngine(
+            cacheDir = "cache",
+            toolExecutor = executor,
+            sessionFactory = {
+                object : LocalInferenceSession {
+                    override fun initialize(modelPath: String, cacheDir: String, toolExecutor: RemoteToolExecutor, onTool: (ToolExecutionResult) -> Unit) {}
+                    override fun sendPrompt(prompt: String): String = ""
+                    override fun cancelActive() {}
+                    override fun close() {}
+                }
+            },
+            ioDispatcher = testDispatcher,
+        )
+        val vm = AssistantViewModel(
+            modelManager = ReadyModelController(LocalModelStatus.NotImported),
+            aiEngine = aiEngine,
+            speechController = fakeSpeech,
+            deviceRepository = devRepo,
+            preferencesRepository = prefs,
+            toolExecutor = executor,
+        )
+        val job = launch { vm.uiState.collect() }
+        advanceUntilIdle()
+
+        // 1. Persisted ENGLISH language is passed to speechController even before manual toggle.
+        assertEquals(AppLanguage.ENGLISH, vm.uiState.value.speechLanguage)
+        vm.onStartVoiceCapture()
+        assertEquals(listOf(AppLanguage.ENGLISH), startedLanguages)
+
+        // 2. Identical voice phrase spoken across two captures populates draft both times.
+        speechState.value = SpeechState.FinalTranscript("matikan ac lg", AppLanguage.ENGLISH)
+        advanceUntilIdle()
+        assertEquals("matikan ac lg", vm.uiState.value.inputDraft)
+
+        vm.onDraftChange("")
+        vm.onStartVoiceCapture()
+        speechState.value = SpeechState.FinalTranscript("matikan ac lg", AppLanguage.ENGLISH)
+        advanceUntilIdle()
+        assertEquals("matikan ac lg", vm.uiState.value.inputDraft)
+
+        // 3. Direct system voice activity result updates draft and clears prior errors cleanly.
+        speechState.value = SpeechState.Error(com.remoteplus.core.speech.SpeechErrorReason.NO_MATCH, "No speech detected.")
+        advanceUntilIdle()
+        vm.onVoiceTranscriptReceived("nyalakan ac lg")
+        advanceUntilIdle()
+        assertEquals("nyalakan ac lg", vm.uiState.value.inputDraft)
+        assertEquals(SpeechState.Idle, vm.uiState.value.speechState)
+        job.cancel()
+    }
 }
