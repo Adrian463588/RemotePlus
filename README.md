@@ -2,14 +2,14 @@
   <img src="design/exports/remoteplus-banner-pastel.jpg" alt="RemotePlus Pastel Banner" width="100%" />
 </p>
 
-<h1 align="center">RemotePlus (v0.8.2)</h1>
+<h1 align="center">RemotePlus (v0.9.0)</h1>
 
 <p align="center">
-  <strong>Offline-first Android universal infrared remote, local Wi-Fi smart home controller, and on-device bilingual AI assistant.</strong>
+  <strong>Offline-first Android universal infrared remote, local Wi-Fi smart home controller, home screen widgets, and on-device bilingual AI assistant.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Adrian463588/RemotePlus/releases"><img src="https://img.shields.io/badge/Release-v0.8.2%20(code%2010)-285C46.svg" alt="Release v0.8.2" /></a>
+  <a href="https://github.com/Adrian463588/RemotePlus/releases"><img src="https://img.shields.io/badge/Release-v0.9.0%20(code%2011)-285C46.svg" alt="Release v0.9.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3%2B-blue.svg" alt="GPL-3.0-or-later" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--36%20%C2%B7%2016KB%20Page)-green.svg" alt="Android 8.0+ (16KB)" />
   <img src="https://img.shields.io/badge/Core-Kotlin%20Compose%20%2B%20Rust%20JNI-orange.svg" alt="Kotlin Compose + Rust JNI" />
@@ -57,10 +57,10 @@ For a minified release build (`R8`), run `./gradlew :app:assembleRelease`.
 Prebuilt APK packages and SHA-256 checksums are published on GitHub Releases:
 
 - **Latest Releases:** [github.com/Adrian463588/RemotePlus/releases](https://github.com/Adrian463588/RemotePlus/releases)
-- **Current Release Tag:** [`v0.8.2`](https://github.com/Adrian463588/RemotePlus/releases/tag/v0.8.2)
+- **Current Release Tag:** [`v0.9.0`](https://github.com/Adrian463588/RemotePlus/releases/tag/v0.9.0)
 
 ### Sideloading Steps
-1. Open the [Releases page](https://github.com/Adrian463588/RemotePlus/releases) and download `RemotePlus-v0.8.2-release-signed.apk` (or the unsigned verification APK if signing keys are not configured for a build) along with `SHA256SUMS.txt`.
+1. Open the [Releases page](https://github.com/Adrian463588/RemotePlus/releases) and download `RemotePlus-v0.9.0-release-signed.apk` (or the unsigned verification APK if signing keys are not configured for a build) along with `SHA256SUMS.txt`.
 2. Optional checksum check on Linux/macOS/PowerShell:
    ```bash
    sha256sum -c SHA256SUMS.txt
@@ -76,7 +76,7 @@ Prebuilt APK packages and SHA-256 checksums are published on GitHub Releases:
 
 RemotePlus combines an offline infrared remote library, a local Wi-Fi smart home controller, and an on-device assistant (`Indonesian` / `English`) into one private Android application without cloud accounts or telemetry.
 
-- **For Everyday Users:** Add your TV, air conditioner, fan, or projector from `12,124` offline IR profiles (`458,118` IR signals), or pair local Tuya LAN smart plugs, smart bulbs, and curtains from `9,097` community device schemas. Everything runs on your phone, even without internet access.
+- **For Everyday Users:** Add your TV, air conditioner, fan, or projector from `12,124` offline IR profiles (`458,118` IR signals), pair local Tuya LAN smart plugs, smart bulbs, and curtains from `9,097` community device schemas, and pin **Device Remote** or **AI Assistant** widgets directly on your Home Screen without opening the app. Everything runs on your phone, even without internet access.
 - **For Students & Learners:** See how a real Android app coordinates clean MVVM state flows, native C/Rust FFI over JNI (`libremoteplus_ir_jni.so`), encrypted local credentials via Android Keystore, deterministic protocol bitpacking (NEC, LG 28-bit/e-Saver, Daikin, Samsung, Sony, Kaseikyo, RC5/RC6), and bounded local LLM tool calling.
 - **For Engineers & Researchers:** Inspect spec-driven requirements under `openspec/`, Room `v7` non-destructive migrations decoupled from gzipped SQLite reference catalogs, high-risk actuation confirmation interlocks, RFC1918/loopback network confinement (`LanAddressValidator`), and reproducible Rust/Gradle verification pipelines.
 
@@ -86,7 +86,7 @@ RemotePlus combines an offline infrared remote library, a local Wi-Fi smart home
 
 | Layer | Technologies Used | Purpose |
 | :--- | :--- | :--- |
-| **Android UI** | Kotlin, Jetpack Compose, Material 3 (`Clean Crayon` palette) | Adaptive screens, dark/light themes, edge-to-edge insets, haptic feedback |
+| **Android UI & Widgets** | Kotlin, Jetpack Compose, Material 3 (`Clean Crayon` palette), Android `AppWidgetProvider` + `RemoteViews` | Adaptive screens, dark/light themes, multi-instance remote & AI launcher widgets |
 | **Architecture & Concurrency** | Multi-module Gradle, MVVM, Kotlin Coroutines & `StateFlow`, Navigation Compose | Feature isolation, reactive UI states, lifecycle-safe collection |
 | **Native IR Engine** | Rust (`native/ir-core`, `native/ir-jni`), `cargo-ndk`, NDK `28.0.13004108` | Deterministic timing generation and AC packet encoding (`ABI v1`) |
 | **Persistence & Catalogs** | Room (`v7`), SAF Workspace (`RemotePlus/`), Gzipped SQLite (`unified_ir_catalog.db.gz`, `unified_iot_catalog.db.gz`) | Offline user state separated cleanly from `12,124` IR & `9,097` IoT schemas |
