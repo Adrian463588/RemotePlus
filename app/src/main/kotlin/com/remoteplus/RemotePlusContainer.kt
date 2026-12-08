@@ -1,6 +1,7 @@
 package com.remoteplus
 
 import android.content.Context
+import com.remoteplus.core.ai.AssistantIntentRouter
 import com.remoteplus.core.ai.LiteRtAiEngine
 import com.remoteplus.core.ai.LocalOpenAiServerAiClient
 import com.remoteplus.core.ai.RemoteToolExecutor
@@ -195,6 +196,10 @@ class RemotePlusContainer(context: Context) {
         LocalOpenAiServerAiClient(toolExecutor)
     }
 
+    val intentRouter: AssistantIntentRouter by lazy {
+        AssistantIntentRouter(toolExecutor)
+    }
+
     fun applicationContext(): Context = appContext
 
     fun createSpeechController(scope: CoroutineScope): AndroidSpeechRecognizerAdapter =
@@ -205,4 +210,15 @@ class RemotePlusContainer(context: Context) {
     fun detectExternalIrReceiver(): ExternalIrReceiverStatus = externalReceiverProbe.probe()
 
     fun checkNativeBridge(): NativeBridgeStatus = NativeBridge.check()
+
+    companion object {
+        @Volatile
+        private var instance: RemotePlusContainer? = null
+
+        fun getInstance(context: Context): RemotePlusContainer {
+            return instance ?: synchronized(this) {
+                instance ?: RemotePlusContainer(context.applicationContext).also { instance = it }
+            }
+        }
+    }
 }

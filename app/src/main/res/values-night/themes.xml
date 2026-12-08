@@ -2,4 +2,12 @@
     <style name="Theme.RemotePlus" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#1C211F</item>
     </style>
+
+    <style name="Theme.RemotePlus.WidgetOverlay" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
 </resources>

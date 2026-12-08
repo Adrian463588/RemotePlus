@@ -2,6 +2,17 @@
 
 All notable changes to **RemotePlus** are documented in this file.
 
+## [0.9.0] — 2026-12-08
+
+### Added
+- **Home Screen Device Remote Widget (`DeviceRemoteWidgetProvider`, `DeviceWidgetConfigureActivity`):**
+  - Multi-instance launcher widgets linked independently per `appWidgetId` to any saved IR (`AC`, `TV` / media) or local LAN/Tuya (`Smart Plug`, `Smart Bulb`) device via a searchable Compose device picker.
+  - Tailored controls by category: **AC** (Power, Temp `−`/`+`, Mode cycle), **TV** (Power, Mute, Vol `−`/`+`, Ch `−`/`+`), **Smart Plug** (Power toggle + Refresh + live Watts badge), and **Smart Bulb** (Power + `25%`/`60%`/`100%` brightness presets).
+  - Direct background execution through shared `UniversalDeviceDispatcher` (`CommandSource.WIDGET`) with Child Lock and high-risk interlocks enforced.
+- **Home Screen AI Assistant Widget (`AiAssistantWidgetProvider`, `AiWidgetPromptActivity`):**
+  - Compact launcher widget featuring up to 2 dynamic quick-command chips from saved devices plus a tap-to-prompt translucent Compose overlay supporting keyboard input and voice capture.
+  - Routes natural-language commands through `AssistantIntentRouter` → real IR blaster or LAN transport, updates concise widget feedback (`"<Device>: <State> (IR/LAN)"`), and syncs pinned Remote Widgets for the same device.
+
 ## [0.8.2] — 2026-12-08
 
 ### Fixed

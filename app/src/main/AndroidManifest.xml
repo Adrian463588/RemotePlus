@@ -51,5 +51,46 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".widget.DeviceRemoteWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_remote_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_remote_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.AiAssistantWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_ai_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ai_info" />
+        </receiver>
+
+        <activity
+            android:name=".widget.DeviceWidgetConfigureActivity"
+            android:exported="true"
+            android:label="@string/widget_config_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".widget.AiWidgetPromptActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.RemotePlus.WidgetOverlay"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

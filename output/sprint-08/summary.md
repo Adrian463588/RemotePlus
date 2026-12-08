@@ -46,3 +46,14 @@
    - `AndroidSpeechRecognizerAdapter.kt`: Added automatic one-shot fallback from failed on-device offline capture (`LANGUAGE_UNAVAILABLE`, `RECOGNIZER_ERROR`, `NETWORK`) to `SpeechRecognizer.createSpeechRecognizer(context)` with `preferOffline = false`; marshaled all `SpeechRecognizer` calls onto `Looper.getMainLooper()`; tuned silence endpointing (`2,000 ms` complete silence, `1,500 ms` minimum speech); and preserved partial transcripts when `NO_MATCH`, `TIMEOUT`, or empty `onResults` occur.
    - `core/speech/src/main/AndroidManifest.xml`: Added `<action android:name="android.speech.action.RECOGNIZE_SPEECH" />` to `<queries>`.
    - `AssistantViewModel.kt` & `AssistantScreen.kt`: Synced `onStartVoiceCapture()` with active `uiState.value.speechLanguage` (`ID | EN`), allowed identical voice phrases across repeated captures, highlighted the active listening mic/Stop control + localized listening strip, surfaced localized `SpeechState.Error` messages with a **System Voice** (`RecognizerIntent.ACTION_RECOGNIZE_SPEECH`) launcher button, and bumped version metadata to `v0.8.2` (`versionCode = 10`) in `app/build.gradle.kts`, `ToolsSettingsScreen.kt`, `CHANGELOG.md`, and `README.md`.
+
+## Minor Release (`v0.9.0`, `versionCode = 11`, Branch `feat/home-screen-widgets-v090`)
+1. **Shared Container & Widget Coordinator (`app/src/main/kotlin/com/remoteplus/`):**
+   - `RemotePlusContainer.kt` & `MainActivity.kt`: Exposed thread-safe singleton `RemotePlusContainer.getInstance(context)` and shared `intentRouter` so Home Screen widgets execute IR, LAN/Tuya, and AI routing cleanly in the background even when the main activity is closed.
+   - `WidgetActionExecutor.kt` & `WidgetPreferencesStore.kt`: Implemented `WidgetActionExecutor` delegating to `UniversalDeviceDispatcher` (`CommandSource.WIDGET`) and `AssistantIntentRouter` -> `RemoteToolExecutor`, plus isolated per-`appWidgetId` storage and cross-widget sync.
+2. **Multi-Instance Device Remote Widget (`DeviceRemoteWidgetProvider`, `DeviceWidgetConfigureActivity`):**
+   - Built searchable Compose device configurator linking any saved IR or LAN/Tuya device (`widgetFeatures="reconfigurable"`) and category-tailored `RemoteViews` (`AC`, `TV`, `SMART_PLUG`, `SMART_BULB`) styled in Clean Crayon light/dark tokens (`values/colors.xml`, `values-night/colors.xml`).
+3. **AI Assistant Widget (`AiAssistantWidgetProvider`, `AiWidgetPromptActivity`):**
+   - Built compact launcher widget with 2 dynamic saved-device quick commands + translucent Compose voice/text overlay (`Theme.RemotePlus.WidgetOverlay`) returning live `"<Device>: <State> (IR/LAN)"` status and refreshing matching Remote Widgets.
+4. **Release & Docs Overhaul:**
+   - Bumped `versionCode = 11`, `versionName = "0.9.0"`, updated `CHANGELOG.md` and `README.md`, and installed `v0.9.0` onto physical POCO X7 Pro (`QSWSEMRKNFZ9LJRC`).

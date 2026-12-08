@@ -136,7 +136,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val container = RemotePlusContainer(applicationContext)
+        val container = RemotePlusContainer.getInstance(applicationContext)
         val lockCoordinator = AppLockCoordinator(this, container.preferencesRepository)
         setContent {
             val prefsState by container.preferencesRepository.preferences.collectAsStateWithLifecycle(
