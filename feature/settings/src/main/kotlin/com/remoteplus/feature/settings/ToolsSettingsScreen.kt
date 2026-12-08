@@ -727,8 +727,8 @@ fun ToolsSettingsScreen(
                             @Suppress("DEPRECATION")
                             aboutContext.packageManager.getPackageInfo(aboutContext.packageName, 0)
                         }
-                        pkgInfo.versionName ?: "0.8.1"
-                    }.getOrDefault("0.8.1")
+                        pkgInfo.versionName ?: "0.8.2"
+                    }.getOrDefault("0.8.2")
                 }
 
                 // 5B. Hardware & Native IR Engine Diagnostics (Relocated from Home & Remote)

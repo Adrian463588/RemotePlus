@@ -44,3 +44,17 @@
 | `gh auth status` (repo description edit) | Updating GitHub repo description via `gh` CLI | **BLOCKED** (Go `gh.exe` Windows `x509` ignores sandbox `SSL_CERT_FILE`; see below) | `1` |
 | `git credential approve` (`manager` helper) + `git ls-remote origin HEAD` | Persistent DPAPI Windows Credential Manager storage + non-interactive remote check | **PASS** (`APPROVE_EXIT=0`, `HEAD` resolved `b691329`) | `0` |
 | `PATCH /repos/Adrian463588/RemotePlus` & `actions/runs` / `releases/tags/v0.8.1` (TLS via `SSL_CERT_FILE`) | Repository description update + CI/Release verification | **PASS** (`PATCH=200`; `RemotePlus GitHub Release` `v0.8.1` `completed/success` with `RemotePlus-v0.8.1-release-unsigned.apk` & `SHA256SUMS.txt`; `RemotePlus CI & DevSecOps` on `b691329` `in_progress` at check time) | `0` |
+
+---
+
+## 4. Patch `v0.8.2` (`versionCode = 10`) Verification (`2026-12-08`)
+
+- **Target Device (ADB):** Physical POCO X7 Pro (`QSWSEMRKNFZ9LJRC`, `2412DPC0AG`, Android `16` SDK `36`, USB)
+
+| Command / Check | Scope | Result | Exit Code |
+| :--- | :--- | :--- | :---: |
+| `cargo fmt --all -- --check && cargo test --workspace --locked && cargo clippy --workspace --all-targets --locked -- -D warnings` (in `native/`) | Rust workspace formatting, unit tests (`22 ir-core + 3 ir-jni`), zero-warning clippy | **PASS** (`25 passed, 0 failed`) | `0` |
+| `.\gradlew.bat --no-daemon --max-workers=2 :core:model:test ... :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease :app:compileDebugAndroidTestKotlin` | All 14 Gradle modules incl. new TDD cases in `SpeechRecognizerAdapterTest` & `AssistantSprint08Test`, `:app:lintDebug`, Debug APK (`113,523,348` B), Release APK (`87,208,273` B) | **PASS** (`1156` tasks) | `0` |
+| `zipalign -P 16 -f 4` & `zipalign -c -P 16 4` | `16 KB` page alignment on Release APK (`87,208,273` B) | **PASS** (`ZIPALIGN_EXIT=0`) | `0` |
+| `adb -s QSWSEMRKNFZ9LJRC install -r app\build\outputs\apk\debug\app-debug.apk` & `dumpsys package com.remoteplus` | Physical POCO X7 Pro install (`versionCode=10`, `versionName=0.8.2`) | **PASS** (`Success`, verified installed) | `0` |
+| `Sprint04UiRedesignAndroidTest` & live mic logcat/UI capture (`v0.8.2`) on `QSWSEMRKNFZ9LJRC` | Post-install foreground UI & mic capture test | **BLOCKED** (`isKeyguardShowing=true` / `mDreamingLockscreen=true`) | N/A |
