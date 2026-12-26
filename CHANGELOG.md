@@ -2,6 +2,16 @@
 
 All notable changes to **RemotePlus** are documented in this file.
 
+## [0.9.1] — 2026-12-26
+
+### Fixed
+- **Samsung AC 21-byte extended Power ON/OFF & timing recovery (`native/ir-core`, `core/iot`, `core/ai`, `feature/devices`, `feature/remote`, `app/widget`):**
+  - Fixed missing `3086/8864 µs` section headers and repeated `690/17844 µs` preamble in `encode_samsung_ac` (`native/ir-core/src/ac_protocols.rs`).
+  - Added 3-section 21-byte (`349`-pulse) extended frames for `PowerOn`, `PowerOff`, and `Sleep` (`01 D2 0F 00 00 00 00` middle section) alongside 2-section 14-byte (`233`-pulse) state updates, verified byte-for-byte against `IRremoteESP8266` and bundled CC0 Flipper captures (`samsung-ac-ar12k.ir`, `samsung-wind-free.ir`).
+  - Restored mandatory fixed bits in state bytes `9`, `10`, `12`, and `13`, plus `Auto2 (6)`, `Turbo (7)`, `Quiet`, and `Eco` rules.
+  - Propagated `AcCommandTrigger.POWER_ON` / `POWER_OFF` across `PairDeviceViewModel`, `AcRemoteViewModel`, `UniversalDeviceDispatcher`, `RemoteToolExecutor`, and `WidgetActionExecutor`, preventing stale trigger reuse on `POWER_OFF`.
+  - Updated `SAMSUNG_AC` catalog metadata (`21B Extended Power / 14B State`) and surfaced the native Samsung 21-byte Power ON test candidate in **Manual IR Lab → Easy → AC**.
+
 ## [0.9.0] — 2026-12-08
 
 ### Added

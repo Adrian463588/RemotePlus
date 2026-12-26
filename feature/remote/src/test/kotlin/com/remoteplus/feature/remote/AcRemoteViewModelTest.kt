@@ -280,4 +280,47 @@ class AcRemoteViewModelTest {
         assertEquals("Kamar", switched.device.room)
         assertEquals(AcProtocol.LG_ESAVER_28BIT, switched.desired.protocol)
     }
+
+    @Test
+    fun `samsung ac emits extended power triggers on off-to-on transitions and full state while on`() = runTest(dispatcher) {
+        val samsungAc = PairedDevice(20L, "p20", "ac-samsung-ar09", "Samsung", "AR-Series", "AC Samsung", "Kamar", 1L, category = DeviceCategory.AC)
+        val repo = FakeAcRepo(samsungAc)
+        val transport = FakeTransport()
+        val recorded = mutableListOf<Pair<Boolean, AcCommandTrigger>>()
+        val vm = AcRemoteViewModel(
+            20L,
+            repo,
+            IrDispatcher(transport, dispatcher),
+            { _, st ->
+                recorded.add(st.powerOn to st.trigger)
+                NativeEncodeResult.Ready(IrFrame(38_000, intArrayOf(690, 17_844, 3_086, 8_864)), packetWord = recorded.size)
+            },
+            dispatcher,
+        )
+        advanceUntilIdle()
+
+        // While OFF, stepping temperature transitions OFF -> ON and must emit POWER_ON
+        vm.stepTemperature(-1)
+        advanceUntilIdle()
+        // While already ON, stepping temperature must emit FULL_STATE
+        vm.stepTemperature(-1)
+        advanceUntilIdle()
+        // Powering OFF must emit POWER_OFF
+        vm.togglePower(false)
+        advanceUntilIdle()
+        // Powering ON must emit POWER_ON
+        vm.togglePower(true)
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                true to AcCommandTrigger.POWER_ON,
+                true to AcCommandTrigger.FULL_STATE,
+                false to AcCommandTrigger.POWER_OFF,
+                true to AcCommandTrigger.POWER_ON,
+            ),
+            recorded,
+        )
+        assertEquals(4, transport.frames.size)
+    }
 }

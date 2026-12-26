@@ -4,6 +4,7 @@ import com.remoteplus.core.ai.AssistantIntentRouter
 import com.remoteplus.core.database.DeviceRepository
 import com.remoteplus.core.database.SmartHomeRepository
 import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
+import com.remoteplus.core.model.AcCommandTrigger
 import com.remoteplus.core.model.AcMode
 import com.remoteplus.core.model.AcProtocol
 import com.remoteplus.core.model.CommandSource
@@ -277,21 +278,27 @@ class WidgetActionExecutor(
             val proto = AcProtocol.fromProfileId(dev.profileId)
             val prev = deviceRepo.getDesiredAcState(dev.id) ?: DesiredAcState(deviceId = dev.id, protocol = proto)
             val targetAc = when (action) {
-                WidgetRemoteAction.AC_POWER_TOGGLE -> prev.copy(
-                    protocol = proto,
-                    powerOn = !prev.powerOn,
-                    updatedAtEpochMs = clockMs(),
-                )
+                WidgetRemoteAction.AC_POWER_TOGGLE -> {
+                    val nextOn = !prev.powerOn
+                    prev.copy(
+                        protocol = proto,
+                        powerOn = nextOn,
+                        trigger = if (nextOn) AcCommandTrigger.POWER_ON else AcCommandTrigger.POWER_OFF,
+                        updatedAtEpochMs = clockMs(),
+                    )
+                }
                 WidgetRemoteAction.AC_TEMP_UP -> prev.copy(
                     protocol = proto,
                     powerOn = true,
                     temperatureC = (prev.temperatureC + 1).coerceIn(proto.minTempC, proto.maxTempC),
+                    trigger = if (!prev.powerOn) AcCommandTrigger.POWER_ON else AcCommandTrigger.FULL_STATE,
                     updatedAtEpochMs = clockMs(),
                 )
                 WidgetRemoteAction.AC_TEMP_DOWN -> prev.copy(
                     protocol = proto,
                     powerOn = true,
                     temperatureC = (prev.temperatureC - 1).coerceIn(proto.minTempC, proto.maxTempC),
+                    trigger = if (!prev.powerOn) AcCommandTrigger.POWER_ON else AcCommandTrigger.FULL_STATE,
                     updatedAtEpochMs = clockMs(),
                 )
                 WidgetRemoteAction.AC_MODE_NEXT -> {
@@ -302,6 +309,7 @@ class WidgetActionExecutor(
                         protocol = proto,
                         powerOn = true,
                         mode = nextMode,
+                        trigger = if (!prev.powerOn) AcCommandTrigger.POWER_ON else AcCommandTrigger.FULL_STATE,
                         updatedAtEpochMs = clockMs(),
                     )
                 }

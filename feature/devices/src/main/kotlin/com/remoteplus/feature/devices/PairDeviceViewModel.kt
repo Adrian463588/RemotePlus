@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.remoteplus.core.database.DeviceRepository
 import com.remoteplus.core.database.SaveDeviceResult
+import com.remoteplus.core.model.AcCommandTrigger
 import com.remoteplus.core.model.AcFanSpeed
 import com.remoteplus.core.model.AcMode
 import com.remoteplus.core.model.AcProtocol
@@ -158,9 +159,16 @@ class PairDeviceViewModel(
                         temperatureC = 24.coerceIn(acEntry.protocol.minTempC, acEntry.protocol.maxTempC),
                         mode = AcMode.COOL,
                         fanSpeed = AcFanSpeed.AUTO,
+                        trigger = AcCommandTrigger.POWER_ON,
                     )
-                    val cool22State = onState.copy(temperatureC = 22.coerceIn(acEntry.protocol.minTempC, acEntry.protocol.maxTempC))
-                    val offState = onState.copy(powerOn = false)
+                    val cool22State = onState.copy(
+                        temperatureC = 22.coerceIn(acEntry.protocol.minTempC, acEntry.protocol.maxTempC),
+                        trigger = AcCommandTrigger.FULL_STATE,
+                    )
+                    val offState = onState.copy(
+                        powerOn = false,
+                        trigger = AcCommandTrigger.POWER_OFF,
+                    )
                     Quad(
                         encodeAcState(acEntry.protocol, onState),
                         encodeAcState(acEntry.protocol, cool22State),

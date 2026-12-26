@@ -1046,7 +1046,8 @@ class RemoteToolExecutor(
             ecoArg != null || ecoLevelArg != null -> AcCommandTrigger.ECO
             quietArg != null -> AcCommandTrigger.QUIET
             ledArg != null -> AcCommandTrigger.DISPLAY_LED
-            powerArg == true || actionRaw.equals("power_on", true) || actionRaw.equals("on", true) ->
+            powerArg == true || actionRaw.equals("power_on", true) || actionRaw.equals("on", true) ||
+                (!existing.powerOn && requestedPower && protocol == AcProtocol.SAMSUNG_AC) ->
                 AcCommandTrigger.POWER_ON
             else -> AcCommandTrigger.FULL_STATE
         }

@@ -107,7 +107,11 @@ class AcRemoteViewModel(
         val nextTemp = (current.desired.temperatureC + deltaC).coerceIn(min, max)
         if (nextTemp == current.desired.temperatureC && current.desired.powerOn) return
         updateAndDispatch("Temp ${nextTemp}°C") {
-            it.copy(powerOn = true, temperatureC = nextTemp, trigger = AcCommandTrigger.FULL_STATE)
+            it.copy(
+                powerOn = true,
+                temperatureC = nextTemp,
+                trigger = if (!it.powerOn) AcCommandTrigger.POWER_ON else AcCommandTrigger.FULL_STATE,
+            )
         }
     }
 
@@ -123,7 +127,7 @@ class AcRemoteViewModel(
                 powerOn = true,
                 mode = mode,
                 ecoMode = if (clearEco) false else it.ecoMode,
-                trigger = AcCommandTrigger.FULL_STATE,
+                trigger = if (!it.powerOn) AcCommandTrigger.POWER_ON else AcCommandTrigger.FULL_STATE,
             )
         }
     }
@@ -143,7 +147,11 @@ class AcRemoteViewModel(
             return
         }
         updateAndDispatch("Fan ${fan.labelEn}") {
-            it.copy(powerOn = true, fanSpeed = fan, trigger = AcCommandTrigger.FULL_STATE)
+            it.copy(
+                powerOn = true,
+                fanSpeed = fan,
+                trigger = if (!it.powerOn) AcCommandTrigger.POWER_ON else AcCommandTrigger.FULL_STATE,
+            )
         }
     }
 

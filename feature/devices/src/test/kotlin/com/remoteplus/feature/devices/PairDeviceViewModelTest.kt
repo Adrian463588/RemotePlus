@@ -1,6 +1,7 @@
 package com.remoteplus.feature.devices
 
 import com.remoteplus.core.database.SaveDeviceResult
+import com.remoteplus.core.model.AcCommandTrigger
 import com.remoteplus.core.model.AcProtocol
 import com.remoteplus.core.model.IrCapabilities
 import com.remoteplus.core.model.IrFrame
@@ -217,6 +218,50 @@ class PairDeviceViewModelTest {
         advanceUntilIdle()
         assertEquals(AcProtocol.DAIKIN_ARC, recordedProto)
         assertTrue(acVm.uiState.value.additionalTestSignals.any { it.action == TvAction.TEMP_DOWN })
+    }
+
+    @Test
+    fun pairingSamsungAcUsesExtendedPowerTriggersAndSendsOncePerTap() = runTest(dispatcher) {
+        val repo = FakeDeviceRepository()
+        val uCatalog = UniversalDeviceCatalog(readAssetBytes = { null })
+        val transmitted = mutableListOf<IrFrame>()
+        val irDispatcher = IrDispatcher(
+            transport = object : IrTransport {
+                override fun capabilities() = READY_IR_CAPS
+                override fun transmit(frame: IrFrame) {
+                    transmitted.add(frame)
+                }
+            },
+            workerDispatcher = dispatcher,
+        )
+        val recorded = mutableListOf<Pair<Boolean, AcCommandTrigger>>()
+        val vm = PairDeviceViewModel(
+            profileId = "ac-samsung-ar09",
+            catalog = BundledTvCatalog(readAssetBytes = { null }),
+            dispatcher = irDispatcher,
+            repository = repo,
+            probeCapabilities = { READY_IR_CAPS },
+            ioDispatcher = dispatcher,
+            universalCatalog = uCatalog,
+            encodeAcState = { proto, state ->
+                assertEquals(AcProtocol.SAMSUNG_AC, proto)
+                recorded.add(state.powerOn to state.trigger)
+                NativeEncodeResult.Ready(sampleFrame, recorded.size)
+            },
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                true to AcCommandTrigger.POWER_ON,
+                true to AcCommandTrigger.FULL_STATE,
+                false to AcCommandTrigger.POWER_OFF,
+            ),
+            recorded,
+        )
+        vm.testPower()
+        runCurrent()
+        assertEquals(1, transmitted.size)
     }
 
     private fun createViewModel(

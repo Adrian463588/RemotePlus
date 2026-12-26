@@ -780,6 +780,15 @@ fn encode_sharp_ac(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> {
     Ok((summary_word(&state[4..], state[12]), timings))
 }
 
+const SAMSUNG_AC_HDR_MARK: i32 = 690;
+const SAMSUNG_AC_HDR_SPACE: i32 = 17_844;
+const SAMSUNG_AC_SECTION_MARK: i32 = 3_086;
+const SAMSUNG_AC_SECTION_SPACE: i32 = 8_864;
+const SAMSUNG_AC_SECTION_GAP: i32 = 2_886;
+const SAMSUNG_AC_BIT_MARK: i32 = 586;
+const SAMSUNG_AC_ONE_SPACE: i32 = 1_432;
+const SAMSUNG_AC_ZERO_SPACE: i32 = 436;
+
 fn update_samsung_checksum(section: &mut [u8]) {
     let bits = section[0].count_ones()
         + (section[1] & 0x0F).count_ones()
@@ -790,24 +799,81 @@ fn update_samsung_checksum(section: &mut [u8]) {
     section[2] = (section[2] & 0xF0) | ((cs >> 4) & 0x0F);
 }
 
+fn build_samsung_section0(power: bool, sleep: bool, quiet: bool) -> [u8; 7] {
+    let mut sec = [0x02, 0x92, 0x0F, 0x00, 0x00, 0x00, 0xC0];
+    sec[5] = if sleep { 1 << 4 } else { 0 } | if quiet { 1 << 5 } else { 0 };
+    if power {
+        sec[6] |= 0b11 << 4;
+    }
+    update_samsung_checksum(&mut sec);
+    sec
+}
+
+fn build_samsung_extended_middle(sleep: bool) -> [u8; 7] {
+    let mut sec = [0x01, 0xD2, 0x0F, 0x00, 0x00, 0x00, 0x00];
+    if sleep {
+        sec[5] |= 1 << 3;
+    }
+    update_samsung_checksum(&mut sec);
+    sec
+}
+
+fn build_samsung_state_section(
+    req: &AcRequest,
+    swing_bits: u8,
+    special_bits: u8,
+    fan_bits: u8,
+    mode_bits: u8,
+) -> [u8; 7] {
+    let mut sec = [0x01, 0x02, 0x80, 0x61, 0x00, 0x01, 0xC0];
+    sec[2] |= (swing_bits & 0x07) << 4;
+    sec[3] |= ((special_bits & 0x07) << 1) | if req.display_led { 1 << 4 } else { 0 };
+    sec[4] = ((req.temp_c - 16) & 0x0F) << 4;
+    sec[5] |= ((fan_bits & 0x07) << 1) | ((mode_bits & 0x07) << 4);
+    if req.power {
+        sec[6] |= 0b11 << 4;
+    }
+    update_samsung_checksum(&mut sec);
+    sec
+}
+
+fn encode_samsung_sections(sections: &[&[u8; 7]]) -> Vec<i32> {
+    let capacity = 2 + sections.len() * 115 + sections.len().saturating_sub(1);
+    let mut timings = Vec::with_capacity(capacity);
+    timings.push(SAMSUNG_AC_HDR_MARK);
+    timings.push(SAMSUNG_AC_HDR_SPACE);
+    for (idx, sec) in sections.iter().enumerate() {
+        timings.push(SAMSUNG_AC_SECTION_MARK);
+        timings.push(SAMSUNG_AC_SECTION_SPACE);
+        push_lsb_bytes(
+            &mut timings,
+            *sec,
+            SAMSUNG_AC_BIT_MARK,
+            SAMSUNG_AC_ZERO_SPACE,
+            SAMSUNG_AC_ONE_SPACE,
+        );
+        timings.push(SAMSUNG_AC_BIT_MARK);
+        if idx + 1 < sections.len() {
+            timings.push(SAMSUNG_AC_SECTION_GAP);
+        }
+    }
+    timings
+}
+
 fn encode_samsung_ac(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> {
     if !(16..=30).contains(&req.temp_c) {
         return Err(ParseError::CommandOutOfRange);
     }
-    let mut state: [u8; 14] = [
-        0x02, 0x92, 0x0F, 0x00, 0x00, 0x00, 0xF0, 0x01, 0x02, 0xAE, 0x71, 0x00, 0x15, 0xF0,
-    ];
-    state[5] = if req.sleep { 1 << 4 } else { 0 } | if req.quiet { 1 << 5 } else { 0 };
-    state[6] = (state[6] & 0xCF) | if req.power { 0b11 << 4 } else { 0 };
 
-    let swing_bits: u8 = match (req.swing_v, req.swing_h) {
+    // Matches IRremoteESP8266 IRSamsungAc mutual-exclusion and Auto2 rules.
+    let quiet = req.quiet && !req.turbo;
+    let swing_v = req.swing_v || req.eco;
+    let swing_bits: u8 = match (swing_v, req.swing_h) {
         (true, true) => 0b100,
         (true, false) => 0b010,
         (false, true) => 0b011,
         (false, false) => 0b111,
     };
-    state[9] = (state[9] & 0x0F) | ((swing_bits & 0x07) << 4);
-
     let special_bits: u8 = if req.turbo {
         0b011
     } else if req.eco {
@@ -815,12 +881,18 @@ fn encode_samsung_ac(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> {
     } else {
         0b000
     };
-    state[10] = (special_bits << 1) | if req.display_led { 1 << 4 } else { 0 };
-    state[11] = ((req.temp_c - 16) & 0x0F) << 4;
-
-    let fan_bits: u8 = if req.turbo {
+    let mode_bits: u8 = match req.mode {
+        AcMode::Auto => 0,
+        AcMode::Cool => 1,
+        AcMode::Dry => 2,
+        AcMode::Fan => 3,
+        AcMode::Heat => 4,
+    };
+    let fan_bits: u8 = if req.mode == AcMode::Auto {
+        6
+    } else if req.turbo {
         7
-    } else if req.quiet || req.eco {
+    } else if quiet || req.eco {
         0
     } else {
         match req.fan {
@@ -830,31 +902,21 @@ fn encode_samsung_ac(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> {
             AcFan::High => 5,
         }
     };
-    let mode_bits: u8 = match req.mode {
-        AcMode::Auto => 0,
-        AcMode::Cool => 1,
-        AcMode::Dry => 2,
-        AcMode::Fan => 3,
-        AcMode::Heat => 4,
+
+    let sec0 = build_samsung_section0(req.power, req.sleep, quiet);
+    let sec_state = build_samsung_state_section(req, swing_bits, special_bits, fan_bits, mode_bits);
+    let send_extended = matches!(
+        req.trigger,
+        AcTrigger::PowerOn | AcTrigger::PowerOff | AcTrigger::Sleep
+    );
+    let timings = if send_extended {
+        let sec_mid = build_samsung_extended_middle(req.sleep);
+        encode_samsung_sections(&[&sec0, &sec_mid, &sec_state])
+    } else {
+        encode_samsung_sections(&[&sec0, &sec_state])
     };
-    state[12] = ((fan_bits & 0x07) << 1) | ((mode_bits & 0x07) << 4);
-    state[13] = if req.power { 0b11 << 4 } else { 0 };
-
-    update_samsung_checksum(&mut state[0..7]);
-    update_samsung_checksum(&mut state[7..14]);
-
-    let mut timings = Vec::with_capacity(231);
-    for (idx, sec) in [&state[0..7], &state[7..14]].iter().enumerate() {
-        timings.push(690);
-        timings.push(17_844);
-        push_lsb_bytes(&mut timings, sec, 586, 436, 1_432);
-        timings.push(586);
-        if idx == 0 {
-            timings.push(2_886);
-        }
-    }
-
-    Ok((summary_word(&state[7..], state[8]), timings))
+    let packet_word = u32::from_be_bytes([sec0[1], sec_state[2], sec_state[4], sec_state[5]]);
+    Ok((packet_word, timings))
 }
 
 fn encode_tcl_112(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError> {
@@ -1610,5 +1672,343 @@ mod tests {
         coolix.trigger = AcTrigger::Eco;
         let coolix_word = encode_ac_request_packed(&coolix).expect("Coolix Eco");
         assert_ne!(coolix_word[1], 0x88C_7D00_u32 as i32);
+    }
+
+    fn decode_samsung_ac_sections(timings: &[i32]) -> Result<Vec<[u8; 7]>, String> {
+        if timings.len() < 2 + 115 {
+            return Err(format!("too short: {}", timings.len()));
+        }
+        if timings[0] != 690 || timings[1] != 17_844 {
+            return Err(format!("bad preamble: [{}, {}]", timings[0], timings[1]));
+        }
+        let mut idx = 2;
+        let mut sections = Vec::new();
+        while idx < timings.len() {
+            if idx + 2 + 112 + 1 > timings.len() {
+                return Err(format!(
+                    "truncated section at idx={idx}, len={}",
+                    timings.len()
+                ));
+            }
+            if timings[idx] != 3_086 || timings[idx + 1] != 8_864 {
+                return Err(format!(
+                    "bad section header at idx={idx}: [{}, {}]",
+                    timings[idx],
+                    timings[idx + 1]
+                ));
+            }
+            idx += 2;
+            let mut sec = [0u8; 7];
+            for byte in &mut sec {
+                for bit in 0..8 {
+                    let mark = timings[idx];
+                    let space = timings[idx + 1];
+                    if mark != 586 {
+                        return Err(format!("bad bit mark {mark} at idx={idx}"));
+                    }
+                    match space {
+                        1_432 => *byte |= 1 << bit,
+                        436 => {}
+                        other => return Err(format!("bad bit space {other} at idx={idx}")),
+                    }
+                    idx += 2;
+                }
+            }
+            if timings[idx] != 586 {
+                return Err(format!("bad footer mark {} at idx={idx}", timings[idx]));
+            }
+            idx += 1;
+            let mut verify = sec;
+            update_samsung_checksum(&mut verify);
+            if verify != sec {
+                return Err(format!(
+                    "bad checksum: got {sec:02X?}, expected {verify:02X?}"
+                ));
+            }
+            sections.push(sec);
+            if idx < timings.len() {
+                if timings[idx] != 2_886 {
+                    return Err(format!("bad section gap {} at idx={idx}", timings[idx]));
+                }
+                idx += 1;
+            }
+        }
+        Ok(sections)
+    }
+
+    fn samsung_req(
+        power: bool,
+        temp_c: u8,
+        mode: AcMode,
+        fan: AcFan,
+        swing_v: bool,
+        trigger: AcTrigger,
+    ) -> AcRequest {
+        AcRequest {
+            protocol: AcProtocol::SamsungAc,
+            power,
+            temp_c,
+            mode,
+            fan,
+            swing_v,
+            swing_h: false,
+            airflow: AcAirflow::Auto,
+            timer_minutes: 0,
+            sleep: false,
+            turbo: false,
+            eco: false,
+            eco_level: 0,
+            quiet: false,
+            display_led: true,
+            trigger,
+        }
+    }
+
+    #[test]
+    fn samsung_ac_extended_power_on_matches_irremote_esp8266_and_flipper_golden_vectors() {
+        // IRremoteESP8266 IRSamsungAc::sendOn (21-byte, 349 pulses)
+        let on_pkt = encode_ac_request_packed(&samsung_req(
+            true,
+            24,
+            AcMode::Cool,
+            AcFan::Auto,
+            false,
+            AcTrigger::PowerOn,
+        ))
+        .expect("Samsung PowerOn");
+        assert_eq!(on_pkt[0], 38_000);
+        assert_eq!(on_pkt[2], 349);
+        let secs = decode_samsung_ac_sections(&on_pkt[3..]).expect("valid Samsung PowerOn frame");
+        assert_eq!(
+            secs,
+            vec![
+                [0x02, 0x92, 0x0F, 0x00, 0x00, 0x00, 0xF0],
+                [0x01, 0xD2, 0x0F, 0x00, 0x00, 0x00, 0x00],
+                [0x01, 0xE2, 0xFE, 0x71, 0x80, 0x11, 0xF0],
+            ]
+        );
+
+        // IRremoteESP8266 Issue1648 onState (25C Cool Low SwingOff)
+        let i1648_on = encode_ac_request_packed(&samsung_req(
+            true,
+            25,
+            AcMode::Cool,
+            AcFan::Low,
+            false,
+            AcTrigger::PowerOn,
+        ))
+        .expect("Issue1648 on");
+        assert_eq!(i1648_on[2], 349);
+        assert_eq!(
+            decode_samsung_ac_sections(&i1648_on[3..]).expect("valid Issue1648 on"),
+            vec![
+                [0x02, 0x92, 0x0F, 0x00, 0x00, 0x00, 0xF0],
+                [0x01, 0xD2, 0x0F, 0x00, 0x00, 0x00, 0x00],
+                [0x01, 0xC2, 0xFE, 0x71, 0x90, 0x15, 0xF0],
+            ]
+        );
+
+        // Bundled CC0 Flipper capture: samsung-ac-ar12k.ir POWER (24C Cool Auto SwingV)
+        let ar12k_on = encode_ac_request_packed(&samsung_req(
+            true,
+            24,
+            AcMode::Cool,
+            AcFan::Auto,
+            true,
+            AcTrigger::PowerOn,
+        ))
+        .expect("AR12K on");
+        assert_eq!(ar12k_on[2], 349);
+        assert_eq!(
+            decode_samsung_ac_sections(&ar12k_on[3..]).expect("valid AR12K on"),
+            vec![
+                [0x02, 0x92, 0x0F, 0x00, 0x00, 0x00, 0xF0],
+                [0x01, 0xD2, 0x0F, 0x00, 0x00, 0x00, 0x00],
+                [0x01, 0x02, 0xAF, 0x71, 0x80, 0x11, 0xF0],
+            ]
+        );
+
+        // Bundled CC0 Flipper capture: samsung-wind-free.ir POWER (24C Cool Med SwingOff)
+        let wf_on = encode_ac_request_packed(&samsung_req(
+            true,
+            24,
+            AcMode::Cool,
+            AcFan::Medium,
+            false,
+            AcTrigger::PowerOn,
+        ))
+        .expect("Wind-Free on");
+        assert_eq!(wf_on[2], 349);
+        assert_eq!(
+            decode_samsung_ac_sections(&wf_on[3..]).expect("valid Wind-Free on"),
+            vec![
+                [0x02, 0x92, 0x0F, 0x00, 0x00, 0x00, 0xF0],
+                [0x01, 0xD2, 0x0F, 0x00, 0x00, 0x00, 0x00],
+                [0x01, 0xD2, 0xFE, 0x71, 0x80, 0x19, 0xF0],
+            ]
+        );
+    }
+
+    #[test]
+    fn samsung_ac_extended_power_off_matches_irremote_esp8266_golden_vectors() {
+        // IRremoteESP8266 IRSamsungAc::sendOff (21-byte, 349 pulses)
+        let off_pkt = encode_ac_request_packed(&samsung_req(
+            false,
+            24,
+            AcMode::Cool,
+            AcFan::Auto,
+            false,
+            AcTrigger::PowerOff,
+        ))
+        .expect("Samsung PowerOff");
+        assert_eq!(off_pkt[2], 349);
+        assert_eq!(
+            decode_samsung_ac_sections(&off_pkt[3..]).expect("valid Samsung PowerOff frame"),
+            vec![
+                [0x02, 0xB2, 0x0F, 0x00, 0x00, 0x00, 0xC0],
+                [0x01, 0xD2, 0x0F, 0x00, 0x00, 0x00, 0x00],
+                [0x01, 0x02, 0xFF, 0x71, 0x80, 0x11, 0xC0],
+            ]
+        );
+
+        // IRremoteESP8266 Issue1648 expectedState (PowerOff 24C Cool Low SwingV)
+        let i1648_off = encode_ac_request_packed(&samsung_req(
+            false,
+            24,
+            AcMode::Cool,
+            AcFan::Low,
+            true,
+            AcTrigger::PowerOff,
+        ))
+        .expect("Issue1648 off");
+        assert_eq!(i1648_off[2], 349);
+        assert_eq!(
+            decode_samsung_ac_sections(&i1648_off[3..]).expect("valid Issue1648 off"),
+            vec![
+                [0x02, 0xB2, 0x0F, 0x00, 0x00, 0x00, 0xC0],
+                [0x01, 0xD2, 0x0F, 0x00, 0x00, 0x00, 0x00],
+                [0x01, 0x12, 0xAF, 0x71, 0x80, 0x15, 0xC0],
+            ]
+        );
+    }
+
+    #[test]
+    fn samsung_ac_state_frames_special_modes_and_android_limits() {
+        // IRremoteESP8266 DecodeHeatSample (14-byte, 233 pulses)
+        let heat_pkt = encode_ac_request_packed(&samsung_req(
+            true,
+            17,
+            AcMode::Heat,
+            AcFan::Auto,
+            true,
+            AcTrigger::FullState,
+        ))
+        .expect("DecodeHeatSample");
+        assert_eq!(heat_pkt[2], 233);
+        assert_eq!(
+            decode_samsung_ac_sections(&heat_pkt[3..]).expect("valid Heat state"),
+            vec![
+                [0x02, 0x92, 0x0F, 0x00, 0x00, 0x00, 0xF0],
+                [0x01, 0x02, 0xAF, 0x71, 0x10, 0x41, 0xF0],
+            ]
+        );
+
+        // IRremoteESP8266 Issue734QuietSetting (14-byte, 233 pulses)
+        let mut quiet_req = samsung_req(
+            true,
+            16,
+            AcMode::Cool,
+            AcFan::High,
+            false,
+            AcTrigger::FullState,
+        );
+        quiet_req.quiet = true;
+        let quiet_pkt = encode_ac_request_packed(&quiet_req).expect("Quiet");
+        assert_eq!(quiet_pkt[2], 233);
+        assert_eq!(
+            decode_samsung_ac_sections(&quiet_pkt[3..]).expect("valid Quiet state"),
+            vec![
+                [0x02, 0x82, 0x0F, 0x00, 0x00, 0x20, 0xF0],
+                [0x01, 0xF2, 0xFE, 0x71, 0x00, 0x11, 0xF0],
+            ]
+        );
+
+        // Auto mode forces Fan=Auto2 (6)
+        let auto_pkt = encode_ac_request_packed(&samsung_req(
+            true,
+            25,
+            AcMode::Auto,
+            AcFan::Low,
+            false,
+            AcTrigger::FullState,
+        ))
+        .expect("Auto");
+        let auto_secs = decode_samsung_ac_sections(&auto_pkt[3..]).expect("valid Auto state");
+        assert_eq!((auto_secs[1][5] >> 1) & 0x07, 6);
+        assert_eq!((auto_secs[1][5] >> 4) & 0x07, 0);
+
+        // Turbo forces FanSpecial=0b011, Fan=Turbo(7), clears Quiet
+        let mut turbo_req =
+            samsung_req(true, 18, AcMode::Cool, AcFan::Low, false, AcTrigger::Turbo);
+        turbo_req.turbo = true;
+        turbo_req.quiet = true;
+        let turbo_pkt = encode_ac_request_packed(&turbo_req).expect("Turbo");
+        let turbo_secs = decode_samsung_ac_sections(&turbo_pkt[3..]).expect("valid Turbo state");
+        assert_eq!(turbo_secs[0][5] & 0x20, 0);
+        assert_eq!((turbo_secs[1][3] >> 1) & 0x07, 0b011);
+        assert_eq!((turbo_secs[1][5] >> 1) & 0x07, 7);
+
+        // Eco forces FanSpecial=0b111, Fan=Auto(0), SwingV=true
+        let mut eco_req = samsung_req(true, 24, AcMode::Cool, AcFan::High, false, AcTrigger::Eco);
+        eco_req.eco = true;
+        let eco_pkt = encode_ac_request_packed(&eco_req).expect("Eco");
+        let eco_secs = decode_samsung_ac_sections(&eco_pkt[3..]).expect("valid Eco state");
+        assert_eq!((eco_secs[1][3] >> 1) & 0x07, 0b111);
+        assert_eq!((eco_secs[1][5] >> 1) & 0x07, 0);
+        assert_eq!((eco_secs[1][2] >> 4) & 0x07, 0b010);
+
+        // Sleep trigger emits 21-byte extended frame with Sleep5 and Sleep12
+        let mut sleep_req =
+            samsung_req(true, 24, AcMode::Cool, AcFan::Auto, false, AcTrigger::Sleep);
+        sleep_req.sleep = true;
+        let sleep_pkt = encode_ac_request_packed(&sleep_req).expect("Sleep");
+        assert_eq!(sleep_pkt[2], 349);
+        let sleep_secs = decode_samsung_ac_sections(&sleep_pkt[3..]).expect("valid Sleep frame");
+        assert_ne!(sleep_secs[0][5] & (1 << 4), 0);
+        assert_ne!(sleep_secs[1][5] & (1 << 3), 0);
+
+        // Bounds & Android ConsumerIrManager limits
+        assert_eq!(
+            encode_ac_request_packed(&samsung_req(
+                true,
+                15,
+                AcMode::Cool,
+                AcFan::Auto,
+                false,
+                AcTrigger::PowerOn,
+            )),
+            Err(ParseError::CommandOutOfRange)
+        );
+        assert_eq!(
+            encode_ac_request_packed(&samsung_req(
+                true,
+                31,
+                AcMode::Cool,
+                AcFan::Auto,
+                false,
+                AcTrigger::PowerOn,
+            )),
+            Err(ParseError::CommandOutOfRange)
+        );
+        for pkt in [&sleep_pkt, &heat_pkt] {
+            let timings = &pkt[3..];
+            assert!(timings.len() <= crate::MAX_TIMINGS);
+            assert!(timings.iter().all(|&p| p > 0));
+            let total_us: i64 = timings.iter().map(|&p| i64::from(p)).sum();
+            assert!(
+                total_us < 2_000_000,
+                "duration {total_us} us exceeds 2s Android limit"
+            );
+        }
     }
 }

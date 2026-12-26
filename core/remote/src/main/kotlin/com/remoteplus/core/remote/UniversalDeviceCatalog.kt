@@ -198,7 +198,7 @@ class UniversalDeviceCatalog(
             NativeAcCatalogEntry("ac-panasonic-dke", "Panasonic", "NKE / DKE / JKE AC (27-Byte Kaseikyo)", AcProtocol.PANASONIC_AC),
             NativeAcCatalogEntry("ac-mitsubishi-144", "Mitsubishi", "MSZ / Heavy Split AC (144-bit Repeat)", AcProtocol.MITSUBISHI_144),
             NativeAcCatalogEntry("ac-sharp-a907", "Sharp", "Plasmacluster A907 AC (13-Byte XOR)", AcProtocol.SHARP_AC),
-            NativeAcCatalogEntry("ac-samsung-ar09", "Samsung", "Digital Inverter AR-Series (14-Byte)", AcProtocol.SAMSUNG_AC),
+            NativeAcCatalogEntry("ac-samsung-ar09", "Samsung", "Digital Inverter / AR-Series (21B Power + 14B State)", AcProtocol.SAMSUNG_AC),
             NativeAcCatalogEntry("ac-tcl-tac112", "TCL", "TAC-09 Split AC (112-bit Checksum)", AcProtocol.TCL_112),
             NativeAcCatalogEntry("ac-hisense-tcl112", "Hisense", "Split AC (112-bit Profile)", AcProtocol.TCL_112),
             NativeAcCatalogEntry("ac-haier-hsu", "Haier / Aqua", "HSU / Aqua Split AC (9-Byte)", AcProtocol.HAIER_AC),

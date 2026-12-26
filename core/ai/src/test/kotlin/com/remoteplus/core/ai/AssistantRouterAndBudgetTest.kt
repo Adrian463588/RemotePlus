@@ -6,6 +6,7 @@ import com.remoteplus.core.database.SmartHomeRepository
 import com.remoteplus.core.iot.energy.EnergyEngine
 import com.remoteplus.core.iot.transport.DeviceTransport
 import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
+import com.remoteplus.core.model.AcCommandTrigger
 import com.remoteplus.core.model.AcProtocol
 import com.remoteplus.core.model.AutomationRule
 import com.remoteplus.core.model.AutomationRuleType
@@ -540,5 +541,56 @@ class AssistantRouterAndBudgetTest {
         assertNotNull(roomMatched)
         assertEquals("ir_remote:1", roomMatched!!.toolResult.navigationRoute)
         assertTrue(roomMatched.replyText.contains("LG AC"))
+    }
+
+    @Test
+    fun `router dispatches samsung ac bilingual power and off-to-on temp commands with extended power triggers`() = runTest {
+        val samsungAc = PairedDevice(7L, "p7", "ac-samsung-ar09", "Samsung", "AR-Series", "AC Samsung", "Bedroom", 1L, category = DeviceCategory.AC)
+        val irTransport = RecordingIrTransport()
+        val repo = FakeDeviceRepo(listOf(samsungAc))
+        var clock = 10_000L
+        val recorded = mutableListOf<Pair<Boolean, AcCommandTrigger>>()
+        val executor = RemoteToolExecutor(
+            repository = repo,
+            catalog = UniversalDeviceCatalog(readAssetBytes = { null }),
+            dispatcher = IrDispatcher(irTransport, clockMs = { clock }),
+            encodeAcState = { proto, desired ->
+                assertEquals(AcProtocol.SAMSUNG_AC, proto)
+                recorded.add(desired.powerOn to desired.trigger)
+                NativeEncodeResult.Ready(IrFrame(38_000, intArrayOf(690, 17_844, 3_086, 8_864)), recorded.size)
+            },
+            clockMs = { clock },
+        )
+        val router = AssistantIntentRouter(executor = executor)
+
+        val idOn = router.tryHandle("nyalakan ac samsung", listOf(samsungAc), emptyList(), emptyList(), isIdPreferred = true)
+        assertEquals("DISPATCHED", idOn?.toolResult?.status)
+
+        clock += 2_000L
+        val idOff = router.tryHandle("matikan ac samsung", listOf(samsungAc), emptyList(), emptyList(), isIdPreferred = true)
+        assertEquals("DISPATCHED", idOff?.toolResult?.status)
+
+        clock += 2_000L
+        val enOn = router.tryHandle("turn on Samsung AC", listOf(samsungAc), emptyList(), emptyList(), isIdPreferred = false)
+        assertEquals("DISPATCHED", enOn?.toolResult?.status)
+
+        // OFF -> set temperature must emit POWER_ON for Samsung AC so it actually turns on
+        clock += 2_000L
+        router.tryHandle("matikan ac samsung", listOf(samsungAc), emptyList(), emptyList(), isIdPreferred = true)
+        clock += 2_000L
+        val offToTemp = router.tryHandle("set Samsung AC to 22", listOf(samsungAc), emptyList(), emptyList(), isIdPreferred = false)
+        assertEquals("DISPATCHED", offToTemp?.toolResult?.status)
+
+        assertEquals(
+            listOf(
+                true to AcCommandTrigger.POWER_ON,
+                false to AcCommandTrigger.POWER_OFF,
+                true to AcCommandTrigger.POWER_ON,
+                false to AcCommandTrigger.POWER_OFF,
+                true to AcCommandTrigger.POWER_ON,
+            ),
+            recorded,
+        )
+        assertEquals(5, irTransport.frames.size)
     }
 }

@@ -194,7 +194,7 @@ enum class AcProtocol(
     ),
     SAMSUNG_AC(
         nativeId = 7,
-        label = "Samsung AC (14-Byte Parity Checksum)",
+        label = "Samsung AC (21B Extended Power / 14B State)",
         minTempC = 16,
         maxTempC = 30,
         capabilities = AcProtocolCapabilities(
