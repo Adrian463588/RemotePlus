@@ -323,4 +323,36 @@ class AcRemoteViewModelTest {
         )
         assertEquals(4, transport.frames.size)
     }
+
+    @Test
+    fun `ac protocol resolve maps samsung oem and opaque catalog keys without falling back to lg`() {
+        assertEquals(
+            AcProtocol.COOLIX_24BIT,
+            AcProtocol.resolve("ac-samsung-coolix-oem", "Samsung", "Split AC HQ / RG10A OEM (Coolix 24-bit x2)", ""),
+        )
+        assertEquals(
+            AcProtocol.COOLIX_24BIT,
+            AcProtocol.resolve("smarthomehub_smartir:e047c346654e", "Samsung", "AR**TSHQBURN [SmartIR #1405]", "Broadlink-IR"),
+        )
+        assertEquals(
+            AcProtocol.KELVINATOR_64,
+            AcProtocol.resolve("ac-samsung-kelvinator-oem", "Samsung", "Split AC TSHGAWK OEM (Kelvinator 64-bit Dual)", ""),
+        )
+        assertEquals(
+            AcProtocol.KELVINATOR_64,
+            AcProtocol.resolve("smarthomehub_smartir:b5f31f438f30", "Samsung", "AR**TSHGAWK [SmartIR #1402]", "Broadlink-IR"),
+        )
+        assertEquals(
+            AcProtocol.MIDEA_48,
+            AcProtocol.resolve("ac-samsung-midea-oem", "Samsung", "Split AC Midea OEM (48-bit Dual)", ""),
+        )
+        assertEquals(
+            AcProtocol.SAMSUNG_AC,
+            AcProtocol.resolve("lucaslhm_flipper_irdb:b71ae6e9aca7", "Samsung", "AR13TYHZCWKN", "Raw"),
+        )
+        assertEquals(
+            AcProtocol.SAMSUNG_AC,
+            AcProtocol.resolve("ac-samsung-ar09", "Samsung", "Digital Inverter / AR-Series", ""),
+        )
+    }
 }

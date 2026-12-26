@@ -346,7 +346,7 @@ class RemoteToolExecutor(
             is UnifiedResolve.IrTarget -> {
                 val target = unified.device
                 val detail = if (target.category == DeviceCategory.AC) {
-                    val proto = AcProtocol.fromProfileId(target.profileId)
+                    val proto = AcProtocol.resolve(target.profileId, target.brand, target.model, target.protocolLabel)
                     val caps = proto.capabilities
                     "AC (${proto.label}) supports power_on(true/false), temp_c(${proto.minTempC}..${proto.maxTempC}), " +
                         "mode(${caps.supportedModes.joinToString("/") { it.name }}), " +
@@ -929,7 +929,7 @@ class RemoteToolExecutor(
         args: JsonObject,
         actionRaw: String,
     ): ToolExecutionResult {
-        val protocol = AcProtocol.fromProfileId(device.profileId)
+        val protocol = AcProtocol.resolve(device.profileId, device.brand, device.model, device.protocolLabel)
         val caps = protocol.capabilities
 
         val existing = repository.getDesiredAcState(device.id) ?: DesiredAcState(deviceId = device.id, protocol = protocol)

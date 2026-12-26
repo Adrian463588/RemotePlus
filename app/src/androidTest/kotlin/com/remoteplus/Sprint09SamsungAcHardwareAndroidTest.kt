@@ -91,9 +91,36 @@ class Sprint09SamsungAcHardwareAndroidTest {
         assertEquals(233, stateTimings.size)
         assertTrue(stateTimings.all { it > 0 })
 
+        // Verify Samsung Indonesia OEM variants (Coolix x2, Kelvinator Dual, Midea 48-bit) on ARM64 JNI
+        val coolix = NativeBridge.encodeAcState(
+            AcProtocol.COOLIX_24BIT,
+            DesiredAcState(0L, AcProtocol.COOLIX_24BIT, true, 24, AcMode.COOL, AcFanSpeed.AUTO, trigger = AcCommandTrigger.POWER_ON),
+        ) as NativeEncodeResult.Ready
+        val coolixTimings = coolix.frame.copyTimingsUs()
+        assertEquals(199, coolixTimings.size)
+        assertEquals(0xB2BF40, coolix.packetWord)
+        assertTrue(coolixTimings.all { it > 0 })
+        assertTrue(coolixTimings.sumOf { it.toLong() } < 2_000_000L)
+
+        val kelvinator = NativeBridge.encodeAcState(
+            AcProtocol.KELVINATOR_64,
+            DesiredAcState(0L, AcProtocol.KELVINATOR_64, true, 24, AcMode.COOL, AcFanSpeed.AUTO, trigger = AcCommandTrigger.POWER_ON),
+        ) as NativeEncodeResult.Ready
+        val kelvTimings = kelvinator.frame.copyTimingsUs()
+        assertEquals(279, kelvTimings.size)
+        assertTrue(kelvTimings.all { it > 0 })
+
+        val midea = NativeBridge.encodeAcState(
+            AcProtocol.MIDEA_48,
+            DesiredAcState(0L, AcProtocol.MIDEA_48, true, 24, AcMode.COOL, AcFanSpeed.AUTO, trigger = AcCommandTrigger.POWER_ON),
+        ) as NativeEncodeResult.Ready
+        val mideaTimings = midea.frame.copyTimingsUs()
+        assertEquals(199, mideaTimings.size)
+        assertTrue(mideaTimings.all { it > 0 })
+
         Log.i(
             TAG,
-            "ARM64 JNI Samsung AC OK: on=${onTimings.size}p/${onDurationUs}us, off=${offTimings.size}p, state=${stateTimings.size}p, word=0x${powerOn.packetWord?.toString(16)}",
+            "ARM64 JNI Samsung AC OK: on=${onTimings.size}p/${onDurationUs}us, off=${offTimings.size}p, state=${stateTimings.size}p, word=0x${powerOn.packetWord?.toString(16)}; OEM: coolix=${coolixTimings.size}p/0x${coolix.packetWord?.toString(16)}, kelv=${kelvTimings.size}p, midea=${mideaTimings.size}p",
         )
     }
 

@@ -338,7 +338,7 @@ class UniversalDeviceDispatcher(
         val resolvedFrame: IrFrame? = when {
             command.irFrame != null -> command.irFrame
             device.category == DeviceCategory.AC -> {
-                val acProto = AcProtocol.fromProfileId(device.profileId)
+                val acProto = AcProtocol.resolve(device.profileId, device.brand, device.model, device.protocolLabel)
                 val prevAc = deviceRepo.getDesiredAcState(id) ?: DesiredAcState(deviceId = id, protocol = acProto)
                 val cmdAcState = command.acState
                 val requestedAc = cmdAcState ?: prevAc

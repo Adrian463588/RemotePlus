@@ -44,3 +44,12 @@ Samsung split ACs ignore malformed or short 14-byte packets for Power ON/OFF tra
    - Surface the native Rust `SAMSUNG_AC` 21-byte extended Power ON candidate in `ManualIrLabViewModel.loadEasyCandidatesForCategory(DeviceCategory.AC)` alongside Flipper raw assets (`samsung-ac-ar12k.ir`, `samsung-wind-free.ir`).
 4. **Hardware Honesty Rule (`S09-06`):**
    - `ConsumerIrManager.transmit()` returning without exception is never proof that the AC responded. Physical bedroom Samsung AC testing is marked `BLOCKED` until observed directly on POCO X7 Pro facing the AC unit.
+
+## Revision 01 — Multi-OEM Samsung Indonesia Variants & SmartIR Power-ON Fix (`v0.9.2`)
+
+Forensic inspection of `unified_ir_catalog.db.gz` (all 14 Samsung AC entries) and POCO X7 Pro `remoteplus.db` revealed four additional root causes:
+
+1. **Samsung Indonesia OEM protocols missing under `"Samsung"`:** `SmartIR #1405 (AR**TSHQBURN)` and `#1410 (RG10A/BGEF)` use **`COOLIX_24BIT` (`B2 4D`, 2 bursts, `199` pulses)**; `SmartIR #1402 (AR**TSHGAWK)` uses **`KELVINATOR_64` (`9010/4505`, `279` pulses)**. Added `ac-samsung-coolix-oem`, `ac-samsung-kelvinator-oem`, and `ac-samsung-midea-oem` under `NATIVE_AC_ENTRIES` and `ManualIrLabViewModel`.
+2. **`COOLIX_24BIT` single-burst defect:** `encode_coolix_request` emitted `99` pulses instead of `IRremoteESP8266` standard 2-burst `199` pulses (`kCoolixDefaultRepeat = 1`, `kCoolixMinGap = 5244 µs`).
+3. **SmartIR `"off"` tagged as `TvAction.POWER`:** `PairDeviceViewModel.findPowerSignal` and `ManualIrLabViewModel` selected `"off"` for AC pairing tests. Updated to prioritize explicit ON/toggle or `cool 24` signals and place `"off"` in secondary test actions.
+4. **Opaque catalog key fallback to `LG_28BIT`:** Added `AcProtocol.resolve(profileId, brand, model, protocolLabel)` and switched all 4 AC dispatch layers (`AcRemoteViewModel`, `UniversalDeviceDispatcher`, `RemoteToolExecutor`, `WidgetActionExecutor`) to use it.

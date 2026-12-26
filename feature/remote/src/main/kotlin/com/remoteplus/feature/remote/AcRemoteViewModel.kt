@@ -66,7 +66,7 @@ class AcRemoteViewModel(
                 mutableUiState.value = AcRemoteUiState.MissingDevice
                 return@launch
             }
-            val defaultProto = AcProtocol.fromProfileId(device.profileId)
+            val defaultProto = AcProtocol.resolve(device.profileId, device.brand, device.model, device.protocolLabel)
             val saved = repository.getDesiredAcState(deviceId) ?: DesiredAcState(
                 deviceId = deviceId,
                 protocol = defaultProto,
@@ -365,7 +365,7 @@ class AcRemoteViewModel(
         protocolLabel: String,
     ) {
         val current = mutableUiState.value as? AcRemoteUiState.Ready ?: return
-        val nextProtocol = AcProtocol.fromProfileId(profileId)
+        val nextProtocol = AcProtocol.resolve(profileId, current.device.brand, model, protocolLabel)
         viewModelScope.launch {
             if (repository.updateDeviceProfile(current.device.id, profileId, model, protocolLabel)) {
                 val updatedDevice = current.device.copy(

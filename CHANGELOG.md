@@ -2,6 +2,15 @@
 
 All notable changes to **RemotePlus** are documented in this file.
 
+## [0.9.2] — 2026-12-26
+
+### Fixed
+- **Samsung Indonesia OEM AC protocols & SmartIR Power-ON pairing fix (`native/ir-core`, `core/model`, `core/remote`, `feature/devices`, `feature/remote`, `core/iot`, `core/ai`, `app/widget`):**
+  - Updated `COOLIX_24BIT` (`encode_coolix_request`) to emit standard 2-burst `199`-pulse frames (`5,244 µs` inter-frame gap, matching `IRremoteESP8266 kCoolixDefaultRepeat = 1` and `SmartIR #1405 / #1410` Samsung `B2 4D` OEM units).
+  - Added 3 verified Samsung OEM native AC profiles right under **Samsung** (`ac-samsung-coolix-oem`, `ac-samsung-kelvinator-oem`, `ac-samsung-midea-oem`), exposed in **Add Device → AC → Samsung**, **AC Remote → More → Try another remote profile**, and **Manual IR Lab → Easy → AC**.
+  - Added `AcProtocol.resolve(profileId, brand, model, protocolLabel)` so opaque catalog keys (SmartIR / Flipper hashes) and Samsung OEM units never silently fall back to `LG_28BIT`.
+  - Fixed `PairDeviceViewModel.findPowerSignal()` and `ManualIrLabViewModel` so SmartIR AC profiles whose only `TvAction.POWER` button is named `"off"` never send **Power OFF** during the **Test Power** pairing step (now picks `cool auto 24` / non-off ON signal and keeps `"off"` in secondary test buttons).
+
 ## [0.9.1] — 2026-12-26
 
 ### Fixed

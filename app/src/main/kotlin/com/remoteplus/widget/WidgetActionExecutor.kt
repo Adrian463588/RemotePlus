@@ -275,7 +275,7 @@ class WidgetActionExecutor(
     ): WidgetActionOutcome {
         val reqId = requestIdProvider()
         val command = if (dev.category == DeviceCategory.AC) {
-            val proto = AcProtocol.fromProfileId(dev.profileId)
+            val proto = AcProtocol.resolve(dev.profileId, dev.brand, dev.model, dev.protocolLabel)
             val prev = deviceRepo.getDesiredAcState(dev.id) ?: DesiredAcState(deviceId = dev.id, protocol = proto)
             val targetAc = when (action) {
                 WidgetRemoteAction.AC_POWER_TOGGLE -> {
@@ -427,7 +427,7 @@ class WidgetActionExecutor(
         ).joinToString(" · ")
 
         if (dev.category == DeviceCategory.AC) {
-            val proto = AcProtocol.fromProfileId(dev.profileId)
+            val proto = AcProtocol.resolve(dev.profileId, dev.brand, dev.model, dev.protocolLabel)
             val st = deviceRepo.getDesiredAcState(dev.id) ?: DesiredAcState(deviceId = dev.id, protocol = proto)
             val summary = if (st.powerOn) {
                 "${st.temperatureC}°C · ${st.mode.labelEn}"

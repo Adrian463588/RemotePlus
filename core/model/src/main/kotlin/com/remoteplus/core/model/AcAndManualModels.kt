@@ -387,6 +387,37 @@ enum class AcProtocol(
                 else -> LG_28BIT
             }
         }
+
+        /**
+         * Resolves the stateful AC protocol using profileId plus brand/model/protocol metadata
+         * so opaque catalog keys (e.g. SmartIR/Flipper hashes) and Samsung OEM units do not
+         * silently fall back to [LG_28BIT].
+         */
+        fun resolve(
+            profileId: String,
+            brand: String = "",
+            model: String = "",
+            protocolLabel: String = "",
+        ): AcProtocol {
+            val combined = "$profileId $brand $model $protocolLabel".lowercase()
+            if (combined.contains("samsung")) {
+                return when {
+                    combined.contains("tshqburn") ||
+                        combined.contains("rg10a") ||
+                        combined.contains("bghq") ||
+                        combined.contains("tghq") ||
+                        combined.contains("coolix") -> COOLIX_24BIT
+                    combined.contains("tshgawk") || combined.contains("kelvinator") -> KELVINATOR_64
+                    combined.contains("midea") -> MIDEA_48
+                    else -> SAMSUNG_AC
+                }
+            }
+            val byId = fromProfileId(profileId)
+            if (byId != LG_28BIT || profileId.lowercase().contains("lg")) {
+                return byId
+            }
+            return fromProfileId(combined)
+        }
     }
 }
 
