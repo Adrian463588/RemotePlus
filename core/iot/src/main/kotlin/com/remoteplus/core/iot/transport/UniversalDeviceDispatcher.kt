@@ -3,6 +3,7 @@ package com.remoteplus.core.iot.transport
 import com.remoteplus.core.database.DeviceRepository
 import com.remoteplus.core.database.SmartHomeRepository
 import com.remoteplus.core.iot.energy.EnergyEngine
+import com.remoteplus.core.model.AcCommandTrigger
 import com.remoteplus.core.model.AcProtocol
 import com.remoteplus.core.model.CommandReceipt
 import com.remoteplus.core.model.CommandSource
@@ -339,13 +340,23 @@ class UniversalDeviceDispatcher(
             device.category == DeviceCategory.AC -> {
                 val acProto = AcProtocol.fromProfileId(device.profileId)
                 val prevAc = deviceRepo.getDesiredAcState(id) ?: DesiredAcState(deviceId = id, protocol = acProto)
-                val targetAc = (command.acState ?: prevAc).copy(
+                val cmdAcState = command.acState
+                val requestedAc = cmdAcState ?: prevAc
+                val nextPowerOn = when (command.action) {
+                    UniversalActionType.POWER_ON -> true
+                    UniversalActionType.POWER_OFF -> false
+                    else -> requestedAc.powerOn
+                }
+                val resolvedTrigger = when {
+                    command.action == UniversalActionType.POWER_OFF -> AcCommandTrigger.POWER_OFF
+                    cmdAcState != null && cmdAcState.trigger != AcCommandTrigger.FULL_STATE -> cmdAcState.trigger
+                    command.action == UniversalActionType.POWER_ON || (!prevAc.powerOn && nextPowerOn) -> AcCommandTrigger.POWER_ON
+                    else -> AcCommandTrigger.FULL_STATE
+                }
+                val targetAc = requestedAc.copy(
                     protocol = acProto,
-                    powerOn = when (command.action) {
-                        UniversalActionType.POWER_ON -> true
-                        UniversalActionType.POWER_OFF -> false
-                        else -> (command.acState ?: prevAc).powerOn
-                    },
+                    powerOn = nextPowerOn,
+                    trigger = resolvedTrigger,
                     updatedAtEpochMs = clockMs(),
                 )
                 when (val enc = encodeAcState(acProto, targetAc)) {

@@ -3,9 +3,14 @@ package com.remoteplus.feature.devices
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.remoteplus.core.database.DeviceRepository
+import com.remoteplus.core.model.AcCommandTrigger
+import com.remoteplus.core.model.AcFanSpeed
+import com.remoteplus.core.model.AcMode
+import com.remoteplus.core.model.AcProtocol
 import com.remoteplus.core.model.CommandReceipt
 import com.remoteplus.core.model.CustomProfile
 import com.remoteplus.core.model.CustomRemoteSignal
+import com.remoteplus.core.model.DesiredAcState
 import com.remoteplus.core.model.DeviceCategory
 import com.remoteplus.core.model.ExternalIrReceiverStatus
 import com.remoteplus.core.model.IrCapabilities
@@ -133,6 +138,7 @@ class ManualIrLabViewModel(
     private val probeCapabilities: () -> IrCapabilities,
     private val probeExternalReceiver: () -> ExternalIrReceiverStatus = { ExternalIrReceiverStatus.UnsupportedNotAttached },
     private val encodeManual: (ManualProtocol, Int, Int, Int, IntArray) -> NativeEncodeResult = NativeBridge::encodeManualSignal,
+    private val encodeAcState: (AcProtocol, DesiredAcState) -> NativeEncodeResult = NativeBridge::encodeAcState,
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val tickDelayMs: Long = 200L,
 ) : ViewModel() {
@@ -195,19 +201,46 @@ class ManualIrLabViewModel(
                 else -> Unit
             }
         }
-        // For AC, also surface a single verified LG standard power-on test candidate encoded natively.
-        if (category == DeviceCategory.AC && built.isEmpty()) {
-            val encoded = encodeManual(ManualProtocol.NEC, 38_000, 0x04, 0x08, intArrayOf())
-            if (encoded is NativeEncodeResult.Ready) {
+        // For AC, surface the verified native Samsung 21-byte extended Power ON candidate first,
+        // and fall back to LG NEC test when no AC catalog candidates exist.
+        if (category == DeviceCategory.AC) {
+            val samsungOn = encodeAcState(
+                AcProtocol.SAMSUNG_AC,
+                DesiredAcState(
+                    deviceId = 0L,
+                    protocol = AcProtocol.SAMSUNG_AC,
+                    powerOn = true,
+                    temperatureC = 24,
+                    mode = AcMode.COOL,
+                    fanSpeed = AcFanSpeed.AUTO,
+                    trigger = AcCommandTrigger.POWER_ON,
+                ),
+            )
+            if (samsungOn is NativeEncodeResult.Ready) {
                 built.add(
+                    0,
                     EasyCandidateItem(
-                        id = "ac-lg-standard-28",
-                        label = "LG AC · Power Toggle / Test (NEC)",
+                        id = "ac-samsung-ar09",
+                        label = "Samsung AC · Power ON (21B Extended)",
                         category = DeviceCategory.AC,
-                        protocolLabel = "LG AC / NEC",
-                        frame = encoded.frame,
+                        protocolLabel = AcProtocol.SAMSUNG_AC.label,
+                        frame = samsungOn.frame,
                     ),
                 )
+            }
+            if (built.isEmpty()) {
+                val encoded = encodeManual(ManualProtocol.NEC, 38_000, 0x04, 0x08, intArrayOf())
+                if (encoded is NativeEncodeResult.Ready) {
+                    built.add(
+                        EasyCandidateItem(
+                            id = "ac-lg-standard-28",
+                            label = "LG AC · Power Toggle / Test (NEC)",
+                            category = DeviceCategory.AC,
+                            protocolLabel = "LG AC / NEC",
+                            frame = encoded.frame,
+                        ),
+                    )
+                }
             }
         }
         mutableUiState.update {

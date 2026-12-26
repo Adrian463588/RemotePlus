@@ -1,0 +1,9 @@
+## Sprint 09 Tasks (`S09-01`..`S09-07`)
+
+- [x] `S09-01` Deep root-cause diagnosis of Samsung AC IR failure across Rust `ir-core`, JNI, Kotlin dispatchers, bundled Flipper captures, and upstream `IRremoteESP8266` references.
+- [x] `S09-02` Create canonical OpenSpec change `sprint-09-samsung-ac-ir-recovery` (`proposal.md`, `design.md`, `tasks.md`, `specs/samsung-ac-ir-recovery/spec.md`) and validate with `npx @fission-ai/openspec validate --all --strict`.
+- [x] `S09-03` TDD RED -> GREEN: Add golden-vector Rust unit tests (`sendOn`, `sendOff`, `Issue1648`, `DecodeHeatSample`, `Issue734QuietSetting`, `samsung-ac-ar12k.ir POWER`, `samsung-wind-free.ir POWER`, Sleep, Eco, Turbo, Auto2, bounds, Android limits) and refactor `encode_samsung_ac` in `native/ir-core/src/ac_protocols.rs` (single source of truth).
+- [x] `S09-04` TDD RED -> GREEN: Propagate `AcCommandTrigger.POWER_ON` / `POWER_OFF` in `PairDeviceViewModel`, `AcRemoteViewModel`, `UniversalDeviceDispatcher`, `RemoteToolExecutor`, and `WidgetActionExecutor`; update `SAMSUNG_AC` catalog labels; surface native 21-byte Samsung AC Power ON candidate in `ManualIrLabViewModel` Easy mode.
+- [x] `S09-05` Run full automated verification harness: `cargo fmt --all -- --check`, `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, Gradle `testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleRelease`, `:app:compileDebugAndroidTestKotlin`, and 16 KB ELF / `zipalign -c -P 16 4` check.
+- [ ] `S09-06` Physical hardware verification on POCO X7 Pro (`BLOCKED`: no ADB device attached and bedroom Samsung AC not present in session; see `output/sprint-09/device-compatibility.md`).
+- [x] `S09-07` Write `output/sprint-09/` evidence deliverables, bump release to `v0.9.1` (`versionCode = 12`), update `CHANGELOG.md` and `README.md`, verify clean git status, commit, merge `--no-ff`, tag `v0.9.1`, and push to `origin`.

@@ -7,6 +7,7 @@ import com.remoteplus.core.iot.automation.AutomationEngine
 import com.remoteplus.core.iot.energy.EnergyEngine
 import com.remoteplus.core.iot.transport.DeviceTransport
 import com.remoteplus.core.iot.transport.UniversalDeviceDispatcher
+import com.remoteplus.core.model.AcCommandTrigger
 import com.remoteplus.core.model.AcProtocol
 import com.remoteplus.core.model.AutomationAction
 import com.remoteplus.core.model.AutomationRule
@@ -389,5 +390,65 @@ class UniversalDispatcherAutomationLockTest {
         val triggered = engine.evaluateTelemetryTriggers(plug, freshLow.copy(lastSeenEpochMs = now), listOf(rule), nowEpochMs = now)
         assertEquals(1, triggered.size)
         assertEquals(UniversalActionType.POWER_OFF, transport.executedCommands.single().action)
+    }
+
+    @Test
+    fun `universal dispatcher propagates POWER_ON and POWER_OFF triggers for samsung ac`() = runTest {
+        val repo = InMemorySmartRepo()
+        val samsungAc = PairedDevice(
+            id = 41L,
+            pairingId = "pair-samsung-41",
+            profileId = "ac-samsung-ar09",
+            brand = "Samsung",
+            model = "Digital Inverter",
+            name = "Samsung AC",
+            room = "Bedroom",
+            createdAtEpochMs = 1L,
+            category = DeviceCategory.AC,
+        )
+        var savedAc: DesiredAcState? = null
+        val devRepo = object : DeviceRepository {
+            override fun observeDevices(): Flow<List<PairedDevice>> = flowOf(listOf(samsungAc))
+            override fun observeDevice(id: Long): Flow<PairedDevice?> = flowOf(if (id == 41L) samsungAc else null)
+            override suspend fun getDevice(id: Long): PairedDevice? = if (id == 41L) samsungAc else null
+            override suspend fun savePairedDevice(device: PairedDevice): SaveDeviceResult = SaveDeviceResult.Saved(41L)
+            override suspend fun deleteDevice(id: Long): Boolean = true
+            override suspend fun getDesiredAcState(deviceId: Long): DesiredAcState? = savedAc
+            override suspend fun saveDesiredAcState(state: DesiredAcState) { savedAc = state }
+            override suspend fun recordCommandReceipt(receipt: CommandReceipt) {}
+        }
+        val recordedTriggers = mutableListOf<Pair<Boolean, AcCommandTrigger>>()
+        var now = 1_000L
+        val disp = UniversalDeviceDispatcher(
+            smartRepo = repo,
+            deviceRepo = devRepo,
+            irCatalog = UniversalDeviceCatalog(readAssetBytes = { null }, decodeProfileBytes = { com.remoteplus.core.nativebridge.IrProfileDecodeResult.Rejected }),
+            irDispatcher = IrDispatcher(object : IrTransport {
+                override fun capabilities(): IrCapabilities = IrCapabilities.Ready(listOf(CarrierRange(30_000, 60_000)))
+                override fun transmit(frame: IrFrame) {}
+            }, clockMs = { now }),
+            energyEngine = EnergyEngine(repo, { now }),
+            transports = emptyList(),
+            encodeAcState = { proto, state ->
+                assertEquals(AcProtocol.SAMSUNG_AC, proto)
+                recordedTriggers.add(state.powerOn to state.trigger)
+                NativeEncodeResult.Ready(IrFrame(38_000, intArrayOf(690, 17_844, 3_086, 8_864)), recordedTriggers.size)
+            },
+            clockMs = { now },
+        )
+
+        val onRes = disp.dispatch(UniversalCommand("cmd-on", "ir:41", UniversalActionType.POWER_ON, CommandSource.WIDGET))
+        assertEquals(UniversalDispatchStatus.SENT_UNVERIFIED, onRes.status)
+        now += 2_000L
+        val offRes = disp.dispatch(UniversalCommand("cmd-off", "ir:41", UniversalActionType.POWER_OFF, CommandSource.WIDGET))
+        assertEquals(UniversalDispatchStatus.SENT_UNVERIFIED, offRes.status)
+
+        assertEquals(
+            listOf(
+                true to AcCommandTrigger.POWER_ON,
+                false to AcCommandTrigger.POWER_OFF,
+            ),
+            recordedTriggers,
+        )
     }
 }
