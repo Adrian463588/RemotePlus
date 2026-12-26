@@ -1,0 +1,55 @@
+# RemotePlus Sprint 09 — Redacted POCO X7 Pro ADB Verification Log
+# Date: 2026-12-26 (local +07:00)
+
+$ adb devices -l
+List of devices attached
+QSWSEMRKNFZ9LJRC       device product:rodin_global model:2412DPC0AG device:rodin transport_id:1
+
+$ adb -s QSWSEMRKNFZ9LJRC shell getprop ro.product.model
+2412DPC0AG
+
+$ adb -s QSWSEMRKNFZ9LJRC shell getprop ro.build.version.release
+16
+
+$ adb -s QSWSEMRKNFZ9LJRC shell pm list features | findstr consumerir
+feature:android.hardware.consumerir
+
+$ adb -s QSWSEMRKNFZ9LJRC install -r -d app/build/outputs/apk/debug/app-debug.apk
+Performing Streamed Install
+Success
+INSTALL_EXIT=0
+
+$ adb -s QSWSEMRKNFZ9LJRC shell dumpsys package com.remoteplus | Select-String "versionCode|versionName|primaryCpuAbi|lastUpdateTime"
+primaryCpuAbi=arm64-v8a
+versionCode=12 minSdk=26 targetSdk=36
+versionName=0.9.1
+lastUpdateTime=2026-12-26 18:46:53
+
+$ adb -s QSWSEMRKNFZ9LJRC shell am start -W -n com.remoteplus/.MainActivity
+Starting: Intent { cmp=com.remoteplus/.MainActivity }
+Status: ok
+LaunchState: WARM
+Activity: com.remoteplus/.MainActivity
+TotalTime: 653
+WaitTime: 667
+Complete
+PID: 12079
+
+$ .\gradlew.bat --no-daemon --max-workers=2 :core:database:connectedDebugAndroidTest :core:iot:connectedDebugAndroidTest
+core:database (2412DPC0AG - 16): tests=10, failures=0, errors=0
+core:iot (2412DPC0AG - 16): tests=1, failures=0, errors=0
+
+$ .\gradlew.bat --no-daemon --max-workers=2 :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=com.remoteplus.Sprint09SamsungAcHardwareAndroidTest"
+app (2412DPC0AG - 16): tests=2, failures=0, errors=0
+BUILD SUCCESSFUL in 1m
+APP_S09_CONNECTED_EXIT=0
+
+$ adb -s QSWSEMRKNFZ9LJRC logcat -d -s Sprint09IrVerify:I
+12-26 18:52:22.767 17189 17259 I Sprint09IrVerify: Hardware IR transmit completed: 38000 Hz, 349 pulses (physical AC response requires human observation)
+12-26 18:52:22.776 17189 17259 I Sprint09IrVerify: ARM64 JNI Samsung AC OK: on=349p/277434us, off=349p, state=233p, word=0x-6d017fef
+# Signed Int -0x6d017fef == unsigned 0x92FE8011 (sec0[1]=0x92, sec_state[2]=0xFE, sec_state[4]=0x80, sec_state[5]=0x11)
+
+$ adb -s QSWSEMRKNFZ9LJRC install -r -d app/build/outputs/apk/debug/app-debug.apk
+Performing Streamed Install
+Success
+REINSTALL_EXIT=0

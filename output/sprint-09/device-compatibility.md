@@ -2,7 +2,7 @@
 
 | Profile ID | Source | Encoding | Carrier | Power ON/OFF Frame | State Frame | Automated Verification | Physical Bedroom Samsung AC |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `ac-samsung-ar09` | Native Rust `ir-core` (`SAMSUNG_AC`) | Stateful (`IRremoteESP8266` verified) | `38,000 Hz` | 21-byte extended (`349` pulses, ~`233 ms`) | 14-byte (`233` pulses, ~`154 ms`) | PASS (8 golden vectors + bounds + Kotlin triggers) | **BLOCKED** (no ADB device / AC unit in session) |
+| `ac-samsung-ar09` | Native Rust `ir-core` (`SAMSUNG_AC`) | Stateful (`IRremoteESP8266` verified) | `38,000 Hz` | 21-byte extended (`349` pulses, `277.43 ms`) | 14-byte (`233` pulses) | PASS (8 golden vectors + bounds + Kotlin triggers + ARM64 JNI + `ConsumerIrManager` transmit on POCO X7 Pro) | **BLOCKED** (awaiting human observation of AC beep/louver/LED) |
 | `ac-samsung-ac-ar12k` | Bundled CC0 Flipper-IRDB (`DB93`) | Raw 38 kHz capture | `38,000 Hz` | 21-byte extended (`349` pulses, `POWER`) | 14-byte (`233` pulses) | PASS (decoded bytes match `ac-samsung-ar09` SwingV ON) | **BLOCKED** (awaiting physical test) |
 | `ac-samsung-wind-free` | Bundled CC0 Flipper-IRDB | Raw 38 kHz capture | `38,000 Hz` | 21-byte extended (`349` pulses, `POWER` / `Off`) | 14-byte (`233` pulses) | PASS (decoded bytes match `ac-samsung-ar09` Med fan) | **BLOCKED** (awaiting physical test) |
 

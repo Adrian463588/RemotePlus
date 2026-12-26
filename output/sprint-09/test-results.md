@@ -54,10 +54,14 @@ Exit code: 0 (ZIPALIGN_EXIT=0)
 ```
 
 ## 5. Physical Hardware Verification (`S09-06`)
-```text
-adb devices -l
-Exit code: 0
-List of devices attached
-(empty)
-```
-Status: **BLOCKED** — POCO X7 Pro (`2412DPC0AG`) was not connected via ADB and the bedroom Samsung split AC was not available for live observation during this session.
+- **POCO X7 Pro (`2412DPC0AG`, Android 16, `arm64-v8a`, `feature:android.hardware.consumerir`) — PASS (install, JNI, IR transmit & connected tests):**
+  - `adb -s QSWSEMRKNFZ9LJRC install -r -d app/build/outputs/apk/debug/app-debug.apk` → `Success` (`versionCode=12`, `versionName=0.9.1`, `primaryCpuAbi=arm64-v8a`, warm launch `653 ms`, zero crashes)
+  - `:core:database:connectedDebugAndroidTest` → `10 passed, 0 failed, 0 errors`
+  - `:core:iot:connectedDebugAndroidTest` → `1 passed, 0 failed, 0 errors`
+  - `:app:connectedDebugAndroidTest` (`Sprint09SamsungAcHardwareAndroidTest`) → `2 passed, 0 failed, 0 errors` (`BUILD SUCCESSFUL in 1m`, `APP_S09_CONNECTED_EXIT=0`)
+  - Logcat (`Sprint09IrVerify`):
+    - `ARM64 JNI Samsung AC OK: on=349p/277434us, off=349p, state=233p, word=0x-6d017fef` (unsigned `0x92FE8011` matches golden vector `sendOn`)
+    - `Hardware IR transmit completed: 38000 Hz, 349 pulses (physical AC response requires human observation)`
+  - Reinstalled clean `app-debug.apk` (`-r -d`) after instrumentation tests (`REINSTALL_EXIT=0`).
+  - Redacted full log: `output/sprint-09/evidence/adb-device-verification.log`.
+- **Bedroom Samsung Split AC visual/audible response — BLOCKED:** `ConsumerIrManager.transmit()` returning without error does **not** prove the wall-mounted Samsung AC beeped, opened its louver, or lit its LED panel. Awaiting human confirmation in front of the AC unit.

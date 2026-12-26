@@ -23,4 +23,5 @@ Auditing `native/ir-core/src/ac_protocols.rs`, bundled CC0 Flipper captures (`sa
 ## Verification Status
 
 - **Automated Gates (OpenSpec, Rust, Gradle, R8, 16 KB `zipalign`):** **PASS**
-- **Physical Hardware Gate (`S09-06`, POCO X7 Pro → bedroom Samsung split AC):** **BLOCKED** (`adb devices -l` returned empty; no physical AC response observed in this session).
+- **POCO X7 Pro On-Device Verification (`2412DPC0AG`, Android 16, `arm64-v8a`):** **PASS** (`adb install -r -d` `v0.9.1`, `:core:database` `10/10`, `:core:iot` `1/1`, `Sprint09SamsungAcHardwareAndroidTest` `2/2`, ARM64 JNI `word=0x92FE8011`, `38,000 Hz / 349 pulses / 277.43 ms` transmitted cleanly; see `output/sprint-09/evidence/adb-device-verification.log`)
+- **Physical Bedroom Samsung Split AC Response (`S09-06`):** **BLOCKED** (awaiting human confirmation of AC beep, louver opening, and LED panel response)
