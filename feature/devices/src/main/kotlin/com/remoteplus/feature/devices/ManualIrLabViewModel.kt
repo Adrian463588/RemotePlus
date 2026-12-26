@@ -181,11 +181,19 @@ class ManualIrLabViewModel(
         for (entry in matchingEntries) {
             when (val res = catalog.loadIrProfile(entry.id)) {
                 is TvProfileLoadResult.Ready -> {
-                    val powerSignal = res.profile.signals.firstOrNull {
-                        it.name.contains("power", ignoreCase = true) ||
-                            it.name.contains("on_off", ignoreCase = true) ||
-                            it.name.contains("shutter", ignoreCase = true)
-                    } ?: res.profile.signals.firstOrNull()
+                    val signals = if (category == DeviceCategory.AC) {
+                        res.profile.signals.filterNot { sig ->
+                            val n = sig.name.trim().lowercase()
+                            n == "off" || n == "power_off" || n == "power off" || n.endsWith("_off")
+                        }.ifEmpty { res.profile.signals }
+                    } else {
+                        res.profile.signals
+                    }
+                    val powerSignal = signals.firstOrNull {
+                        val n = it.name.lowercase()
+                        n.contains("power") || n.contains("on_off") || n.contains("shutter") ||
+                            (category == DeviceCategory.AC && (n == "on" || (n.contains("cool") && n.contains("24"))))
+                    } ?: signals.firstOrNull()
                     if (powerSignal != null) {
                         built.add(
                             EasyCandidateItem(
@@ -201,32 +209,39 @@ class ManualIrLabViewModel(
                 else -> Unit
             }
         }
-        // For AC, surface the verified native Samsung 21-byte extended Power ON candidate first,
-        // and fall back to LG NEC test when no AC catalog candidates exist.
+        // For AC, prepend all 4 verified native Samsung AC engines (21B extended + Coolix x2 + Kelvinator + Midea OEM),
+        // and fall back to LG NEC test only when no candidates exist.
         if (category == DeviceCategory.AC) {
-            val samsungOn = encodeAcState(
-                AcProtocol.SAMSUNG_AC,
-                DesiredAcState(
-                    deviceId = 0L,
-                    protocol = AcProtocol.SAMSUNG_AC,
-                    powerOn = true,
-                    temperatureC = 24,
-                    mode = AcMode.COOL,
-                    fanSpeed = AcFanSpeed.AUTO,
-                    trigger = AcCommandTrigger.POWER_ON,
-                ),
-            )
-            if (samsungOn is NativeEncodeResult.Ready) {
-                built.add(
-                    0,
-                    EasyCandidateItem(
-                        id = "ac-samsung-ar09",
-                        label = "Samsung AC · Power ON (21B Extended)",
-                        category = DeviceCategory.AC,
-                        protocolLabel = AcProtocol.SAMSUNG_AC.label,
-                        frame = samsungOn.frame,
+            val samsungNativeCandidates = listOf(
+                Triple("ac-samsung-ar09", AcProtocol.SAMSUNG_AC, "Samsung AC · Power ON (21B Extended)"),
+                Triple("ac-samsung-coolix-oem", AcProtocol.COOLIX_24BIT, "Samsung AC · HQ / RG10A OEM Power ON (Coolix x2)"),
+                Triple("ac-samsung-kelvinator-oem", AcProtocol.KELVINATOR_64, "Samsung AC · TSHGAWK OEM Power ON (Kelvinator Dual)"),
+                Triple("ac-samsung-midea-oem", AcProtocol.MIDEA_48, "Samsung AC · Midea OEM Power ON (48-bit Dual)"),
+            ).mapNotNull { (id, proto, label) ->
+                val enc = encodeAcState(
+                    proto,
+                    DesiredAcState(
+                        deviceId = 0L,
+                        protocol = proto,
+                        powerOn = true,
+                        temperatureC = 24.coerceIn(proto.minTempC, proto.maxTempC),
+                        mode = AcMode.COOL,
+                        fanSpeed = AcFanSpeed.AUTO,
+                        trigger = AcCommandTrigger.POWER_ON,
                     ),
                 )
+                (enc as? NativeEncodeResult.Ready)?.let {
+                    EasyCandidateItem(
+                        id = id,
+                        label = label,
+                        category = DeviceCategory.AC,
+                        protocolLabel = proto.label,
+                        frame = it.frame,
+                    )
+                }
+            }
+            if (samsungNativeCandidates.isNotEmpty()) {
+                built.addAll(0, samsungNativeCandidates)
             }
             if (built.isEmpty()) {
                 val encoded = encodeManual(ManualProtocol.NEC, 38_000, 0x04, 0x08, intArrayOf())

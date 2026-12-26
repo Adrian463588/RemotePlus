@@ -242,7 +242,15 @@ class PairDeviceViewModel(
                     val fallbackSignals = profile.signals.filter { sig ->
                         sig.name != power?.name && preferredSignals.none { it.name == sig.name }
                     }
-                    val additional = (preferredSignals + fallbackSignals).take(3)
+                    val prioritizedExtras = if (profile.entry.category == DeviceCategory.AC) {
+                        val offSignals = profile.signals.filter { sig ->
+                            sig.name != power?.name && isOffOnlyAcSignal(sig.name)
+                        }
+                        (offSignals + preferredSignals + fallbackSignals).distinctBy { it.name }
+                    } else {
+                        preferredSignals + fallbackSignals
+                    }
+                    val additional = prioritizedExtras.take(3)
                     val categoryLabel = if (profile.entry.category == DeviceCategory.TV) "TV" else profile.entry.category.labelEn
                     mutableUiState.update {
                         it.copy(
@@ -268,8 +276,36 @@ class PairDeviceViewModel(
         }
     }
 
-    private fun findPowerSignal(profile: TvProfile): TvSignal? =
-        profile.findSignal(TvAction.POWER)
+    private fun isOffOnlyAcSignal(name: String): Boolean {
+        val norm = name.trim().lowercase()
+        return norm == "off" ||
+            norm == "power_off" ||
+            norm == "power off" ||
+            norm == "pwr_off" ||
+            norm.endsWith("_off") ||
+            norm.endsWith(" off")
+    }
+
+    private fun findPowerSignal(profile: TvProfile): TvSignal? {
+        if (profile.entry.category == DeviceCategory.AC) {
+            // SmartIR tags "off" as TvAction.POWER. For AC pairing tests we must prefer an ON/Cool signal
+            // so users never accidentally test "Power OFF" against an AC that is already off.
+            val nonOffSignals = profile.signals.filterNot { isOffOnlyAcSignal(it.name) }
+            nonOffSignals.firstOrNull { sig ->
+                val norm = sig.name.trim().lowercase()
+                norm == "power_on" || norm == "power on" || norm == "on" || norm == "on_off" || norm == "power" || norm == "pwr"
+            }?.let { return it }
+            nonOffSignals.firstOrNull { sig ->
+                val norm = sig.name.lowercase()
+                norm.contains("cool") && norm.contains("24")
+            }?.let { return it }
+            nonOffSignals.firstOrNull { sig ->
+                val norm = sig.name.lowercase()
+                norm.contains("cool") || (norm.contains("auto") && norm.contains("24"))
+            }?.let { return it }
+            nonOffSignals.firstOrNull()?.let { return it }
+        }
+        return profile.findSignal(TvAction.POWER)
             ?: profile.signals.firstOrNull {
                 it.name.contains("power", ignoreCase = true) ||
                     it.name.contains("on_off", ignoreCase = true) ||
@@ -277,6 +313,7 @@ class PairDeviceViewModel(
                     it.name.contains("shutter", ignoreCase = true) ||
                     (profile.entry.category == DeviceCategory.CAMERA && it.name.equals("t", ignoreCase = true))
             }
+    }
 
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 

@@ -43,7 +43,19 @@ class CoreRemoteExtendedTest {
             }
         }
         assertTrue(catalog.searchIrEntries("projector", DeviceCategory.PROJECTOR).isNotEmpty())
-        assertEquals(20, catalog.acEntries().size)
+        assertEquals(23, catalog.acEntries().size)
+        assertEquals(
+            com.remoteplus.core.model.AcProtocol.COOLIX_24BIT,
+            catalog.findAcEntry("ac-samsung-coolix-oem")?.protocol,
+        )
+        assertEquals(
+            com.remoteplus.core.model.AcProtocol.KELVINATOR_64,
+            catalog.findAcEntry("ac-samsung-kelvinator-oem")?.protocol,
+        )
+        assertEquals(
+            com.remoteplus.core.model.AcProtocol.MIDEA_48,
+            catalog.findAcEntry("ac-samsung-midea-oem")?.protocol,
+        )
         assertEquals(
             com.remoteplus.core.model.AcProtocol.LG_ESAVER_28BIT,
             catalog.findAcEntry("ac-lg-esaver-28")?.protocol,

@@ -24,7 +24,7 @@ data class BrandProfileSummary(
 /**
  * Multi-category offline IR catalog sharing the SHA-256 + Rust JNI validation pipeline of [BundledTvCatalog].
  */
-class UniversalDeviceCatalog(
+open class UniversalDeviceCatalog(
     readAssetBytes: (String) -> ByteArray?,
     decodeProfileBytes: (ByteArray) -> IrProfileDecodeResult = NativeBridge::decodeIrProfile,
     private val unifiedRepository: UnifiedIrCatalogRepository? = null,
@@ -172,7 +172,7 @@ class UniversalDeviceCatalog(
         return bundledMatches
     }
 
-    fun loadIrProfile(profileId: String, toggleActive: Boolean = false): TvProfileLoadResult {
+    open fun loadIrProfile(profileId: String, toggleActive: Boolean = false): TvProfileLoadResult {
         val bundled = delegate.loadProfile(profileId)
         if (bundled !is TvProfileLoadResult.NotFound) return bundled
         return unifiedCatalogOrNull()?.loadProfile(profileId, toggleActive) ?: TvProfileLoadResult.NotFound
@@ -199,6 +199,9 @@ class UniversalDeviceCatalog(
             NativeAcCatalogEntry("ac-mitsubishi-144", "Mitsubishi", "MSZ / Heavy Split AC (144-bit Repeat)", AcProtocol.MITSUBISHI_144),
             NativeAcCatalogEntry("ac-sharp-a907", "Sharp", "Plasmacluster A907 AC (13-Byte XOR)", AcProtocol.SHARP_AC),
             NativeAcCatalogEntry("ac-samsung-ar09", "Samsung", "Digital Inverter / AR-Series (21B Power + 14B State)", AcProtocol.SAMSUNG_AC),
+            NativeAcCatalogEntry("ac-samsung-coolix-oem", "Samsung", "Split AC HQ / RG10A OEM (Coolix 24-bit x2)", AcProtocol.COOLIX_24BIT),
+            NativeAcCatalogEntry("ac-samsung-kelvinator-oem", "Samsung", "Split AC TSHGAWK OEM (Kelvinator 64-bit Dual)", AcProtocol.KELVINATOR_64),
+            NativeAcCatalogEntry("ac-samsung-midea-oem", "Samsung", "Split AC Midea OEM (48-bit Dual)", AcProtocol.MIDEA_48),
             NativeAcCatalogEntry("ac-tcl-tac112", "TCL", "TAC-09 Split AC (112-bit Checksum)", AcProtocol.TCL_112),
             NativeAcCatalogEntry("ac-hisense-tcl112", "Hisense", "Split AC (112-bit Profile)", AcProtocol.TCL_112),
             NativeAcCatalogEntry("ac-haier-hsu", "Haier / Aqua", "HSU / Aqua Split AC (9-Byte)", AcProtocol.HAIER_AC),

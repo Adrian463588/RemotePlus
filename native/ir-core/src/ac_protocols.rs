@@ -354,19 +354,27 @@ fn encode_coolix_request(req: &AcRequest) -> Result<(u32, Vec<i32>), ParseError>
         AcTrigger::DisplayLed => 0xB5_F5A5,
         _ => encode_coolix_ac_word(req.power, req.temp_c, req.mode, req.fan, req.swing_v)?,
     };
-    let mut timings = Vec::with_capacity(99);
-    timings.push(4_692);
-    timings.push(4_416);
-    for shift in [16_u32, 8, 0] {
-        let b = ((word >> shift) & 0xFF) as u8;
-        for byte in [b, b ^ 0xFF] {
-            for bit in (0..8).rev() {
-                timings.push(552);
-                timings.push(if ((byte >> bit) & 1) == 1 { 1_656 } else { 552 });
+    // IRremoteESP8266 kCoolixDefaultRepeat = 1, kCoolixMinGap = 5244 us (199 pulses total).
+    const COOLIX_REPEAT_COUNT: usize = 2;
+    const COOLIX_MIN_GAP_US: i32 = 5_244;
+    let mut timings = Vec::with_capacity(COOLIX_REPEAT_COUNT * 99 + (COOLIX_REPEAT_COUNT - 1));
+    for repeat_idx in 0..COOLIX_REPEAT_COUNT {
+        timings.push(4_692);
+        timings.push(4_416);
+        for shift in [16_u32, 8, 0] {
+            let b = ((word >> shift) & 0xFF) as u8;
+            for byte in [b, b ^ 0xFF] {
+                for bit in (0..8).rev() {
+                    timings.push(552);
+                    timings.push(if ((byte >> bit) & 1) == 1 { 1_656 } else { 552 });
+                }
             }
         }
+        timings.push(552);
+        if repeat_idx + 1 < COOLIX_REPEAT_COUNT {
+            timings.push(COOLIX_MIN_GAP_US);
+        }
     }
-    timings.push(552);
     Ok((word, timings))
 }
 
@@ -2010,5 +2018,50 @@ mod tests {
                 "duration {total_us} us exceeds 2s Android limit"
             );
         }
+    }
+
+    #[test]
+    fn coolix_24bit_emits_two_burst_199_pulse_frame_matching_samsung_tshqburn_and_irremote_esp8266()
+    {
+        // Cool 24C Auto -> 0xB2_BF40 (complemented bytes: B2 4D BF 40 40 BF, matches SmartIR #1405/#1410)
+        let on_req = AcRequest {
+            protocol: AcProtocol::Coolix24,
+            power: true,
+            temp_c: 24,
+            mode: AcMode::Cool,
+            fan: AcFan::Auto,
+            swing_v: false,
+            swing_h: false,
+            airflow: AcAirflow::Auto,
+            timer_minutes: 0,
+            sleep: false,
+            turbo: false,
+            eco: false,
+            eco_level: 0,
+            quiet: false,
+            display_led: true,
+            trigger: AcTrigger::PowerOn,
+        };
+        let on_pkt = encode_ac_request_packed(&on_req).expect("Coolix24 Cool 24C Auto");
+        assert_eq!(on_pkt[0], 38_000);
+        assert_eq!(on_pkt[1], 0xB2_BF40_u32 as i32);
+        assert_eq!(on_pkt[2], 199);
+        let t = &on_pkt[3..];
+        assert_eq!(&t[0..2], &[4_692, 4_416]);
+        assert_eq!(t[99], 5_244);
+        assert_eq!(&t[0..99], &t[100..199]);
+        assert!(t.iter().all(|&p| p > 0));
+        let total_us: i64 = t.iter().map(|&p| i64::from(p)).sum();
+        assert!(total_us < 200_000, "duration {total_us} us too long");
+
+        // Power OFF -> 0xB2_7BE0 (B2 4D 7B 84 E0 1F)
+        let mut off_req = on_req;
+        off_req.power = false;
+        off_req.trigger = AcTrigger::PowerOff;
+        let off_pkt = encode_ac_request_packed(&off_req).expect("Coolix24 PowerOff");
+        assert_eq!(off_pkt[1], 0xB2_7BE0_u32 as i32);
+        assert_eq!(off_pkt[2], 199);
+        assert_eq!(off_pkt[3 + 99], 5_244);
+        assert_eq!(&off_pkt[3..3 + 99], &off_pkt[3 + 100..3 + 199]);
     }
 }
